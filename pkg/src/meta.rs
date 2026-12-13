@@ -38,12 +38,19 @@ pub(crate) struct Meta {
     #[serde(skip)]
     pub http_hosts: Vec<HttpHost>,
     #[serde(skip)]
+    pub http_any: bool,
+    #[serde(skip)]
+    pub http_declared: bool,
+    #[serde(skip)]
     pub origin: Option<ReleaseRef>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Http {
+    #[serde(default)]
     hosts: Vec<HttpHost>,
+    #[serde(default)]
+    any_host: bool,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,14 +171,16 @@ pub(crate) fn read(dir: &Path) -> Result<Meta, ModError> {
         meta.judge = value
             .as_bool()
             .ok_or_else(|| bad("`judge` must be true or false".into()))?;
-        if meta.judge && meta.http.is_none() {
+        if meta.judge && meta.http.as_ref().is_none_or(|http| http.hosts.is_empty()) {
             return Err(bad("`judge` needs [http] hosts".into()));
         }
     }
     if let Some(http) = meta.http.take() {
+        meta.http_declared = true;
+        meta.http_any = http.any_host;
         let hosts: BTreeSet<_> = http.hosts.iter().cloned().collect();
-        if http.hosts.is_empty() || http.hosts.len() > 16 || hosts.len() != http.hosts.len() {
-            return Err(bad("http.hosts must have 1..=16 distinct hosts".into()));
+        if http.hosts.len() > 16 || hosts.len() != http.hosts.len() {
+            return Err(bad("http.hosts must have at most 16 distinct hosts".into()));
         }
         meta.http_hosts = hosts.into_iter().collect();
     }
@@ -290,6 +299,13 @@ mod tests {
         assert_eq!(meta.summary, "Keep a list of books.");
         assert!(meta.http_hosts.is_empty());
         assert!(meta.origin.is_none());
+        fs::write(
+            dir.path().join("mod.toml"),
+            "name = 'Hello'\nsummary = 'S'\n[http]\nhosts = []\nany_host = true\n",
+        )
+        .unwrap();
+        let broad = read(dir.path()).unwrap();
+        assert!(broad.http_declared && broad.http_any && broad.http_hosts.is_empty());
         for bad in [
             "",
             "name = 'Hello'",
@@ -300,7 +316,6 @@ mod tests {
             "name = 1\nsummary = 'S'",
             "name = 'Hello'\nsummary = 'S'\nunknown = true",
             "name = 'Hello'\nsummary = 'S'\n[extra]\nx = 1",
-            "name = 'Hello'\nsummary = 'S'\n[http]\nhosts = []",
             "name = 'Hello'\nsummary = 'S'\n[http]\nhosts = ['a', 'a']",
             "name = 'Hello'\nsummary = 'S'\n[http]\nhosts = ['A']",
             "name = 'Hello'\nsummary = 'S'\n[http]\nhosts = ['a']\nextra = 1",

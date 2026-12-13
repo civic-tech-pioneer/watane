@@ -720,7 +720,9 @@ impl Durable {
         }
         let origin = self.io.firing_origin()?.ok_or(Failure::NotYours)?;
         if head.origin.is_none() {
-            if origin == own_identity && head.owner != own_identity {
+            // A direct page call owns its mod's origin. Every other caller
+            // remains ambiguous with the host's missing-origin fallback.
+            if origin == own_identity && head.owner != "page" {
                 self.commit_firing(|| {
                     self.io.delete(&head_key(key))?;
                     self.io.cancel_timer(&timer_key(key))
@@ -1223,6 +1225,90 @@ mod tests {
     }
 
     #[test]
+    // DEV-F-57, DEV-F-58 (part): the page's host-supplied owner may share the
+    // executing mod's origin, and replay uses that same recorded identity.
+    fn dev_f_57_dev_f_58_page_owned_run_resumes_after_restart() {
+        let io = Rc::new(Fake::default());
+        let calls = Rc::new(RefCell::new(0));
+        let first = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        let old_wait = block_on(first.start("review", "page-one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "page-one");
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            first.fired(&timer_key(&key), "local/workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(
+            read_head(io.as_ref(), &key)
+                .unwrap()
+                .unwrap()
+                .origin
+                .as_deref(),
+            Some("local/workflow-mod")
+        );
+        let mut running = Box::pin(first.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut running).poll(&mut cx),
+            Poll::Pending
+        ));
+        assert_eq!(*calls.borrow(), 1);
+        drop(running);
+        drop(first);
+
+        *io.now.borrow_mut() = 1_000;
+        let restarted = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        assert_eq!(
+            restarted
+                .fired(&timer_key(&key), "local/workflow-mod")
+                .unwrap(),
+            Fire::Run
+        );
+        assert_eq!(block_on(restarted.run(&key)).unwrap(), b"3");
+        assert_eq!(*calls.borrow(), 1);
+        assert_eq!(
+            restarted.status("review", "page-one", "page").unwrap(),
+            Some(Status::Done)
+        );
+        assert_eq!(
+            restarted
+                .status("review", "page-one", "local/other")
+                .unwrap(),
+            None
+        );
+
+        // A later ordinary page call must verify through its own timer, even
+        // though the first capture and replay were both from the same mod.
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(restarted.start("review", "page-one", b"1", "page"));
+        assert!(matches!(
+            Pin::as_mut(&mut rejoin).poll(&mut cx),
+            Poll::Pending
+        ));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|k| k.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            restarted.fired(&check, "local/workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(block_on(block_on(rejoin).unwrap()).unwrap().unwrap(), b"3");
+        block_on(old_wait).expect_err("old instance's waiter dies on restart");
+    }
+
+    #[test]
     fn s450_unknown_check_timer_after_restart_or_trap_ends() {
         let io = Rc::new(Fake::default());
         let first = Durable::new(
@@ -1302,22 +1388,25 @@ mod tests {
     }
 
     #[test]
-    // DEV-F-58 (part): own-identity fallback is refused before a step.
+    // DEV-F-58 (part): every non-page owner rejects an own-identity capture.
     fn dev_f_58_fallback_is_refused() {
         let io = Rc::new(Fake::default());
         let engine = Durable::new(
             Rc::clone(&io) as Rc<dyn Backend>,
             registry(Rc::new(RefCell::new(0))),
         );
-        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
-        let key = run_key("review", "owner", "one");
-        *io.origin.borrow_mut() = Some("workflow-mod".into());
-        assert_eq!(
-            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
-            Fire::Ended
-        );
-        assert_eq!(engine.status("review", "one", "owner").unwrap(), None);
-        drop(block_on(engine.start("review", "one", b"2", "owner")).unwrap());
+        for owner in ["local/w", "host", "agent:h", "workflow-mod"] {
+            drop(block_on(engine.start("review", "one", b"1", owner)).unwrap());
+            let key = run_key("review", owner, "one");
+            *io.origin.borrow_mut() = Some("workflow-mod".into());
+            assert_eq!(
+                engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+                Fire::Ended,
+                "owner {owner}"
+            );
+            assert_eq!(engine.status("review", "one", owner).unwrap(), None);
+            drop(block_on(engine.start("review", "one", b"2", owner)).unwrap());
+        }
     }
 
     #[test]

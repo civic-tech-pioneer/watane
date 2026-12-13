@@ -361,6 +361,37 @@ pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
 }
 
 impl Host {
+    fn workflow_answer_json(answer: super::async_instance::WorkflowAnswer) -> Value {
+        use super::async_instance::WorkflowFailure;
+        match answer {
+            Ok(bytes) => serde_json::json!({"ok": bytes}),
+            Err(failure) => {
+                let code = match failure {
+                    WorkflowFailure::UnknownWorkflow => serde_json::json!("unknown-workflow"),
+                    WorkflowFailure::BadInput(message) => serde_json::json!({"bad-input": message}),
+                    WorkflowFailure::IdReused => serde_json::json!("id-reused"),
+                    WorkflowFailure::NotYours => serde_json::json!("not-yours"),
+                    WorkflowFailure::Failed(message) => serde_json::json!({"failed": message}),
+                    WorkflowFailure::Cancelled => serde_json::json!("cancelled"),
+                };
+                serde_json::json!({"err": code})
+            }
+        }
+    }
+
+    fn tool_workflow_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_workflow_future(identity, value)?;
+        let answer = future
+            .receiver
+            .blocking_recv()
+            .map_err(CallError::internal)?;
+        Ok(Self::workflow_answer_json(answer))
+    }
+
     fn tool_value(
         &self,
         identity: &str,
@@ -415,6 +446,19 @@ impl Host {
         }
     }
 
+    fn accept_page_attachment(
+        &self,
+        identity: &str,
+        connection: &str,
+        reader: Option<u64>,
+        has_body: bool,
+    ) {
+        if has_body && let Some(reader) = reader {
+            self.reader_streams
+                .accept_page(identity, connection, reader);
+        }
+    }
+
     fn page_value(
         self: &Arc<Self>,
         connection: &str,
@@ -428,7 +472,7 @@ impl Host {
                 self.page_stream_result(connection, identity, Val::Stream(value), cancel)
             }
             Val::Future(value) => {
-                self.page_future_result(connection, identity, Val::Future(value), cancel)
+                self.page_future_result(connection, identity, Val::Future(value), cancel, false)
             }
             Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
                 values
@@ -436,17 +480,32 @@ impl Host {
                     .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
                     .collect::<Result<_, _>>()?,
             )),
-            Val::Record(values) => Ok(Value::Object(
-                values
-                    .into_iter()
-                    .map(|(key, value)| {
-                        Ok((
-                            key,
-                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
-                        ))
-                    })
-                    .collect::<Result<_, CallError>>()?,
-            )),
+            Val::Record(values) => {
+                // A tracked attachment becomes present only when a stream-shaped
+                // body is accepted by this page adapter for this connection.
+                let reader = values
+                    .iter()
+                    .find_map(|(name, value)| match (name.as_str(), value) {
+                        ("reader", Val::U64(reader)) => Some(*reader),
+                        _ => None,
+                    });
+                let has_body = values
+                    .iter()
+                    .any(|(name, value)| name == "body" && matches!(value, Val::Stream(_)));
+                let answer = Value::Object(
+                    values
+                        .into_iter()
+                        .map(|(key, value)| {
+                            Ok((
+                                key,
+                                self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                            ))
+                        })
+                        .collect::<Result<_, CallError>>()?,
+                );
+                self.accept_page_attachment(identity, connection, reader, has_body);
+                Ok(answer)
+            }
             Val::Option(None) => Ok(Value::Null),
             Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
             Val::Variant(name, None) => Ok(serde_json::json!(name)),
@@ -494,6 +553,7 @@ impl Host {
     }
 
     pub(crate) fn close_page_handles(&self, connection: &str) {
+        self.reader_streams.close_connection(connection);
         if let Some(handles) = self
             .page_handles
             .lock()
@@ -574,8 +634,17 @@ impl Host {
         identity: &str,
         value: wasmtime::component::Val,
         cancel: Arc<crate::CallInterrupt>,
+        workflow_start: bool,
     ) -> Result<Value, CallError> {
-        let future = self.async_instances.take_byte_future(identity, value)?;
+        enum Future {
+            Bytes(super::async_instance::ByteFuture),
+            Workflow(super::async_instance::WorkflowFuture),
+        }
+        let future = if workflow_start {
+            Future::Workflow(self.async_instances.take_workflow_future(identity, value)?)
+        } else {
+            Future::Bytes(self.async_instances.take_byte_future(identity, value)?)
+        };
         let id = crate::agent::streams::random_id();
         self.register_page_handle(connection, &id, Arc::clone(&cancel));
         let connection = connection.to_owned();
@@ -585,10 +654,21 @@ impl Host {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
-                    let value = tokio::select! {
-                        value = future.receiver => value.ok(),
+                    let mut value = tokio::select! {
+                        value = async {
+                            match future {
+                                Future::Bytes(future) => future.receiver.await.ok().map(|bytes| serde_json::json!(bytes)),
+                                Future::Workflow(future) => future.receiver.await.ok().map(Self::workflow_answer_json),
+                            }
+                        } => value,
                         _ = cancel.cancelled() => None,
                     };
+                    if value.is_some() {
+                        tokio::select! {
+                            _ = cancel.wait_for_reply() => {},
+                            _ = cancel.cancelled() => value = None,
+                        }
+                    }
                     if let Some(host) = weak.upgrade() {
                         if let Some(value) = value {
                             let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
@@ -1458,10 +1538,12 @@ impl Invocation {
                         if self.chain.connection.is_none()
                             && matches!(caller, Who::Caller(Caller::Agent(_)))
                         {
-                            return self
-                                .chain
-                                .host
-                                .tool_value(&identity, wasmtime::component::Val::Future(value));
+                            let value = wasmtime::component::Val::Future(value);
+                            return if name == "workflow.start" {
+                                self.chain.host.tool_workflow_value(&identity, value)
+                            } else {
+                                self.chain.host.tool_value(&identity, value)
+                            };
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
@@ -1479,6 +1561,7 @@ impl Invocation {
                             &identity,
                             wasmtime::component::Val::Future(value),
                             cancel,
+                            name == "workflow.start",
                         )
                     }
                     Some(value) => match self.chain.connection.as_deref() {
@@ -2236,6 +2319,69 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    // HOST-F-84 (part): page acceptance requires a stream-shaped body and the
+    // host-issued reader generation for the executing owner and connection.
+    #[tokio::test]
+    async fn s460_page_acceptance_requires_all_reader_context() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let owner = "local/provider";
+        let connection = "page-a";
+        let mut sources = Vec::new();
+        for (index, bad_owner, bad_connection, bad_generation, has_body, has_reader) in [
+            (0, false, false, false, false, true),
+            (1, false, false, false, true, false),
+            (2, true, false, false, true, true),
+            (3, false, true, false, true, true),
+            (4, false, false, true, true, true),
+        ] {
+            let key = format!("ask/{index}");
+            host.reader_streams.open(owner, &key).unwrap();
+            let (generation, source) = host.reader_streams.attach(owner, &key, connection).unwrap();
+            sources.push(source);
+            if index == 0 {
+                host.page_value(
+                    connection,
+                    owner,
+                    wasmtime::component::Val::Record(vec![
+                        ("reader".into(), wasmtime::component::Val::U64(generation)),
+                        (
+                            "body".into(),
+                            wasmtime::component::Val::String("not-a-stream".into()),
+                        ),
+                    ]),
+                    Arc::new(crate::CallInterrupt::new()),
+                )
+                .unwrap();
+            } else {
+                host.accept_page_attachment(
+                    if bad_owner { "local/other" } else { owner },
+                    if bad_connection { "page-b" } else { connection },
+                    has_reader.then_some(if bad_generation {
+                        generation + 1
+                    } else {
+                        generation
+                    }),
+                    has_body,
+                );
+            }
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Err(super::super::reader_stream::Error::ReaderGone),
+                "case {index} activated a reader"
+            );
+            host.accept_page_attachment(owner, connection, Some(generation), true);
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Ok(())
+            );
+        }
+    }
+
     // HOST-F-81: own identity is available in an ordinary call and timer firing;
     // the caller and firing origin remain separate values.
     #[tokio::test]
@@ -2321,6 +2467,145 @@ mod tests {
         .expect("workflow did not finish")
         .unwrap();
         assert_eq!(result, serde_json::json!("12"));
+    }
+
+    // HOST-F-82 (part): the workflow mod's own page is the only page whose
+    // immediate caller is `page` in this provider. Its timer carries the
+    // provider's identity, and replay after reopening keeps that authority.
+    #[tokio::test]
+    async fn s464_page_owned_workflow_recovers_and_other_mod_cannot_read_it() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let other_page = LocalName::parse("wf-x").unwrap();
+        let args = serde_json::json!({"id":"own-page", "input":100});
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "api.kick".into(),
+                args.clone()
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("recorded")
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "first run: {counts}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let timers = host.state.timer_rows().unwrap();
+        let (key, _, origin) = timers
+            .iter()
+            .find(|(key, _, _)| key.contains("/wf:"))
+            .expect("page-owned run has a recovery timer");
+        assert_eq!(origin, "local/wf-provider");
+        let d = key.rsplit_once("/wf:").unwrap().1;
+        let head: serde_json::Value = serde_json::from_slice(
+            &host
+                .state
+                .transaction("local/wf-provider", &host.limits)
+                .unwrap()
+                .get(&format!("wf/{d}/head"))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(head["owner"], "page");
+        assert_eq!(head["origin"], "local/wf-provider");
+
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page,
+                "api.cancel".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::UnknownWorkflow")
+        );
+
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        drop(host);
+        tokio::time::timeout(Duration::from_secs(3), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
+
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let got = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args),
+        )
+        .await
+        .expect("page-owned workflow did not resume")
+        .unwrap();
+        assert_eq!(got, serde_json::json!("102"));
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "workflow.status".into(),
+                serde_json::json!({"workflow":"review", "id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("done")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 2])
+        );
     }
 
     #[tokio::test]
@@ -3470,6 +3755,129 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("withdrawal did not signal the provider");
+    }
+
+    // HOST-F-84 (part): real page attachment, detach, and forged connection refusal.
+    // HOST-F-85 (part): a later call writes to the attached page stream; not its timeout.
+    #[tokio::test]
+    async fn s460_page_reader_across_calls_and_detach() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Err(Error::Unknown)")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-open".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some("forged-connection".into()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let foreign = host
+            .hub
+            .open_conn(&LocalName::parse("async-provider").unwrap());
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some(foreign.id().to_owned()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["body"]["stream"]
+            .as_str()
+            .expect("attached page stream")
+            .to_owned();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Ok(())")
+        );
+        let mut received = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["type"] == "stream" && message["stream"] == stream {
+                        assert_eq!(
+                            message["value"],
+                            serde_json::json!([97, 110, 115, 119, 101, 114])
+                        );
+                        received = true;
+                        break;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert!(received, "page must receive the later call's item");
+        host.close_page_handles(&id);
+        assert_eq!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                host.call_async(Caller::Page, local, "api.reader-ended".into(), Value::Null)
+            )
+            .await
+            .expect("detached reader must end")
+            .unwrap(),
+            serde_json::json!("Ok(End::ReaderGone)")
+        );
     }
 
     #[test]

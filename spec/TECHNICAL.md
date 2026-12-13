@@ -102,7 +102,7 @@ Rules:
 A mod is a folder. The WIT world is its contract; nothing else repeats it.
 
 ```text
-mod.toml        name, summary, repository, [http] hosts, [env] prefix, [request_scopes], [origin] release
+mod.toml        name, summary, repository, [http] hosts / any_host, [env] prefix, [request_scopes], [origin] release
 wit/world.wit   package mods:<slug>@<version>; the exports, imports and events
 wit/deps/       the WIT of each provider, and of watane:host
 deps.json       each provider mods:<slug>: its publisher key, or null if local
@@ -216,7 +216,7 @@ interface manage { ... }      // step 10 (W35): reads, reductions, requests; hos
 //   agent-tools: `open` returns a `future` of a `toolset` resource (describe, async call);
 //   agent-access: `ask` is an async func that returns a stream;
 //   accounts: `send(account, request)` returns `sending`: `progress` and a `future` of the response;
-//   wasi:http@0.3 `send` to the exact hosts of the mod's `Http` grants.
+//   wasi:http@0.3 `send` to exact `Http` hosts or, under `HttpAny`, checked public addresses (S481).
 // removed: streams, https-stream, stream-sink, stream-producer.
 ```
 
@@ -292,12 +292,15 @@ the errors are in `host/TECHNICAL.md` 19.
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
-- A subscription function and a collect function are sync, and their payloads carry no `future`,
-  `stream` or resource (C10): one value is copied to many subscribers. An async-model outlet
-  returns a typed result with the host refusal code; it remains a sync call into the host.
-  pkg refuses a function that is async or carries a future, stream or resource (pkg 4.7).
-  > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
-  > function at load (A0).
+- An own outlet and its matching subscription may be async in 0.2.0 (A7,
+  S466). Their payloads carry no `future`, `stream` or resource (C10): one
+  completed value is copied to many subscribers. An async-model outlet returns
+  a typed result with the host refusal code. Provider and subscriber use the
+  same interface, async included; the host refuses a mismatched subscription
+  at link. A mod with a nested call or an
+  async own outlet exposes only async entry functions (pkg 4.7).
+  > 0.2.0: async admission was built in A3 and amended by A7 (S466); before
+  > A3 the host refused every async function at load (A0).
 - A future or stream that crosses a link or reaches a page (C8) is
   `future<list<u8>>`, `stream<u8>` or `stream<list<u8>>`. Wasmtime 51 has no public reader for a payload type
   known only at run time, so a pipe for another type is not available
@@ -363,13 +366,14 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 |---|---|---|
 | Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered (the allowance runs both ways: a nested result charges the caller-provider pair, and a typed collect answer charges the subscriber-collector pair and the collector's total, using at least the receiver's canonical flat size), past which a new call fails in the caller with `limit`, `inbound` (host 6.2; A3 builds it); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
-| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
+| Network grant (P16, S481) | Other hostnames from a mod with an `Http` grant; local addresses from a mod with `HttpAny` | `wasi:http@0.3` `send` reaches exact named grants or, under separately approved `HttpAny`, any HTTPS host whose resolved address is public. The broad path resolves once and dials a checked address; mixed local/public answers refuse. Both paths keep no redirect and request/response size bounds (host 6.8, 19.4; `spec/design/S481.md`). A preview holding `HttpAny` has no real-network path (scoped fakes only). Legacy `https-stream` retains named-host authority only. |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
 | Host-made folder (P16) | Projects, configuration, account files and other mods' roots from a granted mod | the host creates an empty root beneath its fixed private parent, outside these locations; it stores the root identity per installed identity, refuses links, hard links and escapes, and rechecks every operation (host 6.13). The app cannot submit a path. Agent protected reads also deny `folders/` (host 19.3). |
 | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
 | Mod signing (P17) | The participant's identity from hostile or ungranted mods | `IdentitySign` checked before public-key read and before and after each app confirmation; one yes for one purpose and payload digest; key stays in log; domain-separated signed bytes (host 6.12, app 6, dist 5) |
 | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
-| Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links |
+| Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links; a provider reader channel is keyed by the executing mod's installed identity, never an identity supplied by its caller (S460) |
+| Page adapter (S460) | A provider's reader presence from a forged page claim | `reader-stream.attach` accepts only the host's live connection of the executing mod's own page; the adapter owns returned stream handles and ends them when that connection closes or a later attach replaces one; no page field can set reader presence (host 6.6, `spec/design/S460.md`) |
 | Toolset | Mods and the participant from an agent | only the calls of the toolset; a token for each run; no request with an `Origin` header |
 | Local API | The participant from web pages and local programs | no request with an `Origin` header; no request has authority without the confirmation floor |
 | Builder | The maker's device from mod source | offline build, locked dependencies from a reviewed allowlist, no build script or procedural macro in the mod; unit tests run as Wasm with no capabilities |
@@ -405,6 +409,10 @@ Not protected in the first version:
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
+- Dynamic `Val` imports other than `reader-stream.write` can lift a byte list
+  into one host value per byte before that import checks its size. This can
+  amplify host memory while one call runs. S460 uses a typed `Vec<u8>` lift
+  for `write`; converting the older imports is separate upkeep.
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
   and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
   step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51
@@ -436,7 +444,7 @@ Not protected in the first version:
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
   is device use, which V5 leaves to quitting watane and removing the mod.
-- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
+- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or, through a link made before S466, answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
 - P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. Displayed control and backslash escapes still leave lookalike escape sequences, combining marks, and Unicode normalization forms that can make different scopes look alike; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
 - P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
 - P22 consent races: a manager re-grant checks the displayed Call and scope before granting, but the check and grant are not atomic; an update can commit between them. A Call withdrawn while an update consent is open may be checked in that consent and granted again when the participant approves it.
@@ -696,14 +704,8 @@ granted `Http` hosts, under the same header restriction; the host still
 refuses them on a request with `account` (the human; host 19.4 and its S64
 test change in that slice). S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
 app's process: an app started from the Finder does not see variables set
-in a shell profile. A gateway may hold a grant to any HTTPS host (F-RUN-7; the human,
-2026-12-07: "A gateway can reach any destination in principle.
-Downstream dependent mods request grants for specific hosts with their
-release."): each consumer's request scope names the hosts it asks the
-gateway to reach, and the gateway, not the host, checks each request
-against it. How `mod.toml` states the grant and how the consent view sets
-it apart is left to the slice. Every other mod reaches only the hosts of
-its own `[http]` (pkg 4.2, at most 16).
+in a shell profile. A gateway with only named-host grants reaches only the hosts of its own `[http] hosts`
+(pkg 4.2, at most 16), so its configuration cannot add a destination. A gateway separately approved for the S481 any-host grant can reach an HTTPS host its caller names, subject to the public-address check (host 6.8). The gateway, not the host, checks each request against its consumer's request scope, by host only (the human, 2026-12-07).
 Once a gateway mod serves the Jev mod, a slice retires the account
 `judge` (host 19.4, app 19.4) and the mark `judge = true` (pkg 4.2, app 16
 Q13, dev 2.2); the account `openai` stays.

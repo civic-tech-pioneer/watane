@@ -236,6 +236,47 @@ fn link_host_fn(
         interface.func_new(name, run)
     }
 }
+
+/// An async WIT outlet needs a concurrent import, even when its host work is immediate.
+fn link_async_outlet_fn(
+    interface: &mut LinkerInstance<'_, Ctx>,
+    name: &str,
+    run: impl Fn(StoreContextMut<'_, Ctx>, ComponentFunc, &[Val], &mut [Val]) -> wasmtime::Result<()>
+    + Send
+    + Sync
+    + 'static,
+) -> wasmtime::Result<()> {
+    interface.func_new_concurrent(name, move |accessor, ty, values, results| {
+        let answer = accessor.with(|mut store| {
+            let refusal = Arc::clone(&store.data_mut().frame().refusal);
+            let result_types: Vec<_> = ty.results().collect();
+            let outcome = store
+                .data_mut()
+                .frame()
+                .ensure_active()
+                .map_err(wasmtime::Error::from)
+                .and_then(|()| run(store.as_context_mut(), ty, values, results));
+            match outcome {
+                Ok(()) => Ok(()),
+                Err(error) => match split_host_error(error) {
+                    Ok(cause) => {
+                        super::call::abort_refused_frame(store.data_mut().frame_mut());
+                        refusal.reject(cause.clone());
+                        result_types
+                            .iter()
+                            .zip(results.iter_mut())
+                            .try_for_each(|(ty, slot)| {
+                                *slot = refused_result(ty, &cause)?;
+                                Ok(())
+                            })
+                    }
+                    Err(error) => Err(error),
+                },
+            }
+        });
+        Box::pin(async move { answer })
+    })
+}
 fn host_handle_error(error: wasmtime::Error) -> wasmtime::Error {
     if error.to_string().contains("store handle limit exceeded") {
         CallError::limit(
@@ -381,15 +422,22 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    linker
-        .instance("watane:host/caller@0.1.0")?
-        .func_wrap("who", |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((ctx.data().frame().caller.clone(),))
-        })?;
+    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
+        "who",
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            Ok((preview_caller(ctx.data()).map_or_else(
+                || ctx.data().frame().caller.clone(),
+                |fixture| format!("mod:{}", fixture.caller),
+            ),))
+        },
+    )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "identity",
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((ctx.data().frame().identity.clone(),))
+            Ok((preview_caller(ctx.data()).map_or_else(
+                || ctx.data().frame().identity.clone(),
+                |fixture| format!("local/{}", fixture.caller),
+            ),))
         },
     )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
@@ -786,7 +834,68 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    if v2 {
+                    if func.async_() {
+                        interface.func_new_concurrent(
+                            name,
+                            move |accessor, ty, values, results| {
+                                let result_type =
+                                    ty.results().next().expect("checked collect result");
+                                let args = ty
+                                    .params()
+                                    .zip(values)
+                                    .map(|((name, _), value)| {
+                                        Ok((name.to_owned(), super::json::encode(value)?))
+                                    })
+                                    .collect::<Result<serde_json::Map<_, _>, CallError>>();
+                                let (invocation, refusal, active) = accessor.with(|mut store| {
+                                    let frame = store.data_mut().frame();
+                                    (
+                                        frame.invocation.clone(),
+                                        Arc::clone(&frame.refusal),
+                                        frame.ensure_active(),
+                                    )
+                                });
+                                let collect_interface = collect_interface.clone();
+                                let collect_function = collect_function.clone();
+                                Box::pin(async move {
+                                    let answer_type = result_type.clone();
+                                    let answer = match active.and(args) {
+                                        Ok(args) => tokio::task::spawn_blocking(move || {
+                                            invocation.collect(
+                                                &collect_interface,
+                                                &collect_function,
+                                                args.into(),
+                                                Some(&answer_type),
+                                            )
+                                        })
+                                        .await
+                                        .map_err(CallError::internal)
+                                        .and_then(std::convert::identity),
+                                        Err(error) => Err(error),
+                                    };
+                                    match answer {
+                                        Ok((value, _answer_inbound)) => {
+                                            results[0] = super::json::decode(
+                                                &result_type,
+                                                &serde_json::json!({"ok": value}),
+                                                "$",
+                                            )?;
+                                        }
+                                        Err(error) => {
+                                            accessor.with(|mut store| {
+                                                super::call::abort_refused_frame(
+                                                    store.data_mut().frame_mut(),
+                                                )
+                                            });
+                                            refusal.reject(error.clone());
+                                            results[0] = refused_result(&result_type, &error)?;
+                                        }
+                                    }
+                                    Ok(())
+                                })
+                            },
+                        )?;
+                    } else if v2 {
                         interface.func_new_async(name, move |mut cx, ty, values, results| {
                             let result_type = ty.results().next().expect("checked collect result");
                             let invocation = cx.data().frame().invocation.clone();
@@ -870,55 +979,58 @@ pub(super) fn linker(
                 }
                 let event_interface = outlet.to_string();
                 let event_function = name.to_owned();
-                link_host_fn(
-                    &mut interface,
-                    name,
-                    v2,
-                    move |mut ctx, ty, values, results| {
-                        let args = ty
-                            .params()
-                            .zip(values)
-                            .map(|((name, _), value)| {
-                                Ok((name.to_owned(), super::json::encode(value)?))
-                            })
-                            .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                        let args = serde_json::Value::Object(args);
-                        let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
-                            + event_interface.len()
-                            + event_function.len()
-                            + serde_json::to_vec(&args)
-                                .map_err(CallError::internal)?
-                                .len();
-                        let data = ctx.data_mut();
-                        let limits = &data.frame().invocation.chain.host.limits;
-                        if data.frame().outbox.len() >= limits.outbox_events
-                            || data.frame().outbox_bytes.saturating_add(entry_bytes)
-                                > limits.outbox_bytes
-                        {
-                            return Err(CallError::limit(
-                                crate::Limit::CallBuffer,
-                                "call event outbox limit exceeded",
-                            )
-                            .into());
+                let run = move |mut ctx: StoreContextMut<'_, Ctx>,
+                                ty: ComponentFunc,
+                                values: &[Val],
+                                results: &mut [Val]| {
+                    let args = ty
+                        .params()
+                        .zip(values)
+                        .map(|((name, _), value)| {
+                            Ok((name.to_owned(), super::json::encode(value)?))
+                        })
+                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                    let args = serde_json::Value::Object(args);
+                    let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
+                        + event_interface.len()
+                        + event_function.len()
+                        + serde_json::to_vec(&args)
+                            .map_err(CallError::internal)?
+                            .len();
+                    let data = ctx.data_mut();
+                    let limits = &data.frame().invocation.chain.host.limits;
+                    if data.frame().outbox.len() >= limits.outbox_events
+                        || data.frame().outbox_bytes.saturating_add(entry_bytes)
+                            > limits.outbox_bytes
+                    {
+                        return Err(CallError::limit(
+                            crate::Limit::CallBuffer,
+                            "call event outbox limit exceeded",
+                        )
+                        .into());
+                    }
+                    data.frame_mut().outbox_bytes += entry_bytes;
+                    data.frame_mut().outbox.push(crate::bus::Emission {
+                        interface: event_interface.clone(),
+                        function: event_function.clone(),
+                        args,
+                    });
+                    if v2 {
+                        for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+                            *slot = super::json::decode(
+                                &result_ty,
+                                &serde_json::json!({"ok": null}),
+                                "$",
+                            )?;
                         }
-                        data.frame_mut().outbox_bytes += entry_bytes;
-                        data.frame_mut().outbox.push(crate::bus::Emission {
-                            interface: event_interface.clone(),
-                            function: event_function.clone(),
-                            args,
-                        });
-                        if v2 {
-                            for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
-                                *slot = super::json::decode(
-                                    &result_ty,
-                                    &serde_json::json!({"ok": null}),
-                                    "$",
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    },
-                )?;
+                    }
+                    Ok(())
+                };
+                if func.async_() {
+                    link_async_outlet_fn(&mut interface, name, run)?;
+                } else {
+                    link_host_fn(&mut interface, name, v2, run)?;
+                }
             }
         }
     }
@@ -1338,10 +1450,14 @@ pub(super) fn linker(
         }
     }
     link_v2_state_and_caller(&mut linker)?;
+    link_reader_stream(&mut linker)?;
     Ok(linker)
 }
 
 fn caller_scope(ctx: &Ctx) -> Option<String> {
+    if let Some(fixture) = preview_caller(ctx) {
+        return fixture.scope;
+    }
     let frame = ctx.frame();
     let inv = &frame.invocation;
     match (&frame.who, &inv.via) {
@@ -1389,6 +1505,18 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn preview_caller(ctx: &Ctx) -> Option<crate::preview_caller::PreviewCaller> {
+    let frame = ctx.frame();
+    if !matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+        return None;
+    }
+    frame
+        .invocation
+        .chain
+        .host
+        .preview_caller(&frame.invocation.local)
 }
 
 /// Typed state errors keep byte-list imports off Wasmtime's per-element `Val` path.
@@ -1536,8 +1664,14 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         link_host_fn(&mut caller, function, true, move |cx, ty, _, results| {
             let frame = cx.data().frame();
             let value = match function {
-                "who" => serde_json::json!(frame.caller),
-                "identity" => serde_json::json!(frame.identity),
+                "who" => serde_json::json!(preview_caller(cx.data()).map_or_else(
+                    || frame.caller.clone(),
+                    |fixture| format!("mod:{}", fixture.caller)
+                )),
+                "identity" => serde_json::json!(preview_caller(cx.data()).map_or_else(
+                    || frame.identity.clone(),
+                    |fixture| format!("local/{}", fixture.caller)
+                )),
                 "self-identity" => serde_json::json!(frame.invocation.identity),
                 "connection" => serde_json::json!(if matches!(
                     frame.who,
@@ -1573,6 +1707,22 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             move |mut cx, ty, values, results| {
                 let frame = cx.data_mut().frame_mut();
                 let inv = frame.invocation.clone();
+                // A Harness does not schedule 0.2 timers without an explicit
+                // firing-origin fake. Refuse the durable library's timers at
+                // the import, before a later start can wait for an unarmed
+                // check timer forever.
+                if function == "after"
+                    && inv.chain.fakes.as_ref().is_some_and(|fakes| {
+                        !fakes
+                            .get("watane:host/timers")
+                            .is_some_and(|functions| functions.contains_key("firing-origin"))
+                    })
+                    && matches!(values.first(), Some(Val::String(id)) if id.starts_with("wf:") || id.starts_with("wc:"))
+                {
+                    return Err(wasmtime::Error::msg(
+                        "Harness workflow requires a watane:host/timers firing-origin fake",
+                    ));
+                }
                 if function == "firing-origin"
                     && let Some(fakes) = inv.chain.fakes.as_ref()
                 {
@@ -1600,6 +1750,333 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             },
         )?;
     }
+    Ok(())
+}
+
+fn reader_error(error: super::reader_stream::Error) -> &'static str {
+    use super::reader_stream::Error;
+    match error {
+        Error::BadKey => "bad-key",
+        Error::Unknown => "unknown",
+        Error::TooLarge => "too-large",
+        Error::TimedOut => "timed-out",
+        Error::ReaderGone => "reader-gone",
+        Error::Replaced => "replaced",
+    }
+}
+
+/// Typed lifting keeps a byte-list write near its actual byte size (S460).
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(variant)]
+enum ReaderWriteError {
+    #[component(name = "bad-key")]
+    BadKey,
+    #[component(name = "unknown")]
+    Unknown,
+    #[component(name = "not-page")]
+    NotPage,
+    #[component(name = "too-large")]
+    TooLarge,
+    #[component(name = "timed-out")]
+    TimedOut,
+    #[component(name = "reader-gone")]
+    ReaderGone,
+    #[component(name = "replaced")]
+    Replaced,
+    #[component(name = "refused")]
+    Refused(StateRefusalCode),
+}
+
+impl From<super::reader_stream::Error> for ReaderWriteError {
+    fn from(error: super::reader_stream::Error) -> Self {
+        use super::reader_stream::Error;
+        match error {
+            Error::BadKey => Self::BadKey,
+            Error::Unknown => Self::Unknown,
+            Error::TooLarge => Self::TooLarge,
+            Error::TimedOut => Self::TimedOut,
+            Error::ReaderGone => Self::ReaderGone,
+            Error::Replaced => Self::Replaced,
+        }
+    }
+}
+
+fn malformed_reader_write_fake() -> wasmtime::Error {
+    wasmtime::Error::msg(
+        "reader-stream.write fake: expected variant { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }",
+    )
+}
+
+fn fake_reader_write(value: &serde_json::Value) -> wasmtime::Result<Result<(), ReaderWriteError>> {
+    let Some(object) = value.as_object().filter(|object| object.len() == 1) else {
+        return Err(malformed_reader_write_fake());
+    };
+    if object.get("ok") == Some(&serde_json::Value::Null) {
+        return Ok(Ok(()));
+    }
+    let error = match object.get("err") {
+        Some(serde_json::Value::String(name)) => match name.as_str() {
+            "bad-key" => ReaderWriteError::BadKey,
+            "unknown" => ReaderWriteError::Unknown,
+            "not-page" => ReaderWriteError::NotPage,
+            "too-large" => ReaderWriteError::TooLarge,
+            "timed-out" => ReaderWriteError::TimedOut,
+            "reader-gone" => ReaderWriteError::ReaderGone,
+            "replaced" => ReaderWriteError::Replaced,
+            _ => {
+                return Err(malformed_reader_write_fake());
+            }
+        },
+        Some(serde_json::Value::Object(variant)) if variant.len() == 1 => {
+            let Some(name) = variant.get("refused").and_then(serde_json::Value::as_str) else {
+                return Err(malformed_reader_write_fake());
+            };
+            let Some(code) = refusal_code(name) else {
+                return Err(malformed_reader_write_fake());
+            };
+            ReaderWriteError::Refused(code.into())
+        }
+        _ => {
+            return Err(malformed_reader_write_fake());
+        }
+    };
+    Ok(Err(error))
+}
+
+#[cfg(test)]
+#[test]
+fn s460_malformed_reader_write_fake_names_expected_variant_cases() {
+    for value in [
+        serde_json::json!({"err": "not-a-reader-error"}),
+        serde_json::json!({"err": {"other": "bad-key"}}),
+        serde_json::json!({"err": {"refused": "not-a-refusal"}}),
+        serde_json::json!({"ok": 3}),
+        serde_json::json!({"ok": null, "err": "bad-key"}),
+    ] {
+        let Err(error) = fake_reader_write(&value) else {
+            panic!("expected malformed fake to fail: {value}");
+        };
+        let message = error.to_string();
+        assert!(message.contains("expected variant"), "{message}");
+        for case in [
+            "bad-key",
+            "unknown",
+            "not-page",
+            "too-large",
+            "timed-out",
+            "reader-gone",
+            "replaced",
+            "refused(code)",
+        ] {
+            assert!(message.contains(case), "missing {case}: {message}");
+        }
+    }
+}
+
+// HOST-F-85 (part): every host write error and offline fake maps to its own WIT case.
+#[cfg(test)]
+#[test]
+fn s460_reader_write_error_cases_are_exact() {
+    use super::reader_stream::Error;
+    for (name, host_error, fake_error) in [
+        ("bad-key", Some(Error::BadKey), ReaderWriteError::BadKey),
+        ("unknown", Some(Error::Unknown), ReaderWriteError::Unknown),
+        ("not-page", None, ReaderWriteError::NotPage),
+        (
+            "too-large",
+            Some(Error::TooLarge),
+            ReaderWriteError::TooLarge,
+        ),
+        (
+            "timed-out",
+            Some(Error::TimedOut),
+            ReaderWriteError::TimedOut,
+        ),
+        (
+            "reader-gone",
+            Some(Error::ReaderGone),
+            ReaderWriteError::ReaderGone,
+        ),
+        (
+            "replaced",
+            Some(Error::Replaced),
+            ReaderWriteError::Replaced,
+        ),
+    ] {
+        if let Some(host_error) = host_error {
+            assert_eq!(reader_error(host_error), name);
+        }
+        let Ok(Err(actual)) = fake_reader_write(&serde_json::json!({"err": name})) else {
+            panic!("fake must decode {name}");
+        };
+        assert_eq!(
+            std::mem::discriminant(&actual),
+            std::mem::discriminant(&fake_error),
+            "fake mapped {name} to another WIT case"
+        );
+    }
+    assert!(matches!(
+        fake_reader_write(&serde_json::json!({"err": {"refused": "cancelled"}})),
+        Ok(Err(ReaderWriteError::Refused(StateRefusalCode::Cancelled)))
+    ));
+    assert!(
+        fake_reader_write(&serde_json::json!({
+            "err": {"refused": "cancelled", "replaced": null}
+        }))
+        .is_err()
+    );
+}
+
+fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
+    use wasmtime::component::StreamReader;
+    let mut interface = linker.instance("watane:host/reader-stream@0.2.0")?;
+    link_host_fn(&mut interface, "open", true, |cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("reader-stream.open argument"));
+        };
+        let frame = cx.data().frame();
+        let value = match frame
+            .invocation
+            .chain
+            .host
+            .reader_streams
+            .open(&frame.invocation.identity, key)
+        {
+            Ok(()) => serde_json::json!({"ok": null}),
+            Err(error) => serde_json::json!({"err": reader_error(error)}),
+        };
+        write_json_result(&ty, results, &value)
+    })?;
+    link_host_fn(&mut interface, "close", true, |cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("reader-stream.close argument"));
+        };
+        let frame = cx.data().frame();
+        let value = match frame
+            .invocation
+            .chain
+            .host
+            .reader_streams
+            .close(&frame.invocation.identity, key)
+        {
+            Ok(()) => serde_json::json!({"ok": null}),
+            Err(error) => serde_json::json!({"err": reader_error(error)}),
+        };
+        write_json_result(&ty, results, &value)
+    })?;
+    link_host_fn(
+        &mut interface,
+        "attach",
+        true,
+        |mut cx, ty, values, results| {
+            let [Val::String(key)] = values else {
+                return Err(wasmtime::Error::msg("reader-stream.attach argument"));
+            };
+            let frame = cx.data().frame();
+            let inv = frame.invocation.clone();
+            let harness = inv
+                .chain
+                .fakes
+                .as_ref()
+                .is_some_and(|fakes| fakes.contains_key("watane:host/reader-stream"));
+            let connection = if harness {
+                Some("harness")
+            } else if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+                inv.chain.connection.as_deref().filter(|connection| {
+                    inv.chain.host.page_connection_live(connection, &inv.local)
+                })
+            } else {
+                None
+            };
+            let Some(connection) = connection else {
+                return write_json_result(&ty, results, &serde_json::json!({"err": "not-page"}));
+            };
+            let answer = inv
+                .chain
+                .host
+                .reader_streams
+                .attach(&inv.identity, key, connection);
+            match answer {
+                Ok((generation, source)) => {
+                    let stream =
+                        StreamReader::new(&mut cx, source)?.try_into_stream_any(&mut cx)?;
+                    if harness {
+                        inv.chain.host.reader_streams.finish_harness(
+                            &inv.identity,
+                            key,
+                            generation,
+                        );
+                    }
+                    results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                        ("reader".into(), Val::U64(generation)),
+                        ("body".into(), Val::Stream(stream)),
+                    ])))));
+                    Ok(())
+                }
+                Err(error) => write_json_result(
+                    &ty,
+                    results,
+                    &serde_json::json!({"err": reader_error(error)}),
+                ),
+            }
+        },
+    )?;
+    interface.func_wrap_concurrent("write", |accessor, (key, reader, bytes, timeout_ms): (String, u64, Vec<u8>, u32)| {
+        Box::pin(async move {
+            let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
+                let frame = store.data_mut().frame_mut();
+                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                 frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
+                 frame.invocation.chain.fakes.as_ref()
+                    .and_then(|fakes| fakes.get("watane:host/reader-stream"))
+                    .and_then(|functions| functions.get("write")).cloned())
+            });
+            if let Err(error) = active {
+                return Ok((Err(ReaderWriteError::Refused(error.code.into())),));
+            }
+            if let Some(fake) = fake {
+                return Ok((fake_reader_write(&fake)?,));
+            }
+            let answer = tokio::select! {
+                result = host.reader_streams.write(&owner, &key, reader, bytes, timeout_ms) => result.map_err(ReaderWriteError::from),
+                _ = cancel.cancelled() => Err(ReaderWriteError::Refused(StateRefusalCode::Cancelled)),
+            };
+            Ok((answer,))
+        })
+    })?;
+    interface.func_new_concurrent("reader-ended", |accessor, ty, values, results| {
+        let parsed = match values {
+            [Val::String(key), Val::U64(reader)] => Ok((key.clone(), *reader)),
+            _ => Err(wasmtime::Error::msg("reader-stream.reader-ended arguments")),
+        };
+        Box::pin(async move {
+            let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
+                let frame = store.data_mut().frame_mut();
+                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                 frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
+                 frame.invocation.chain.fakes.as_ref()
+                    .and_then(|fakes| fakes.get("watane:host/reader-stream"))
+                    .and_then(|functions| functions.get("reader-ended")).cloned())
+            });
+            if let Err(error) = active {
+                return write_json_result(&ty, results,
+                    &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
+            }
+            let (key, reader) = parsed?;
+            if let Some(fake) = fake {
+                return write_json_result(&ty, results, &fake);
+            }
+            let answer = tokio::select! {
+                result = host.reader_streams.reader_ended(&owner, &key, reader) => match result {
+                    Ok(super::reader_stream::End::ReaderGone) => serde_json::json!({"ok": "reader-gone"}),
+                    Ok(super::reader_stream::End::Replaced) => serde_json::json!({"ok": "replaced"}),
+                    Err(error) => serde_json::json!({"err": reader_error(error)}),
+                },
+                _ = cancel.cancelled() => serde_json::json!({"err": {"refused": "cancelled"}}),
+            };
+            write_json_result(&ty, results, &answer)
+        })
+    })?;
     Ok(())
 }
 /// The WIT `stream-error` (19.1), for the typed `streams.push`.

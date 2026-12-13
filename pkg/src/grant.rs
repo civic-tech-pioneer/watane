@@ -43,6 +43,7 @@ pub enum Grant {
     Env {
         prefix: String,
     },
+    HttpAny,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -69,6 +70,7 @@ enum RawGrant {
     Env {
         prefix: String,
     },
+    HttpAny,
 }
 impl TryFrom<RawGrant> for Grant {
     type Error = &'static str;
@@ -89,6 +91,7 @@ impl TryFrom<RawGrant> for Grant {
                 Self::Env { prefix }
             }
             RawGrant::Http { host } => Self::Http { host },
+            RawGrant::HttpAny => Self::HttpAny,
             RawGrant::Call {
                 interface,
                 provider,
@@ -136,6 +139,7 @@ impl fmt::Display for Grant {
             Self::FollowedRead => f.write_str("followed-read"),
             Self::Env { prefix } => write!(f, "env {prefix}"),
             Self::Http { host } => write!(f, "http {host}"),
+            Self::HttpAny => f.write_str("http-any"),
             Self::Call {
                 interface,
                 provider,

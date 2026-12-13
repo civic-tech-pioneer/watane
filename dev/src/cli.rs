@@ -140,6 +140,12 @@ pub enum Command {
             help = "JSON object of preview environment variables; without a file, the preview has no variables"
         )]
         env_fixture: Option<PathBuf>,
+        #[arg(
+            long,
+            conflicts_with = "stop",
+            help = "JSON preview fixture mapping providers to named callers and approved scopes"
+        )]
+        caller_scope_fixture: Option<PathBuf>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
         profile_manager_answer: Option<String>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
@@ -469,6 +475,7 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             followed_keys_fixture,
             followed_read_fixture,
             env_fixture,
+            caller_scope_fixture,
             profile_manager_answer,
             profile_access_answer,
             profile_change_answer,
@@ -494,6 +501,12 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
                 + &env_fixture
                     .as_deref()
                     .map_or_else(String::new, |file| format!(" --env-fixture {}", path(file)))
+                + &caller_scope_fixture
+                    .as_deref()
+                    .map_or_else(String::new, |file| format!(
+                        " --caller-scope-fixture {}",
+                        path(file)
+                    ))
                 + &profile_answer_args([
                     profile_manager_answer,
                     profile_access_answer,
@@ -692,6 +705,16 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         args.push_str(&format!(" --env-fixture {}", quote(&cwd.join(file))));
     }
     if let Command::Serve {
+        caller_scope_fixture: Some(file),
+        ..
+    } = &cli.command
+    {
+        args.push_str(&format!(
+            " --caller-scope-fixture {}",
+            quote(&cwd.join(file))
+        ));
+    }
+    if let Command::Serve {
         profile_manager_answer,
         profile_access_answer,
         profile_change_answer,
@@ -873,7 +896,7 @@ fn run_in_dir(
                     format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 });
             }),
-        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
+        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -914,7 +937,7 @@ fn run_in_dir(
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
                     }
-                    preview::serve_with_fixtures(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
+                    preview::serve_with_caller_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file)), caller_scope_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
                 }
             }),
     };
@@ -2250,6 +2273,7 @@ mod tests {
                 followed_keys_fixture: Some(fixture.clone()),
                 followed_read_fixture: None,
                 env_fixture: None,
+                caller_scope_fixture: None,
                 profile_manager_answer: None,
                 profile_access_answer: None,
                 profile_change_answer: None,
@@ -2605,6 +2629,7 @@ mod tests {
                     followed_keys_fixture: None,
                     followed_read_fixture: None,
                     env_fixture: None,
+                    caller_scope_fixture: None,
                     profile_manager_answer: None,
                     profile_access_answer: None,
                     profile_change_answer: None,

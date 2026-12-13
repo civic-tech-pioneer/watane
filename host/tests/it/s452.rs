@@ -92,35 +92,41 @@ async fn s452_a_collect_subscriber_refusal_keeps_its_instance() {
 }
 
 #[tokio::test]
-async fn adv_s452_collect_mismatched_answer_is_skipped() {
+async fn adv_s452_collect_mismatched_answer_is_refused_at_link() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    host.install_folders(
-        &[
-            fixture("s452-offers"),
-            fixture("s452-listener"),
-            fixture("s452-evil"),
-        ],
-        0,
-    )
-    .unwrap();
-    assert_eq!(
-        call(&host, "api.list", json!(null)).await.unwrap(),
-        json!(["a", "b"])
+    let error = host
+        .install_folders(
+            &[
+                fixture("s452-offers"),
+                fixture("s452-listener"),
+                fixture("s452-evil"),
+            ],
+            0,
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("mods:s452-offers/offers@0.1.0"),
+        "{error}"
     );
 }
 
 #[tokio::test]
-async fn adv_s452_collect_mismatched_answer_keeps_collector_instance() {
+async fn adv_s452_rejected_collect_link_keeps_collector_instance() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    host.install_folders(&[fixture("s452-offers"), fixture("s452-evil")], 0)
-        .unwrap();
+    host.install_folders(&[fixture("s452-offers")], 0).unwrap();
     assert_eq!(
         call(&host, "api.bump", json!(null)).await.unwrap(),
         json!(1)
     );
-    let _ = call(&host, "api.list", json!(null)).await;
+    let error = host
+        .install_folders(&[fixture("s452-evil")], 0)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("mods:s452-offers/offers@0.1.0"),
+        "{error}"
+    );
     assert_eq!(
         call(&host, "api.bump", json!(null)).await.unwrap(),
         json!(2)

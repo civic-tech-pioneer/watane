@@ -120,8 +120,7 @@ The human, on a consumer's request scope for a gateway: "Just host is granular e
 
 The human chose: the gateway checks each request's host against its caller's scope itself (not the host, through the caller's own `[http]` grants); the vault and the gateway in two repositories (civic-tech-pioneer/vault, civic-tech-pioneer/gateway); the order host surface, vault, gateway, the Jev mod on the gateway, then the account `judge` retired.
 
-- F-RUN-7: a grant kind for a gateway, network access to any HTTPS host, shown as stronger (said; "shown as stronger" inferred from V5)
-- spec/TECHNICAL 9: "A gateway reaches only the hosts of its own `[http]`" replaced (said); the 6 row "Vault and gateway" names the stronger grant (inferred)
+- F-RUN-7 and spec/TECHNICAL 9, the any-HTTPS-host grant: designed since by S481; TECHNICAL 9 adds that the gateway, not the host, checks each request against its consumer's scope, by host only (said); the 6 row "Vault and gateway" names the stronger grant (inferred)
 - FUNCTIONAL Later: a host capability over the OS's secure storage for a vault (said); until then a vault keeps values in its own state (said: "start with plain first")
 - record: the mods' own design is in watane-mods `vault/design/VISION.md` and `gateway/design/VISION.md`; ledger collective-stack ST7a, ST7b
 

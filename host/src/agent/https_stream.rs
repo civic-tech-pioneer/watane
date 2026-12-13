@@ -341,7 +341,7 @@ pub(crate) fn start(inv: &Invocation, args: &[Val]) -> Result<Value, CallError> 
         return Err(CallError::internal("https-stream.start: bad argument"));
     };
     let host = &inv.chain.host;
-    let grants = host.http_grants(&inv.local);
+    let grants = host.named_http_grants(&inv.local);
     let me = inv.me();
     let request = Request::parse(text, &grants, |grant, method| {
         match judge_account(host, &me.identity) {
@@ -989,8 +989,33 @@ impl Sse {
 }
 
 impl Host {
-    /// The mod's granted `Http` hosts (19.4), as the grants name them.
+    /// The mod's live named hosts and its separate broad HTTP marker for the WASI hook.
     pub(crate) fn http_grants(&self, local: &crate::LocalName) -> Vec<String> {
+        let mut grants = self.named_http_grants(local);
+        if self
+            .catalog
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+            .mods
+            .iter()
+            .filter(|m| &m.local == local)
+            .flat_map(|m| m.grants.iter())
+            .any(|g| g.granted && g.grant == watane_pkg::Grant::HttpAny)
+        {
+            grants.push(
+                if self.is_preview() {
+                    super::http::PREVIEW_ANY_MARKER
+                } else {
+                    super::http::ANY_MARKER
+                }
+                .to_owned(),
+            );
+        }
+        grants
+    }
+
+    /// Named-host grants only, used by accounts and legacy HTTPS stream.
+    pub(crate) fn named_http_grants(&self, local: &crate::LocalName) -> Vec<String> {
         self.catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")

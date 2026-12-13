@@ -159,7 +159,7 @@ async fn run_channel(
     {
         return;
     }
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(32);
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(String, Arc<crate::CallInterrupt>)>(32);
     let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<String>(1);
     if async_model {
         host.page_connections
@@ -223,12 +223,11 @@ async fn run_channel(
                 tokio::spawn(async move {
                     let _permit = permit;
                     let result = host.call_connection_cancel(Caller::Page, local, call.function, call.args, Some(connection.clone()), Some(Arc::clone(&cancel))).await;
-                    host.finish_page_call(&connection, &cancel);
                     let message = match result {
                         Ok(value) => json!({"id":call.id,"value":value}),
                         Err(error) => json!({"id":call.id,"error":error}),
                     };
-                    let _ = tx.send(message.to_string()).await;
+                    let _ = tx.send((message.to_string(), cancel)).await;
                 });
             }
             next = events.next() => {
@@ -236,8 +235,13 @@ async fn run_channel(
                 if message.starts_with("{\"type\":\"connection\"") { continue; }
                 if socket.send(Message::Text(message.into())).await.is_err() { break; }
             }
-            Some(message) = rx.recv() => {
-                if socket.send(Message::Text(message.into())).await.is_err() { break; }
+            Some((message, cancel)) = rx.recv() => {
+                if socket.send(Message::Text(message.into())).await.is_err() {
+                    cancel.stop();
+                    break;
+                }
+                cancel.reply_sent();
+                host.finish_page_call(&connection, &cancel);
             }
             Some(message) = direct_rx.recv() => {
                 if socket.send(Message::Text(message.into())).await.is_err() { break; }

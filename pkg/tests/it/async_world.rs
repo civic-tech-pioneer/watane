@@ -54,6 +54,36 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
     );
 }
 
+#[test]
+fn s466_async_outlet_and_subscription_payloads_refuse_pipes() {
+    let main = "package mods:asyncmod@0.1.0;
+interface events { use watane:host/refusal@0.2.0.{code};
+  tick: async func(x: future<list<u8>>) -> result<_, code>; }
+interface api { run: async func(); }
+world asyncmod { import watane:host/state@0.2.0; import events; export api; }";
+    refused(
+        main,
+        true,
+        None,
+        Rule::Import,
+        "events.tick: an event or a collect has no future, stream or resource",
+    );
+    let provider = "package mods:provider@0.1.0;
+interface events { use watane:host/refusal@0.2.0.{code};
+  tick: async func(x: stream<u8>) -> result<_, code>; }
+world provider { import watane:host/state@0.2.0; import events; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { export api; export mods:provider/events@0.1.0; }";
+    refused(
+        main,
+        true,
+        Some(provider),
+        Rule::Export,
+        "events.tick: a subscription has no future, stream or resource",
+    );
+}
+
 const WORKFLOW: &str = include_str!("../../wit/workflow.wit");
 
 fn workflow_mod(import: bool, providers: usize, workflow: &str) -> Result<Mod, ModError> {
@@ -194,6 +224,61 @@ export watane:host/timer-sink@0.2.0; export api; }";
     assert!(m.world().storage);
     assert_eq!(m.world().host_exports.len(), 1);
     assert!(m.grants().iter().any(|g| g.to_string() == "storage"));
+}
+
+#[test]
+fn s460_reader_stream_import_is_additive_and_grant_free_pkg_f_31() {
+    let host = "package watane:host@0.2.0;
+interface refusal { enum code { cancelled } }
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}";
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  use watane:host/reader-stream@0.2.0.{attachment, error};
+  record owned-attachment { reader: u64, body: stream<list<u8>> }
+  attach: async func() -> result<attachment, error>;
+  attach-owned: async func() -> owned-attachment;
+}
+world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
+    let mod_ = read_with_host(main, Some(host), None).unwrap();
+    assert!(mod_.grants().is_empty());
+    assert_eq!(mod_.world().exports.len(), 1);
+
+    for (version, rule, file, message) in [
+        (
+            "0.1.0",
+            Rule::Import,
+            "wit/world.wit",
+            "remove the unsupported interface watane:host/reader-stream@0.1.0",
+        ),
+        (
+            "0.3.0",
+            Rule::Wit,
+            "wit/deps/watane-host/host.wit",
+            "invalid, unversioned or repeated package watane:host@0.3.0",
+        ),
+    ] {
+        let host = host.replace("@0.2.0", &format!("@{version}"));
+        let main = main.replace("@0.2.0", &format!("@{version}"));
+        let Err(ModError::Invalid(violations)) = read_with_host(&main, Some(&host), None) else {
+            panic!("expected import refusal for {version}")
+        };
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.rule == rule && v.file == file && v.message == message),
+            "{violations:?}"
+        );
+    }
 }
 
 #[test]
@@ -472,7 +557,7 @@ world asyncmod { import events; export api; }";
         false,
         None,
         Rule::Import,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "mods:asyncmod/events@0.1.0.tick: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let provider = "package mods:provider@0.1.0;
@@ -486,7 +571,45 @@ world asyncmod { export api; export mods:provider/events@0.1.0; }";
         false,
         Some(provider),
         Rule::Export,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "events.tick: a subscription has no future, stream or resource",
+    );
+}
+
+#[test]
+fn s466_async_nested_caller_with_subscription_is_admitted() {
+    let provider = "package mods:provider@0.1.0;
+interface api { read: async func() -> u32; }
+interface changes { use watane:host/refusal@0.2.0.{code};
+  added: async func(value: u32) -> result<_, code>; }
+world provider { import watane:host/state@0.2.0; export api; import changes; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { read: async func() -> u32; }
+world asyncmod { import watane:host/caller@0.2.0;
+import mods:provider/api@0.1.0;
+export mods:provider/changes@0.1.0; export api; }";
+    let m = read(main, true, Some(provider)).unwrap();
+    assert_eq!(
+        m.world().subscriptions[0].to_string(),
+        "mods:provider/changes@0.1.0"
+    );
+
+    let source = provider.replace("mods:provider", "mods:asyncmod");
+    let source = source.replace("world provider", "world asyncmod");
+    read(&source, true, None).unwrap();
+    refused(
+        &source.replace("read: async func", "read: func"),
+        true,
+        None,
+        Rule::Export,
+        "mods:asyncmod/api@0.1.0.read: a mod with an async outlet must expose only async entry functions",
+    );
+
+    refused(
+        &main.replace("added: async func", "added: func"),
+        true,
+        Some(&provider.replace("added: async func", "added: func")),
+        Rule::Export,
+        "mods:provider/changes@0.1.0.added: a nested-call caller in the async model must expose only async entry functions",
     );
 }
 
@@ -648,7 +771,7 @@ world asyncmod { export api; export mods:provider/events@0.1.0; }";
         false,
         Some(provider),
         Rule::Export,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "events.tick: a subscription has no future, stream or resource",
     );
 }
 

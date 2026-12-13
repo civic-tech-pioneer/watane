@@ -633,7 +633,7 @@ file = [body: bstr, signature: bstr .size 64]
 
 `approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
 
-`grant` is pkg 7.2's encoding, including `Env { prefix }` as `[11, prefix]`, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 89 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
+`grant` is pkg 7.2's encoding, including `Env { prefix }` as `[11, prefix]` and `HttpAny` as `[12]`, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 90 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
 body is signed under log 4.4's domain. All heads are shortest, lengths
 definite; decode re-encodes and byte-compares body and outer file.
 
@@ -1710,14 +1710,21 @@ it is in `<home>/log/`, but no holder method lists it (net Q2).
 **The lock rule** (RV-06, DIST-F-58). `read_mutex` serializes the reads
 from web hosts (5.4, 5.7, 5.9, 5.11) and is held across their requests,
 as today. No holder method takes it, nor the own-channel mutex. A holder
-method holds only `log`'s mutex (one SQLite statement or transaction) and
+method holds only `log`'s mutex (one SQLite statement or transaction),
 the `follows` mutex (the in-memory map and one atomic write of
-`follows.json`), never across a request or a call to `Confirm`. Every
-source only raises a stored head (PEERS A2), so a holder `ingest` during a
-web read needs no coordination: the web read's own `log.ingest` reports a
-gap or a duplicate as 5.4 step 5 already handles. A record that a holder
-method adds while a refresh runs is never removed by that refresh: the
-removal rule of 4.4 keeps every kept record.
+`follows.json`), or the package-cache write mutex while replacing one
+verified package name. The package-cache mutex is held only across the
+checked read and replacement; no mutex is acquired while it is held.
+`publish` may hold `own_mutex` and a web read may hold `read_mutex` when
+it takes the cache mutex. Cache readers and removal paths do not take it;
+a race with them can affect availability, but replacement atomically renames
+verified bytes into place. `package_file` returns a path without re-hashing
+it. A holder method holds no mutex across a request or a call to
+`Confirm`. Every source only raises a stored head (PEERS A2), so a holder
+`ingest` during a web read needs no coordination: the web read's own
+`log.ingest` reports a gap or a duplicate as 5.4 step 5 already handles.
+A record that a holder method adds while a refresh runs is never removed
+by that refresh: the removal rule of 4.4 keeps every kept record.
 
 **The holder methods.** None makes a request.
 

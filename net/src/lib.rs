@@ -38,6 +38,9 @@ use zeroize::Zeroizing;
 
 /// How long turning net off waits for the router and endpoint to finish closing.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+/// A rebuild waits for the old endpoint's UDP socket to close. A relay
+/// endpoint can take about one second, including in unit tests.
+const ENDPOINT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a teardown waits for the blob store to close its database; a
 /// longer wait than `CLOSE_WAIT`, for a reopen of the same folder follows.
 #[cfg(not(test))]
@@ -462,12 +465,17 @@ impl Net {
             }
             self.core.close_links();
             relay = current.relay.take();
-            // The router and the endpoint are told to stop at once; the wait for
-            // the other side's goodbyes is bounded, and what is left of it ends
-            // by itself on the runtime.
-            let _ = self.runtime()?.block_on(async {
-                tokio::time::timeout(CLOSE_WAIT, current.router.shutdown()).await
-            });
+            // Router::shutdown takes iroh's abort-on-drop accept-loop handle.
+            // Timing out that future during endpoint.close() aborts the loop;
+            // socket.rs abort() returns early when is_closing(), leaving its
+            // UDP socket held until background tasks end. Keep
+            // the shutdown task on our runtime past the short close wait while
+            // this Net remains alive; rebuilds await its completion below.
+            let runtime = self.runtime()?;
+            let router = current.router.clone();
+            let mut shutdown = runtime.spawn(async move { router.shutdown().await });
+            let closed =
+                runtime.block_on(async { tokio::time::timeout(CLOSE_WAIT, &mut shutdown).await });
             // Give the store a separate budget to release redb's exclusive lock.
             // If it runs out, the next open still reports its own result.
             let store = current.store.clone();
@@ -486,6 +494,34 @@ impl Net {
                 })
                 .await
             });
+            // A rebuild must not return with the old UDP port still held. The
+            // router shuts down its protocol handlers (including the store)
+            // before closing the endpoint. Give the close its own budget,
+            // which unit tests do not shorten to the forced store-stall wait.
+            // On a timeout the spawned shutdown continues, but the rebuild
+            // reports an error instead of claiming the old port was released.
+            if options.on {
+                let result = match closed {
+                    Ok(result) => result,
+                    Err(_) => runtime
+                        .block_on(async {
+                            tokio::time::timeout(ENDPOINT_WAIT, &mut shutdown).await
+                        })
+                        .map_err(|_| NetError::Io {
+                            path: self.core.dir.clone(),
+                            cause: "previous endpoint did not close in time".to_owned(),
+                        })?,
+                };
+                result
+                    .map_err(|error| NetError::Io {
+                        path: self.core.dir.clone(),
+                        cause: format!("previous endpoint shutdown task failed: {error}"),
+                    })?
+                    .map_err(|error| NetError::Io {
+                        path: self.core.dir.clone(),
+                        cause: format!("previous endpoint shutdown failed: {error}"),
+                    })?;
+            }
         }
         // a relay server of the same address keeps running across a rebuild
         if let Some((addr, server)) = relay.take() {
@@ -842,6 +878,17 @@ mod tests {
             urls.len() <= 1 && urls.iter().all(|u| *u == relay),
             "{urls:?}"
         );
+        net.close();
+    }
+
+    #[test]
+    fn a_rebuild_from_a_relay_endpoint_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let net = Net::open(&dir.path().join("net"), Arc::new(Nothing), on(vec![])).unwrap();
+        let first = "http://127.0.0.1:1/".parse().unwrap();
+        let second = "http://127.0.0.1:2/".parse().unwrap();
+        net.set_options(on(vec![first])).unwrap();
+        net.set_options(on(vec![second])).unwrap();
         net.close();
     }
 

@@ -14,6 +14,15 @@ failed() { sed -n 's/^test \(.*\) \.\.\. FAILED\r\{0,1\}$/\1/p' "$1" | sort -u; 
 
 cargo test --workspace --locked --features "$features" --no-fail-fast -- "$@" 2>&1 | tee "$dir/log"
 status=${PIPESTATUS[0]}
+# Windows can abort a test binary without a libtest FAILED line. Keep that
+# signal even when a different named failure later passes on a rerun.
+if [ "$status" -ne 0 ] && [ "${RUNNER_OS:-}" = Windows ] && \
+   grep -Eiq '0xc0000409|STATUS_STACK_BUFFER_OVERRUN' "$dir/log"; then
+  echo "::warning::Windows test binary aborted without a rerunnable test name"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    printf 'outputless_abort=true\n' >>"$GITHUB_OUTPUT"
+  fi
+fi
 # Read the first full run, not the filtered reruns: its per-binary times are the suite cost.
 # This also writes the job summary when cargo fails before a rerun.
 python .github/scripts/test-cost.py "$dir/log"

@@ -256,7 +256,7 @@ fn destination(base: &str, path: &str) -> Result<Url, &'static str> {
     Ok(url)
 }
 
-fn local_ip(ip: IpAddr) -> bool {
+pub(crate) fn local_ip(ip: IpAddr) -> bool {
     fn v4(ip: std::net::Ipv4Addr) -> bool {
         let [a, b, ..] = ip.octets();
         ip.is_loopback()
