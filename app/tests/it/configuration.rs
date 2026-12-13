@@ -173,8 +173,14 @@ fn s456_env_grant_survives_signed_save_and_new_home_import() {
     let a = start(a_home.path());
     begin(&a, "install_link", json!({"link":link.to_string()}));
     consent(&a);
-    let text = consent_text(&a);
-    assert!(text.contains("WATANE_VAULT_"), "{text}");
+    // The window recorded by `consent` can still be changing documents.
+    // Probe the expected request and its Env line in one eval so a transient
+    // empty WebKit result cannot be mistaken for the current consent.
+    until(
+        &a,
+        "consent",
+        "document.querySelector('h1')?.textContent === 'Install shelf' && document.body.textContent.includes('WATANE_VAULT_')",
+    );
     assert_eq!(
         a.eval("consent", "[...document.querySelectorAll('section label')].find(l => l.textContent.includes('WATANE_VAULT_')).querySelector('input').checked"),
         json!(false),
@@ -195,9 +201,14 @@ fn s456_env_grant_survives_signed_save_and_new_home_import() {
 
     begin(&a, "configuration_save", json!({}));
     consent(&a);
-    let text = consent_text(&a);
-    assert!(text.contains("WATANE_VAULT_"), "{text}");
-    assert!(text.contains("Allowed:"), "{text}");
+    // `consent()` may observe the previous install window while its Destroyed
+    // event clears the driver's page marker. Require this save request before
+    // answering; `until` treats a closing window's empty eval as not ready.
+    until(
+        &a,
+        "consent",
+        "document.querySelector('h1')?.textContent === 'Save your configuration?' && document.body.textContent.includes('WATANE_VAULT_') && document.body.textContent.includes('Allowed:')",
+    );
     approve(&a);
     let saved = finish(&a);
     let file = PathBuf::from(saved["ok"]["path"].as_str().unwrap());
