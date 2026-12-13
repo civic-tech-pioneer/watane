@@ -1478,9 +1478,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
    S502's admitted nested-call regression observes both answers promptly when
-   its caller drops the import. The callee cannot persist cleanup state after
-   that signal: the cancelled task's later state imports are refused by this
-   step. This limit blocks a mod whose cleanup needs `state.commit` (#755).
+   its caller drops the import. A cancelled callee cannot write state; cleanup
+   that needs state must run in a live task of its own.
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
