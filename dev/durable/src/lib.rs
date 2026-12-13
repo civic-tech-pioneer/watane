@@ -427,6 +427,21 @@ pub struct Durable {
     sleepers: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
     cancels: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
 }
+/// A dropped guest task must not leave the run marked active until its next
+/// recovery firing. In particular, a trapped call can drop `run` mid-step.
+#[derive(Debug)]
+struct ActiveRun {
+    active: Arc<Mutex<BTreeMap<String, ()>>>,
+    key: String,
+}
+impl Drop for ActiveRun {
+    fn drop(&mut self) {
+        self.active
+            .lock()
+            .expect("durable map poisoned")
+            .remove(&self.key);
+    }
+}
 impl std::fmt::Debug for Durable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Durable")
@@ -813,6 +828,10 @@ impl Durable {
             .lock()
             .expect("durable map poisoned")
             .insert(key.into(), ());
+        let active = ActiveRun {
+            active: Arc::clone(&self.active),
+            key: key.into(),
+        };
         let cursor = Rc::new(Cell::new(0));
         let wf = Workflow {
             io: Rc::clone(&self.io),
@@ -824,10 +843,7 @@ impl Durable {
             cancels: Arc::clone(&self.cancels),
         };
         let mut result = (reg.handler)(wf, head.input).await;
-        self.active
-            .lock()
-            .expect("durable map poisoned")
-            .remove(key);
+        drop(active);
         let journal_steps = read_head(self.io.as_ref(), key)?
             .ok_or(Failure::Cancelled)?
             .steps;
@@ -1222,6 +1238,37 @@ mod tests {
         let result_b = block_on(rejoin).unwrap();
         assert_eq!(block_on(result_b).unwrap().unwrap(), b"3");
         block_on(result_a).expect_err("old instance's memory future died on restart");
+    }
+
+    #[test]
+    // DEV-F-57, DEV-F-59 (part): a dropped replay releases its active marker,
+    // so the next due timer retries immediately instead of taking the 60 s arm.
+    fn s489_dropped_run_retries_on_next_due_timer() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let _wait = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        let key = run_key("review", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod"),
+            Ok(Fire::Run)
+        );
+        let mut running = Box::pin(engine.run(&key));
+        let waker = noop_waker();
+        assert!(matches!(
+            running.as_mut().poll(&mut Context::from_waker(&waker)),
+            Poll::Pending
+        ));
+        assert!(has_shared(&engine.active, &key));
+        drop(running);
+        assert!(!has_shared(&engine.active, &key));
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod"),
+            Ok(Fire::Run)
+        );
     }
 
     #[test]
