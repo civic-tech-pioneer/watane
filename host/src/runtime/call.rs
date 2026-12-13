@@ -2348,6 +2348,14 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    fn s495_timer_snapshot(host: &Host) -> String {
+        format!(
+            "rows={:?}; queue={}",
+            host.state.timer_rows(),
+            host.timers.snapshot_for_test()
+        )
+    }
+
     // HOST-F-84 (part): page acceptance requires a stream-shaped body and the
     // host-issued reader generation for the executing owner and connection.
     #[tokio::test]
@@ -2612,13 +2620,27 @@ mod tests {
             .expect("home lock release signal was lost");
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let got = tokio::time::timeout(
-            Duration::from_secs(8),
-            host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args),
-        )
-        .await
-        .expect("page-owned workflow did not resume")
-        .unwrap();
+        let started = std::time::Instant::now();
+        let at_open = s495_timer_snapshot(&host);
+        let mut rejoin =
+            Box::pin(host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args));
+        let (got, stalled) =
+            match tokio::time::timeout(Duration::from_secs(5), rejoin.as_mut()).await {
+                Ok(result) => (result, None),
+                Err(_) => {
+                    let at_five_seconds = s495_timer_snapshot(&host);
+                    let result = tokio::time::timeout(Duration::from_secs(85), rejoin.as_mut())
+                        .await
+                        .expect("page-owned workflow did not resume within 90 seconds");
+                    (result, Some(at_five_seconds))
+                }
+            };
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "S495 page-owned rejoin took {elapsed:?}; at_open={at_open}; at_five_seconds={stalled:?}"
+        );
+        let got = got.unwrap();
         assert_eq!(got, serde_json::json!("102"));
         assert_eq!(
             host.call_async(
@@ -3012,18 +3034,31 @@ mod tests {
             .expect("home lock release signal was lost");
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let result = tokio::time::timeout(
-            Duration::from_secs(8),
-            host.call_async(
-                Caller::Page,
-                middle,
-                "api.run".into(),
-                serde_json::json!({"id":"interrupted","input":100}),
-            ),
-        )
-        .await
-        .expect("replayed workflow did not finish")
-        .unwrap();
+        let started = std::time::Instant::now();
+        let at_open = s495_timer_snapshot(&host);
+        let mut replay = Box::pin(host.call_async(
+            Caller::Page,
+            middle,
+            "api.run".into(),
+            serde_json::json!({"id":"interrupted","input":100}),
+        ));
+        let (result, stalled) =
+            match tokio::time::timeout(Duration::from_secs(5), replay.as_mut()).await {
+                Ok(result) => (result, None),
+                Err(_) => {
+                    let at_five_seconds = s495_timer_snapshot(&host);
+                    let result = tokio::time::timeout(Duration::from_secs(85), replay.as_mut())
+                        .await
+                        .expect("replayed workflow did not finish within 90 seconds");
+                    (result, Some(at_five_seconds))
+                }
+            };
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "S495 replay took {elapsed:?}; at_open={at_open}; at_five_seconds={stalled:?}"
+        );
+        let result = result.unwrap();
         assert_eq!(result, serde_json::json!("102"));
         assert_eq!(
             host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)

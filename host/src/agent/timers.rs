@@ -60,6 +60,11 @@ impl Timers {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
     }
+    #[cfg(test)]
+    pub(crate) fn snapshot_for_test(&self) -> String {
+        let queue = self.lock();
+        format!("{queue:?}")
+    }
     /// Arms a timer after its row is committed.
     pub fn arm(&self, key: String, due: u64) {
         let mut queue = self.lock();
