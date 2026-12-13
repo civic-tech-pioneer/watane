@@ -707,6 +707,16 @@ impl Durable {
                     let _ = answer.send(Err(error.clone()));
                     return Err(error);
                 }
+            } else if head.result.is_none() && !has_shared(&self.active, &key) {
+                // A former instance may have left its active run's 60-second
+                // recovery timer behind. This verified check is the first
+                // wake after reopen, so make that run due now.
+                if let Err(error) =
+                    self.commit_firing(|| self.io.after(&timer_key(&key), Duration::ZERO))
+                {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
             }
             let _ = answer.send(Ok(()));
             return Ok(Fire::Ended);
@@ -1270,6 +1280,62 @@ mod tests {
         assert_eq!(
             engine.fired(&timer_key(&key), "workflow-mod"),
             Ok(Fire::Run)
+        );
+    }
+
+    #[test]
+    // DEV-F-57, DEV-F-58 (part): a verified rejoin after restart must wake a
+    // pending run even if its old instance left a 60-second recovery timer.
+    fn regress_s495_verified_rejoin_wakes_future_recovery_timer() {
+        let io = Rc::new(Fake::default());
+        let calls = Rc::new(RefCell::new(0));
+        let old = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        let _old_wait = block_on(old.start("review", "one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "one");
+        let timer = timer_key(&key);
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(old.fired(&timer, "local/workflow-mod"), Ok(Fire::Run));
+        let mut running = Box::pin(old.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(running.as_mut().poll(&mut cx), Poll::Pending));
+        assert_eq!(
+            old.fired(&timer, "local/workflow-mod"),
+            Ok(Fire::AlreadyRunning)
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(60))
+        );
+        drop(running);
+        drop(old);
+
+        let reopened = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(reopened.start("review", "one", b"1", "page"));
+        assert!(matches!(rejoin.as_mut().poll(&mut cx), Poll::Pending));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            reopened.fired(&check, "local/workflow-mod"),
+            Ok(Fire::Ended)
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::ZERO),
+            "a verified rejoin must make the old recovery timer due now"
         );
     }
 
