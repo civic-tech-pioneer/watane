@@ -30,16 +30,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S487 watane upkeep: the runtime call and page channel flakes, and the stream reply order (guard, core)
-Sketched 2026-12-13 by Deputy Paper. Upkeep lane, *guard* first: each flake costs every slice a CI rerun; S482 left these for the slice after S464, which has merged. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep). Runs beside S481 and S486: neither edits `host/src/runtime/`.
-Issues, flakes: #707, #660, #590, #622 (`host/src/runtime/call.rs` tests), #645 (host lib `s450_precommit_trap_retries_then_fails_recovery`), #617 (`host/tests/it/regress_s443_page.rs`), #646 and #647 (`host/tests/it/adv_s448.rs`) and #610 (`host/tests/it/s448_session.rs`), whose causes S482's review commented on the issues. Core: #701 (host 6.6: the reply names a stream handle before its stream messages).
-1. Each listed test passes 50 runs in a row under CPU load on Linux (and on the OS its issue names), or the build team shows the race it removed; the PR body lists `Fixes #<n>` per issue, `Refs #<n>` for one it fixes only in part.
-2. Where a flake is a real bug in the code under test, the fix is in that code and the issue says so; no test is weakened, skipped or given a longer timeout as its only fix.
-3. A page's `api.read` of a stream never sees a `stream` or `stream-end` message before the reply that names its handle, in 50 calls on the async-page fixture, with `watane.js` (no buffering of early ids) (#701; host TECHNICAL 6.6, as S464 did for futures).
-- Touches: `host/src/runtime/` (`call.rs` and what the flakes' causes lead to), the host tests above, and the host code each one tests. Not `host/src/agent/http.rs` or `https_stream*`, `pkg/`, `app/` (S481); not `dev/` or the provider scope read (S486).
-- Constraints: no product behaviour change beyond #701 and real bugs a flake shows; no new `#[ignore]`. No edit to `host/TECHNICAL.md` or `host/FUNCTIONAL.md` while S481 and S486 are in flight (both edit them): if 6.6 needs a sentence for streams, open a `spec` issue and leave it for after they merge. Interfaces: none changed.
-- spec-check: not run; upkeep with no spec edit.
-
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
