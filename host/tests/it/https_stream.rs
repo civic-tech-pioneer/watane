@@ -518,7 +518,16 @@ fn s491_direct_credential_headers_reach_named_grant_only_without_leaking_value()
         .block_on(rig.host().install(plan, watane_host::Requester::App))
         .unwrap();
     let granted = rig.serve("api.openai.com", |mut conn| async move {
-        conn.head("200 OK", &[("content-length", "2")]).await;
+        // A server may echo a credential in a response header. The fixture's caller
+        // response must still contain only the intended status and body.
+        conn.head(
+            "200 OK",
+            &[
+                ("content-length", "2"),
+                ("authorization", "Bearer s491-fake-key"),
+            ],
+        )
+        .await;
         conn.write(b"ok").await;
         conn.finish().await;
     });
@@ -597,6 +606,7 @@ fn s491_account_requests_refuse_guest_credentials_and_other_forbidden_names() {
         "Host",
         "Content-Length",
         "Transfer-Encoding",
+        "Proxy-Connection",
         "OpenAI-Organization",
         "OpenAI-Project",
         "OpenAI-Test",
@@ -609,7 +619,11 @@ fn s491_account_requests_refuse_guest_credentials_and_other_forbidden_names() {
             "api.direct-with-header",
             json!({"url":"https://api.openai.com/x","name":name,"value":"s491-fake-key"}),
         );
-        assert_ne!(result, json!(r#"{"status":200,"body":"ok"}"#), "{name}");
+        assert!(
+            result.as_str().unwrap().contains("HeaderError"),
+            "{name}: {result}"
+        );
+        assert!(!result.to_string().contains("s491-fake-key"));
     }
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
 }

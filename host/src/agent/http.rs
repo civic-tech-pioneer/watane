@@ -77,6 +77,9 @@ pub(crate) fn credential_header(name: &header::HeaderName) -> bool {
 }
 
 pub(crate) fn forbidden(name: &header::HeaderName) -> bool {
+    if name.as_str() == "proxy-connection" {
+        return true;
+    }
     if credential_header(name) {
         return false;
     }
@@ -843,7 +846,6 @@ mod tests {
             "cookie",
             "proxy-authorization",
             "proxy-authenticate",
-            "proxy-connection",
             "proxy-test",
         ] {
             assert!(!forbidden(&name.parse().unwrap()), "{name}");
@@ -856,6 +858,7 @@ mod tests {
             "content-length",
             "transfer-encoding",
             "accept-encoding",
+            "proxy-connection",
         ] {
             assert!(forbidden(&name.parse().unwrap()), "{name}");
         }

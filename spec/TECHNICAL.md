@@ -699,7 +699,7 @@ the caller's `mod.toml` for an interface that it imports, carried in the
 release (a new field of the release body, pkg 5.1 and 7.2), shown in the
 install consent and read by that provider for its caller; pkg and the
 host check only its size and form (inferred). A mod may set its own
-`Authorization`, `Cookie` and `Proxy-*` headers on direct `wasi:http`
+`Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection` on direct `wasi:http`
 requests to its granted `Http` or `HttpAny` hosts, under the same header
 restriction and the `HttpAny` public-address check; the host still refuses
 them on an account-bound request (the human; host 19.4). Legacy
