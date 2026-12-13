@@ -65,6 +65,8 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
+
+- **Merge spec PR watane#742 (objects cross between mods; V5 V6 approved, F-RUN-5 17 18, F-INST-17, F-MAKE-7 8, TECHNICAL 4 and 6).** Prepared by the sync session; carries no open question. On its merge the deputy numbers the two sketches of `spec/design/objects/SLICES.md` (objects that mods define cross between mods; wasi:http requests and responses move between mods) and copies them here. The agent norm check (F-MAKE-8) and the design guide wait until packaging and distribution work well (the human).
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.
 
 - **Released `v0.1.5-rc.1` (2026-12-06 15:11 UTC, prerelease, PR #450, tag by the deputy)** (prerelease environment, no reviewer: install TECHNICAL 7.1, Q16); the mods that need P21 pin it exactly. A full `0.1.5` stays the human's (`release` environment); nothing waits on it.
