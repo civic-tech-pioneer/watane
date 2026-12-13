@@ -1507,10 +1507,16 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
-   array of byte numbers. The `/channel` reply naming a future handle reaches the
-   page before any `future` message for that handle, including on a completed run's
+   array of byte numbers. The `/channel` reply naming a future or stream handle reaches the
+   page before any `future`, `stream` or `stream-end` message for that handle, including on a completed run's
    rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
+
+   Known limit (S487 review R1.1): a stream stopped between its call's return and
+   the reply can leave the page with a named handle but no `stream-end` until the
+   connection closes. Known limit (S487 review R1.3): if a later element of a
+   compound result fails, an earlier stream may run without a reply naming its
+   handle until the provider or page connection ends.
 
    For `reader-stream`, `attach` takes the live connection of the executing
    mod's own page from the transport. The page adapter accepts an attachment
@@ -4155,7 +4161,7 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
 | Restart | streams are memory only; old ids are `unknown-stream` |
 | Byte budgets | queued items (in flight and kept by a deferral), and the close reserve and kept input of each open ask or check (19.3 step 5), count against the host's budget of 512 MiB in all, 128 MiB per origin client (the consumer's 32 streams × 4 MiB), and 16 MiB per page connection. A `push` that would pass the origin client's or the host's budget fails `full`, as the in-flight limit does; its `ready` then waits until the stream is below half and the budget that refused it has room for the refused push again (Q44). A page connection past its 16 MiB ends; its streams end `lagging` |
-| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`) |
+| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`). Not protected (S487 review R1.2): a descendant that escapes the process group with `setsid` and holds stdout can retain a reader thread after the leader exits; the quota counts `claude` processes. `setsid` and shells are on the launch deny list (19.3) |
 
 A deferral is how a consumer says "not now" without losing order: the
 consumer's call returns `defer`, the host holds the batch, the consumer calls

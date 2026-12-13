@@ -2519,7 +2519,15 @@ fn link_agent_v2(
                                     use crate::agent::tools::Readiness;
                                     let mut reported = std::collections::HashSet::new();
                                     for _ in 0..60_000 {
-                                        match host.handle_readiness(&watch_id, &origin) {
+                                        let (readiness, pending) =
+                                            host.handle_readiness_with_history(&watch_id, &origin);
+                                        for what in pending {
+                                            if reported.insert(what.clone()) {
+                                                let _ = progress_tx
+                                                    .send(v2::Progress::ConsentPending(what));
+                                            }
+                                        }
+                                        match readiness {
                                             Readiness::Ready(_) => {
                                                 v2::deliver_toolset_ready(
                                                     progress_tx,

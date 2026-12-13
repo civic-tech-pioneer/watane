@@ -605,6 +605,18 @@ impl Host {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
+                    // The page learns this handle from its call reply. Hold both data and the
+                    // terminal message until /channel has sent that reply (6.6).
+                    let replied = tokio::select! {
+                        _ = cancel.wait_for_reply() => true,
+                        _ = cancel.cancelled() => { stream.close(); false },
+                    };
+                    if !replied {
+                        if let Some(host) = weak.upgrade() {
+                            host.finish_page_handle(&connection, &handle_id);
+                        }
+                        return;
+                    }
                     let mut seq = 0_u64;
                     loop {
                         let chunk = tokio::select! {
@@ -3755,6 +3767,77 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("withdrawal did not signal the provider");
+    }
+
+    // Host TECHNICAL 6.6: /channel sends the reply naming a stream before any of its
+    // stream or stream-end messages. The reply gate is also used by the real page channel.
+    #[tokio::test]
+    async fn s487_page_stream_waits_for_handle_reply() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let connection = conn.id().to_owned();
+        for call in 0..50 {
+            let cancel = host.begin_page_call(&connection);
+            let answer = host
+                .call_connection_cancel(
+                    Caller::Page,
+                    local.clone(),
+                    "api.read".into(),
+                    Value::Null,
+                    Some(connection.clone()),
+                    Some(Arc::clone(&cancel)),
+                )
+                .await
+                .unwrap();
+            let stream = answer["stream"].as_str().unwrap();
+            // Give the stream worker time to get ahead of the simulated reply sender.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(
+                matches!(
+                    conn.poll(std::task::Waker::noop()),
+                    crate::agent::streams::ConnPoll::Pending
+                ),
+                "call {call}: a stream message preceded its handle reply"
+            );
+            cancel.reply_sent();
+            host.finish_page_call(&connection, &cancel);
+            let mut chunks = Vec::new();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match conn.poll(std::task::Waker::noop()) {
+                        crate::agent::streams::ConnPoll::Message(text) => {
+                            let message: Value = serde_json::from_str(&text).unwrap();
+                            assert_eq!(message["stream"], stream, "call {call}: {message}");
+                            match message["type"].as_str() {
+                                Some("stream") => chunks.push(message["value"].clone()),
+                                Some("stream-end") => break,
+                                _ => panic!("call {call}: unexpected message {message}"),
+                            }
+                        }
+                        crate::agent::streams::ConnPoll::Pending => {
+                            tokio::time::sleep(Duration::from_millis(1)).await;
+                        }
+                        crate::agent::streams::ConnPoll::Closed => {
+                            panic!("call {call}: page connection closed")
+                        }
+                    }
+                }
+            })
+            .await
+            .expect("page stream did not end");
+            assert_eq!(
+                chunks,
+                [serde_json::json!(b"first"), serde_json::json!(b"second")]
+            );
+        }
     }
 
     // HOST-F-84 (part): real page attachment, detach, and forged connection refusal.
