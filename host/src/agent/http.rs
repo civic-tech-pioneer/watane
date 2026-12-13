@@ -72,23 +72,25 @@ fn broad_only(uri: &Uri, grants: &[String]) -> bool {
             .any(|grant| grant == ANY_MARKER || grant == PREVIEW_ANY_MARKER)
 }
 
+pub(crate) fn credential_header(name: &header::HeaderName) -> bool {
+    matches!(name.as_str(), "authorization" | "cookie") || name.as_str().starts_with("proxy-")
+}
+
 pub(crate) fn forbidden(name: &header::HeaderName) -> bool {
+    if name.as_str() == "proxy-connection" {
+        return true;
+    }
+    if credential_header(name) {
+        return false;
+    }
     let name = name.as_str();
     wasmtime_wasi_http::DEFAULT_FORBIDDEN_HEADERS
         .contains(&header::HeaderName::from_bytes(name.as_bytes()).expect("header name"))
         || matches!(
             name,
-            "authorization"
-                | "cookie"
-                | "openai-organization"
-                | "openai-project"
-                | "chatgpt-account-id"
-                | "accept-encoding"
-                | "content-length"
-                | "te"
-                | "trailer"
+            "chatgpt-account-id" | "accept-encoding" | "content-length" | "te" | "trailer"
         )
-        || name.starts_with("proxy-")
+        || name.starts_with("openai-")
 }
 
 pub(crate) fn checked_request(req: &Request<WasiBody>, grants: &[String]) -> Result<(), Error> {
@@ -838,16 +840,25 @@ mod tests {
     }
 
     #[test]
-    fn ac1_credential_and_framing_headers_are_forbidden() {
+    fn s491_direct_credential_headers_are_allowed_but_framing_is_forbidden() {
         for name in [
             "authorization",
             "cookie",
+            "proxy-authorization",
+            "proxy-authenticate",
+            "proxy-test",
+        ] {
+            assert!(!forbidden(&name.parse().unwrap()), "{name}");
+        }
+        for name in [
             "openai-organization",
+            "openai-project",
+            "openai-test",
             "chatgpt-account-id",
             "content-length",
             "transfer-encoding",
-            "proxy-authorization",
             "accept-encoding",
+            "proxy-connection",
         ] {
             assert!(forbidden(&name.parse().unwrap()), "{name}");
         }
