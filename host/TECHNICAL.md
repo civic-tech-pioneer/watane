@@ -5045,6 +5045,10 @@ work under 6.7 and 19.8; a later upkeep must fix the stalled call.
 future per key. A mod that starts two can drop one and clear the other's
 in-memory active marker. The host driver runs one firing per due row.
 
+**Not protected (S489, #622 #707):** after a reopen, a due page-owned rejoin
+or replay can miss its wakeup and wait for the 60 s re-arm. No work is lost;
+the follow-up slice fixes this missing wakeup.
+
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller
