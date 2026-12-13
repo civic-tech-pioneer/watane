@@ -148,7 +148,13 @@ fn s494_picked_folder_v2_links_and_checks_grant() {
         json!({"ok":null})
     );
     assert_eq!(
-        call(&host, "folder-holder-v2", "api.read", json!({"path":"note"})).unwrap(),
+        call(
+            &host,
+            "folder-holder-v2",
+            "api.read",
+            json!({"path":"note"})
+        )
+        .unwrap(),
         json!({"ok":[4,5,6]})
     );
     assert_eq!(
@@ -158,7 +164,13 @@ fn s494_picked_folder_v2_links_and_checks_grant() {
     host.revoke(&local("folder-holder-v2"), &Grant::PickedFolder)
         .unwrap();
     assert_eq!(
-        call(&host, "folder-holder-v2", "api.read", json!({"path":"note"})).unwrap_err(),
+        call(
+            &host,
+            "folder-holder-v2",
+            "api.read",
+            json!({"path":"note"})
+        )
+        .unwrap_err(),
         watane_host::CallCode::NotGranted
     );
 }
