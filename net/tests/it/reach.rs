@@ -439,12 +439,21 @@ fn moved_machine() -> (
     // Close b so the later dial starts from the stale address in its saved
     // book. The separate relay rebuild test checks that a releases its old socket.
     let b_home = closed(b);
+    // Choose the new port while `a` still owns the old one. An ephemeral
+    // rebuild may otherwise choose the same port again, leaving no address
+    // for the squatter to take on Windows.
+    let new_socket = std::net::UdpSocket::bind(std::net::SocketAddr::new(old.ip(), 0)).unwrap();
+    let new = new_socket.local_addr().unwrap();
+    assert_ne!(new, old);
+    drop(new_socket);
     a.net
         .set_options(Options {
+            bind: Some(new),
             relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
             ..options(Some(quick()))
         })
         .unwrap();
+    assert_eq!(a.net.addrs()[0], new);
     let other = squatter(old);
     let b = reopened(b_home, options(Some(quick())));
     assert_eq!(

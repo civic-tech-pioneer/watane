@@ -1340,6 +1340,49 @@ mod tests {
     }
 
     #[test]
+    // DEV-F-57, DEV-F-58 (part): a verified rejoin of an active sleeping run
+    // leaves its wake deadline alone.
+    fn regress_s495_rejoin_of_active_sleeping_run_keeps_wake_timer() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let _wait = block_on(engine.start("review", "one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "one");
+        let timer = timer_key(&key);
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(engine.fired(&timer, "local/workflow-mod"), Ok(Fire::Run));
+        let mut running = Box::pin(engine.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(running.as_mut().poll(&mut cx), Poll::Pending));
+        assert!(has_shared(&engine.sleepers, &key));
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(1))
+        );
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(engine.start("review", "one", b"1", "page"));
+        assert!(matches!(rejoin.as_mut().poll(&mut cx), Poll::Pending));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(engine.fired(&check, "local/workflow-mod"), Ok(Fire::Ended));
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(1)),
+            "a check must not make an active, sleeping run due early"
+        );
+        assert!(has_shared(&engine.sleepers, &key));
+    }
+
+    #[test]
     // DEV-F-57, DEV-F-58 (part): the page's host-supplied owner may share the
     // executing mod's origin, and replay uses that same recorded identity.
     fn dev_f_57_dev_f_58_page_owned_run_resumes_after_restart() {

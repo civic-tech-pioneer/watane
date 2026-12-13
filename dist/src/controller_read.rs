@@ -203,16 +203,27 @@ pub fn read_controller_state_optional(
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct FakeServer {
+        done: std::sync::mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<()>,
+    }
+    impl FakeServer {
+        fn join(self) -> std::thread::Result<()> {
+            let _ = self.done.send(());
+            self.thread.join()
+        }
+    }
     fn fake_api(
         state: WriterState,
         redirect: bool,
         absent: bool,
         protected: bool,
         state_ref: &str,
-    ) -> (String, std::thread::JoinHandle<()>) {
+    ) -> (String, FakeServer) {
         let state_ref = state_ref.to_owned();
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr());
+        let (done, consumed) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
             // Answers by path and stops after the last request the case expects. Each request
             // and response is logged: #552/#524 failed with the client's `Connection reset by
@@ -284,8 +295,18 @@ mod tests {
                     break;
                 }
             }
+            // `respond` returns before the client necessarily consumes the
+            // last response. Keep the listener alive until the test's read
+            // completes, including its 404 and redirect cases.
+            let _ = consumed.recv();
         });
-        (url, handle)
+        (
+            url,
+            FakeServer {
+                done,
+                thread: handle,
+            },
+        )
     }
 
     fn state() -> WriterState {
