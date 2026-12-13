@@ -1564,10 +1564,10 @@ impl TestStream {
 mod tests {
     use super::*;
 
-    // Stopping actors for a restart must also cancel their pending calls. A
-    // timer worker can otherwise keep the old Host (and its home lock) alive.
+    // stop_all cancels each actor's pending calls. A timer worker can otherwise
+    // keep the old Host (and its home lock) alive during a restart.
     #[tokio::test]
-    async fn s489_stop_all_cancels_pending_workflow_before_home_reopen() {
+    async fn s489_stop_all_cancels_each_actors_pending_calls() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         host.install_folders(&[fixture("wf-provider"), fixture("wf-middle")], 0)
