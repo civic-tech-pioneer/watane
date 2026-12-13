@@ -50,6 +50,14 @@ Sketched 2026-12-13 by Deputy Rock. Main line: the gateway (P25, merged gateway#
 - Constraints: no new grant kind and no consent change (option 2 of #723, the human's 2026-12-02 rule); the security test (questions.md) answered by the deputy: no live data or secret newly reachable (a mod could already send the same value in `X-Api-Key`; the host adds no ambient credential), no attacker reaches a new asset, a revert restores the check and no release carries it yet: Door C, deputy decision. The ledger's C14 is need-level and watane designs it; this is its design detail for D-g1.
 - spec-check: not run; the slice carries a rule already in `spec/TECHNICAL.md` into host 19.4, the first task's spec edit.
 
+### S494 watane upkeep: a 0.2.0 mod that imports picked-folder links under watane-dev test (guard, #728; unblocks attitudes S493, async-first M3a)
+Sketched 2026-12-13 by Deputy Rock. Guard fix that unblocks a slice in flight (attitudes S493, draft attitudes#130, waits on it), so small on purpose. Builder Codex, reviewer Claude.
+1. A component built as `watane-dev new` generates it for 0.2.0, importing `watane:host/picked-folder@0.2.0` (`list`, `read`, `write`), instantiates under `watane-dev test --json` and the app, and its picked-folder calls work (#728's error gone); a red test reproduces the error first.
+2. The 0.1.0 picked-folder path keeps working (its existing tests pass).
+- Touches: `host/src/runtime/linker.rs` (`link_picked_folder`, ~3096-3200) and its tests, `dev/` only where the harness links differently. Beside S489 (`host/src/runtime/call.rs` and the durable driver) and S491 (`host/src/agent/http.rs`): no shared file.
+- Constraints: no WIT change; the fix ships in the next rc together with S489 and S491 (v0.1.5-rc.9). `Fixes #728`.
+- spec-check: not run; a bug fix with no spec edit.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
@@ -113,6 +121,8 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- 2026-12-13 (the human, relayed by Deputy Scissors) on watane#723: "Watane has no business refusing this. It should expose raw capabilities to mods, and users regulate who can use such raw capabilities. Mods form the more nuanced / sophisticated security layer". S491 carries it for a mod's own `wasi:http` requests; whether it also reaches the account requests' refusal and the other forbidden names is a spec question for the next watane spec-change (vision wording proposed to the human, not applied).
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 (async-first design, #523) approved.** After a plain summary the human said "lgtm": C1 to C11 stand with no veto (#528 closed). H2 (#527) answered the same day, "Yes, edit it": the gateway VISION edit merged as civic-tech-pioneer/gateway#2. Every human point of S434 is settled. Once #523 merges, the hold becomes S434's migration order: A0, S433, the probe A1, then A2 onward. Cross-project ledger proposed in watane-mods#43.
 - 2026-12-09 watane#519 (S429 live release proof), sync session: "Yes, you can create repos and environments with my install as you have done many times before. Secrets I will set up" and "Yes, cut it" (one controller repo, seed only; job token in place of three tokens; no dispatch App). Sketched as S441.
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 H1 answered (#526, closed).** The human: "Yes, option (a)". Component-model async is turned on in the host-core slice A3, after the probe A1, on the newest patched wasmtime; watane then follows wasmtime's advisories and moves to each release that fixes one.

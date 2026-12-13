@@ -853,11 +853,12 @@ mod tests {
             sessions.register(&extra).is_err(),
             "the ninth live process was admitted"
         );
-        {
-            let mut state = held[0].running();
-            state.stopped = true;
-            state.exited = true;
-        };
+        held[0].stop();
+        assert!(
+            sessions.register(&extra).is_err(),
+            "a stopped process was admitted before exit"
+        );
+        held[0].exited();
         assert!(
             sessions.register(&extra).is_ok(),
             "an exited process still counted in all"

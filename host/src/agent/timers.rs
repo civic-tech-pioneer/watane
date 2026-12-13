@@ -225,6 +225,10 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
     {
         std::thread::sleep(Duration::from_millis(1));
     }
+    fire_ready(host, key, due);
+}
+
+fn fire_ready(host: &Arc<Host>, key: &str, due: u64) {
     let Ok(Some((row_due, origin))) = host.state.timer_row(key) else {
         return;
     };
@@ -300,13 +304,107 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
             "watane: timer {id} of {local} failed: {:?}: {}",
             error.code, error.message
         );
-        let _ = delete();
+        if !done.firing_consumed {
+            let _ = delete();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{Host, Limits, Mode};
+
+    // HOST-F-64 (part): a firing's committed zero-delay replacement survives
+    // its final segment; other timer bounds are checked elsewhere.
+    #[test]
+    fn s489_immediate_rearm_survives_firing_final_commit() {
+        use super::{TimerOp, unix_ms};
+        use std::path::Path;
+        use std::time::{Duration, Instant};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let key = crate::state::timer_key("local/async-page", "rearm");
+        let due = unix_ms();
+        host.timer_now_for_test
+            .store(due, std::sync::atomic::Ordering::Relaxed);
+        host.state
+            .timer_write(&[TimerOp::After {
+                key: key.clone(),
+                due,
+                origin: "local/async-page".into(),
+            }])
+            .unwrap();
+        let paused = host.timers.pause_for_test();
+        super::fire_ready(&host, &key, due);
+        assert_eq!(
+            host.state.timer_row(&key).unwrap(),
+            Some((due, "local/async-page".into())),
+            "the final commit consumed the zero-delay replacement"
+        );
+        drop(paused);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let count = host
+                .state
+                .transaction("local/async-page", &host.limits)
+                .unwrap()
+                .get("rearm-count")
+                .unwrap();
+            if count == Some(vec![2]) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "second immediate firing was lost: {count:?}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(host.state.timer_row(&key).unwrap(), None);
+    }
+
+    // HOST-F-64 (part): a firing's committed zero-delay replacement survives
+    // even if the export later traps; other timer bounds are checked elsewhere.
+    #[test]
+    fn s489_immediate_rearm_survives_firing_trap() {
+        use super::{TimerOp, unix_ms};
+        use std::path::Path;
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let key = crate::state::timer_key("local/async-page", "rearm-trap");
+        let due = unix_ms();
+        host.timer_now_for_test
+            .store(due, std::sync::atomic::Ordering::Relaxed);
+        host.state
+            .timer_write(&[TimerOp::After {
+                key: key.clone(),
+                due,
+                origin: "local/async-page".into(),
+            }])
+            .unwrap();
+        let paused = host.timers.pause_for_test();
+        super::fire_ready(&host, &key, due);
+        assert_eq!(
+            host.state.timer_row(&key).unwrap(),
+            Some((due, "local/async-page".into())),
+            "the failed export consumed the zero-delay replacement"
+        );
+        drop(paused);
+    }
 
     // HOST-F-64/HOST-F-8: the real p3 timer-sink is async, and its timer row
     // shares the creating task's state transaction, including rollback.
