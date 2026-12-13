@@ -59,6 +59,9 @@ gui() {
 }
 step build cargo build
 step test cargo test --no-fail-fast
+if [ "$SUB" = dev ]; then
+  step durable-test cargo test -p watane-durable --lib
+fi
 if [ "$SUB" = dist ]; then
   step release-proof python3 -m unittest discover -s release-proof/tests -v
 fi

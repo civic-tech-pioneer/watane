@@ -1349,6 +1349,13 @@ The allowlist is the closed set of crates that a logic part may use.
   one. A maker calling the public `Durable::start` method passes
   `caller::identity()` as its owner, as `export_workflows!` does; an owner
   built from call arguments would share another caller's run namespace.
+  After a quit, a verified rejoin's check makes a pending recovery timer due
+  at once; with no rejoin, the run waits for that timer. A verified owner can
+  use up recovery attempts at the rejoin rate when the run is not live in this
+  instance, such as after a trap. The library sets its active marker on the
+  first poll of `Durable::run`; a check between `Fire::Run` and that poll can
+  make the timer due again. The real guest polls the spawned run in the same
+  callback, so that gap is limited to direct library use.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
