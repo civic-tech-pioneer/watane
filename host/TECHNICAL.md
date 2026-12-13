@@ -5035,6 +5035,16 @@ change can falsify stay, as the fences of 6.6 step 6, made where the effect land
 **Not protected:** a shared workflow owner checks `id-reused` before verifying
 the timer origin. A different origin through the same middle mod can test input
 guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
+
+**Not protected (S489 review R1.1, #645):** a nested provider trap during durable
+replay can leave the caller's refused import parked, so a later call to the same
+instance may wait without a bound. The host keeps that instance and its other
+work under 6.7 and 19.8; a later upkeep must fix the stalled call.
+
+**Not protected (S489 review R1.2):** `watane-durable` assumes one live `run`
+future per key. A mod that starts two can drop one and clear the other's
+in-memory active marker. The host driver runs one firing per due row.
+
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller
@@ -5136,8 +5146,12 @@ firing in progress is never armed again (`enable` reloads the rows; one firing
 per row due), and a row that a reload skipped for that reason is armed when the
 firing ends. A firing that finds its mod disabled or updated while it waited
 keeps its row, and `enable`, an update or the next load arms it; it is no
-failure. The origin client of the rows a chain writes is checked again at the
-depth-0 commit, by identity and install generation, inside the write
+failure. An async firing consumes its starting row at its first committed
+segment. If that segment also commits an immediate replacement for the same
+id, the later success or trap of the export leaves the replacement row armed,
+even when its due millisecond equals the starting row's. The origin client of
+the rows a chain writes is checked again at the depth-0 commit, by identity
+and install generation, inside the write
 transaction of the rows (after `begin_write`, reading the catalog for a
 moment; the catalog lock is not held across the commit or its fsync).
 `remove` changes the catalog before it opens the write transaction of its

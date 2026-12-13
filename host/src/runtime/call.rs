@@ -71,6 +71,8 @@ pub(crate) struct Chain {
     deferred: AtomicBool,
     /// The top-level call is the firing of this timer row (19.6).
     timer: Option<(String, u64)>,
+    /// An async firing consumed its original row in a committed segment.
+    firing_consumed: AtomicBool,
     /// The top-level call failed because its own mod is disabled, removed or updated.
     unavailable: AtomicBool,
     /// The top-level call is an agent's tool: its authority is decided at the run (19.5), and the
@@ -250,6 +252,8 @@ impl Start {
 pub(crate) struct Done {
     pub result: Result<Value, CallError>,
     pub deferred: bool,
+    /// A committed segment already consumed the firing's original row.
+    pub firing_consumed: bool,
     /// The call's own mod was disabled, removed or updated (a firing keeps its row, 19.6).
     pub unavailable: bool,
     pub outcome: Option<Outcome>,
@@ -334,8 +338,9 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         &timer_changes,
         has_timers,
     )?;
-    if consume_firing && run_harness_timers {
+    if consume_firing {
         frame.firing_consumed = true;
+        chain.firing_consumed.store(true, Ordering::Release);
     }
     if has_timers {
         host.timers.reload(host);
@@ -907,6 +912,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         defers: false,
         deferred: AtomicBool::new(false),
         timer: None,
+        firing_consumed: AtomicBool::new(false),
         unavailable: AtomicBool::new(false),
         agent: None,
         denied: Mutex::new(None),
@@ -923,6 +929,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     let failed = |error: CallError| Done {
         result: Err(error),
         deferred: false,
+        firing_consumed: false,
         unavailable: false,
         outcome: None,
         denied: None,
@@ -992,6 +999,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         defers,
         deferred: AtomicBool::new(false),
         timer,
+        firing_consumed: AtomicBool::new(false),
         unavailable: AtomicBool::new(false),
         agent,
         denied: Mutex::new(None),
@@ -1057,12 +1065,14 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
             }),
             result: Ok(value),
             deferred: false,
+            firing_consumed: chain.firing_consumed.load(Ordering::Acquire),
             unavailable: false,
             denied: None,
         },
         Err(error) => Done {
             result: Err(error),
             deferred,
+            firing_consumed: chain.firing_consumed.load(Ordering::Acquire),
             unavailable: chain.unavailable.load(Ordering::Acquire),
             outcome: None,
             denied: *chain
@@ -2280,6 +2290,7 @@ fn process(delivery: &Delivery) {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: None,
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent: None,
                 denied: Mutex::new(None),
@@ -3022,6 +3033,15 @@ mod tests {
     // journal commit is retried, then bounded to failed("recovery").
     #[tokio::test]
     async fn s450_precommit_trap_retries_then_fails_recovery() {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            s450_precommit_trap_retries_then_fails_recovery_body(),
+        )
+        .await
+        .expect("precommit trap recovery test stalled");
+    }
+
+    async fn s450_precommit_trap_retries_then_fails_recovery_body() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
@@ -3991,6 +4011,7 @@ mod tests {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: Some(("tick".into(), 100)),
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent: None,
                 denied: Mutex::new(None),
@@ -4032,6 +4053,7 @@ mod tests {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: None,
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent,
                 denied: Mutex::new(None),
