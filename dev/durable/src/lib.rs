@@ -571,12 +571,8 @@ impl Durable {
                 .lock()
                 .expect("durable map poisoned")
                 .insert(id.clone(), check);
-            eprintln!("S495 probe: check waiter registered {id}, before commit");
             match self.io.commit() {
-                Ok(()) => {
-                    eprintln!("S495 probe: check timer committed {id}");
-                    return Ok(());
-                }
+                Ok(()) => return Ok(()),
                 Err(error) => {
                     check = self
                         .checks
@@ -634,12 +630,6 @@ impl Durable {
     /// Checks the origin from the timer, never from a caller argument.
     pub fn fired(&self, timer: &str, own_identity: &str) -> Result<Fire, Failure> {
         let pending_check = take_shared(&self.checks, timer);
-        if timer.starts_with("wc:") {
-            eprintln!(
-                "S495 probe: check timer fired {timer}, waiter_present={}",
-                pending_check.is_some()
-            );
-        }
         if let Some(check) = pending_check {
             let (key, answer, cancel) = match check {
                 Check::Join(key, answer) => (key, answer, false),
