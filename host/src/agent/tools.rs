@@ -1102,9 +1102,45 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Limits;
 
     fn names(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn s487_short_pending_consent_is_reported_after_it_becomes_ready() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let token = host.issue_agent_token("h1").unwrap();
+        host.handles.lock().insert(
+            "handle-1".into(),
+            Entry {
+                name: "h1".into(),
+                owner: ModRef {
+                    local: LocalName::parse("provider").unwrap(),
+                    identity: "owner".into(),
+                },
+                owner_gen: None,
+                origin: "origin".into(),
+                origin_gen: None,
+                toolsets: vec!["u".into()],
+                wait: Wait::Ready,
+                pending_history: Vec::new(),
+                token: token.as_str().into(),
+                token_id: token.id(),
+                jobs: HashMap::new(),
+            },
+        );
+        host.handles
+            .set_wait("handle-1", Wait::Pending("toolset:u".into()));
+        host.handles.set_wait("handle-1", Wait::Ready);
+        let (readiness, history) = host.handle_readiness_with_history("handle-1", "origin");
+        assert!(matches!(readiness, Readiness::Ready(_)));
+        assert_eq!(history, vec!["toolset:u"]);
+        let (readiness, history) = host.handle_readiness_with_history("handle-1", "other-origin");
+        assert!(matches!(readiness, Readiness::Gone));
+        assert!(history.is_empty());
     }
 
     /// 19.7: a toolset asks when it is new, or when a current function is not in the stored list.

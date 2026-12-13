@@ -25,14 +25,22 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
 }
 
 // Host 6.6: the unmodified page script learns a stream ID from the call reply.
-// Exercise the real /channel, not a mock that could reorder the two messages.
+// Check the real /channel's frame order and the page's dispatch order without
+// buffering early stream IDs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s487_watane_js_reads_fifty_streams_after_their_replies() {
+    if !node_available() {
+        return;
+    }
     let node = Command::new("node")
         .args(["-p", "typeof WebSocket"])
         .output()
         .expect("Node is required for the watane.js channel regression");
-    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "function");
+    assert!(node.status.success(), "Node WebSocket probe failed");
+    if String::from_utf8_lossy(&node.stdout).trim() != "function" {
+        eprintln!("skipped: Node has no global WebSocket");
+        return;
+    }
     let env = Env::new(&["async-provider", "async-page"]);
     let served = env.host.serve(0, axum::Router::new()).await.unwrap();
     let origin = format!("http://async-page.localhost:{}", served.port);
@@ -49,29 +57,51 @@ dns.lookup = (host, ...args) => lookup(host === 'async-page.localhost' ? '127.0.
 globalThis.window = globalThis;
 globalThis.location = { href: origin + '/', reload() { throw Error('unexpected reload'); } };
 const NativeWebSocket = WebSocket;
+const wire = [];
 globalThis.WebSocket = class extends NativeWebSocket {
   constructor(url) { super(url, { headers: { origin } }); }
+  set onmessage(handler) {
+    super.onmessage = event => {
+      const message = JSON.parse(event.data);
+      if (message.value && typeof message.value.stream === 'string')
+        wire.push({ kind: 'reply', id: message.value.stream });
+      else if (message.type === 'stream' || message.type === 'stream-end')
+        wire.push({ kind: message.type, id: message.stream });
+      // Browser message callbacks are separate tasks. Give the Promise
+      // microtasks from a reply their turn before the next frame callback.
+      setImmediate(() => handler(event));
+    };
+  }
 };
 (0, eval)(fs.readFileSync(source, 'utf8'));
 (async () => {
   for (let call = 0; call < 50; call++) {
     let id = null, early = false, fault = null, chunks = [];
+    const delivered = [];
     let finish;
     const ended = new Promise(resolve => { finish = resolve; });
     const off = watane.on(message => {
       if (message.type !== 'stream' && message.type !== 'stream-end') return;
       if (id === null) { early = true; return; }
       if (message.stream !== id) { fault = 'wrong stream ID'; finish(); return; }
+      delivered.push(message.type);
       if (message.type === 'stream') chunks.push(message.value);
       else finish();
     });
     const reply = await watane.call('api.read', null);
     id = reply.stream;
     if (typeof id !== 'string') throw Error('missing stream handle: ' + JSON.stringify(reply));
+    delivered.push('reply');
     await Promise.race([ended, new Promise((_, reject) =>
       setTimeout(() => reject(Error('stream end timed out')), 10000))]);
     off();
     if (early || fault) throw Error(`call ${call}: ${fault || 'stream before reply'}`);
+    const expected = ['reply', 'stream', 'stream', 'stream-end'];
+    const onWire = wire.filter(event => event.id === id).map(event => event.kind);
+    if (JSON.stringify(onWire) !== JSON.stringify(expected))
+      throw Error(`call ${call}: wire order ${JSON.stringify(onWire)}`);
+    if (JSON.stringify(delivered) !== JSON.stringify(expected))
+      throw Error(`call ${call}: page order ${JSON.stringify(delivered)}`);
     const bytes = chunks.map(chunk => Buffer.from(chunk).toString('utf8'));
     if (JSON.stringify(bytes) !== JSON.stringify(['first', 'second']))
       throw Error(`call ${call}: bad items ${JSON.stringify(bytes)}`);
@@ -99,6 +129,94 @@ globalThis.WebSocket = class extends NativeWebSocket {
     );
     assert_eq!(output.stdout, b"50 streams received after their replies\n");
     served.shutdown().await;
+}
+
+fn node_available() -> bool {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipped: node is not installed");
+        false
+    } else {
+        true
+    }
+}
+
+// Host 6.6: a later call's reply must not overtake the first stream's items
+// in watane.js. The stand-in channel supplies that exact wire sequence.
+#[test]
+fn regress_s487_watane_js_keeps_wire_order_of_stream_and_reply() {
+    if !node_available() {
+        return;
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/watane.js");
+    let script = r#"
+const fs = require('fs');
+globalThis.window = globalThis;
+globalThis.location = { href: 'http://demo.localhost:47341/', reload() {} };
+const sent = [];
+const frames = [
+  { id: '1', value: { stream: 'stream-one' } },
+  { type: 'stream', stream: 'stream-one', seq: 0, value: [1] },
+  { type: 'stream-end', stream: 'stream-one' },
+  { id: '2', value: 42 },
+];
+globalThis.WebSocket = class {
+  static OPEN = 1;
+  constructor() {
+    this.readyState = 0;
+    setImmediate(() => { this.readyState = 1; this.onopen(); });
+  }
+  set onmessage(handler) {
+    this.deliver = event => setImmediate(() => handler(event));
+  }
+  send(text) {
+    sent.push(JSON.parse(text));
+    if (sent.length === 2)
+      for (const frame of frames) this.deliver({ data: JSON.stringify(frame) });
+  }
+  close() { this.readyState = 3; this.onclose(); }
+};
+(0, eval)(fs.readFileSync(process.argv[1], 'utf8'));
+const page = [];
+const timeout = setTimeout(() => { console.error('timed out'); process.exit(2); }, 3000);
+const ended = new Promise(resolve => {
+  watane.on(message => {
+    if (message.type === 'stream' || message.type === 'stream-end') {
+      page.push(message.type);
+      if (message.type === 'stream-end') resolve();
+    }
+  });
+});
+Promise.all([
+  watane.call('first', null).then(value => {
+    if (value.stream !== 'stream-one') throw Error('first reply changed');
+    page.push('reply1');
+  }),
+  watane.call('second', null).then(value => {
+    if (value !== 42) throw Error('second reply changed');
+    page.push('reply2');
+  }),
+  ended,
+]).then(() => {
+  clearTimeout(timeout);
+  const expected = ['reply1', 'stream', 'stream-end', 'reply2'];
+  if (JSON.stringify(page) !== JSON.stringify(expected))
+    throw Error('page order ' + JSON.stringify(page));
+  console.log('page order matches wire order');
+  process.exit(0);
+}, error => { console.error(error); process.exit(1); });
+"#;
+    let output = Command::new("node")
+        .arg("-e")
+        .arg(script)
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"page order matches wire order\n");
 }
 pub(crate) fn local(name: &str) -> LocalName {
     LocalName::parse(name).unwrap()

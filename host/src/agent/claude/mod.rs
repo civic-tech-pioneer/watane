@@ -839,6 +839,32 @@ mod tests {
     }
 
     #[test]
+    fn s487_live_sessions_of_all_origins_count_toward_in_all() {
+        let sessions = Sessions::default();
+        let held: Vec<_> = (0..IN_ALL)
+            .map(|i| {
+                let session = Arc::new(Session::new(format!("s{i}"), format!("origin-{i}"), None));
+                sessions.register(&session).unwrap();
+                session
+            })
+            .collect();
+        let extra = Arc::new(Session::new("extra".into(), "origin-new".into(), None));
+        assert!(
+            sessions.register(&extra).is_err(),
+            "the ninth live process was admitted"
+        );
+        {
+            let mut state = held[0].running();
+            state.stopped = true;
+            state.exited = true;
+        };
+        assert!(
+            sessions.register(&extra).is_ok(),
+            "an exited process still counted in all"
+        );
+    }
+
+    #[test]
     fn s221_a_shell_start_is_a_session_for_say_in_the_same_call() {
         let launch = Launch::parse(
             r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#,

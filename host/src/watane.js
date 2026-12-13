@@ -70,12 +70,6 @@
             const error = message.error || { code: 'internal', message: 'Call failed' };
             call.reject(new WataneError(error.code, error.message, error.limit));
           }
-        } else if (message && (message.type === 'stream' || message.type === 'stream-end' ||
-                               message.type === 'future')) {
-          // A WebSocket may deliver the next frame before the promise returned by
-          // call() has finished adopting its reply. Let the caller's await resume
-          // before notifying it about data for the newly named handle.
-          setTimeout(() => dispatch(message), 0);
         } else dispatch(message);
       };
     });

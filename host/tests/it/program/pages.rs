@@ -288,26 +288,7 @@ async fn ac1_watane_js_is_the_host_library_with_page_headers() {
             .split("```\n")
             .next()
             .unwrap();
-        // #712: S481/S486 own TECHNICAL.md while S487 changes the reply handoff.
-        // Keep checking every byte of its known-old script and the exact added
-        // dispatch branch until the embedded source can be updated there.
-        const OLD_DISPATCH: &str = "        } else dispatch(message);";
-        const REPLY_HANDOFF: &str = concat!(
-            "        } else if (message && (message.type === 'stream' || message.type === 'stream-end' ||\n",
-            "                               message.type === 'future')) {\n",
-            "          // A WebSocket may deliver the next frame before the promise returned by\n",
-            "          // call() has finished adopting its reply. Let the caller's await resume\n",
-            "          // before notifying it about data for the newly named handle.\n",
-            "          setTimeout(() => dispatch(message), 0);\n",
-            "        } else dispatch(message);",
-        );
-        assert_eq!(source_in_spec.matches(OLD_DISPATCH).count(), 1);
-        assert_eq!(
-            source,
-            source_in_spec
-                .replacen(OLD_DISPATCH, REPLY_HANDOFF, 1)
-                .as_bytes()
-        );
+        assert_eq!(source, source_in_spec.as_bytes());
         let response = preview
             .client("hello.localhost", ip)
             .head(&url)
