@@ -30,6 +30,15 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
+### S501 watane upkeep: the release-archive CI job is green again, and two new flakes (guard)
+Sketched 2026-12-13 by Deputy Paper. Upkeep lane, *guard*: `test-linux-archive` fails on every watane PR since attitudes moved to 0.2.0, so a red check is now normal and hides real failures. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep). The S497 flakes still open (#645 #730 #727 #741 #721 #739 #672 #585 #552 #524 #427) are not re-taken here: S497 measured and commented each.
+Issues: #747 (guard), then the flakes #748 (`configuration::s456_env_grant_survives_signed_save_and_new_home_import`) and #745 (`runtime::call::tests::s450_restart_mid_step_replays_only_unfinished_step`).
+1. `test-linux-archive` passes on the slice's PR and on `main` after merge: it builds the attitudes gate from the release archive with the targets that attitudes' pinned version needs, and it no longer follows another repository's moving `main` (a pinned commit or tag, bumped on purpose, with a line saying where). #747.
+2. #748 and #745 each pass 50 runs in a row under CPU load on Linux (and on the OS their issue names), or the build team shows the race it removed; where a flake is a real bug the fix is in the code under test; no test weakened, skipped, given a longer timeout as its only fix, or newly `#[ignore]`d. `Fixes` per issue fixed whole, `Refs` with the remaining cause otherwise.
+- Touches: `.github/workflows/release.yml` (the archive job), `host/src/runtime/call.rs` tests and the durable driver, the configuration tests under `dist/` or `host/tests/it/`, and the code each covers.
+- Constraints: interfaces unchanged; no product behaviour change beyond a real bug a flake shows.
+- spec-check: not run; upkeep with no spec edit.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
