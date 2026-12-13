@@ -55,11 +55,6 @@ impl Timers {
             .store(true, std::sync::atomic::Ordering::Release);
         PauseGuard(Arc::clone(self))
     }
-    #[cfg(test)]
-    pub(crate) fn snapshot_for_test(&self) -> String {
-        let queue = self.lock();
-        format!("{queue:?}")
-    }
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue
             .lock()
@@ -309,21 +304,9 @@ fn fire_ready(host: &Arc<Host>, key: &str, due: u64) {
             "watane: timer {id} of {local} failed: {:?}: {}",
             error.code, error.message
         );
-        #[cfg(test)]
-        eprintln!(
-            "S489CI timer_error key={key} due={due} consumed={} row_before={:?} queue={:?}",
-            done.firing_consumed,
-            host.state.timer_row(key),
-            host.timers.snapshot_for_test(),
-        );
         if !done.firing_consumed {
             let _ = delete();
         }
-        #[cfg(test)]
-        eprintln!(
-            "S489CI timer_error key={key} row_after={:?}",
-            host.state.timer_row(key)
-        );
     }
 }
 

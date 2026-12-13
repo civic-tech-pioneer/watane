@@ -1564,6 +1564,54 @@ impl TestStream {
 mod tests {
     use super::*;
 
+    // Stopping actors for a restart must also cancel their pending calls. A
+    // timer worker can otherwise keep the old Host (and its home lock) alive.
+    #[tokio::test]
+    async fn s489_stop_all_cancels_pending_workflow_before_home_reopen() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("wf-provider"), fixture("wf-middle")], 0)
+            .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        host.call_async(
+            Caller::Page,
+            LocalName::parse("wf-middle").unwrap(),
+            "api.kick".into(),
+            serde_json::json!({"id":"stopped","input":100}),
+        )
+        .await
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    serde_json::Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "first run: {counts}");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let token = host.call_token(&host.get(&provider).unwrap().identity);
+        assert!(!token.load());
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        assert!(token.load(), "stopped actors left an in-flight call live");
+        drop(host);
+        tokio::time::timeout(std::time::Duration::from_secs(10), lock_released)
+            .await
+            .expect("stopped workflow kept the old home lock")
+            .expect("home lock release signal was lost");
+        Host::open(home.path(), Mode::Preview, Limits::default())
+            .expect("reopen the stopped workflow home");
+    }
+
     #[test]
     fn s443_finished_page_call_leaves_no_entry() {
         let home = tempfile::tempdir().unwrap();

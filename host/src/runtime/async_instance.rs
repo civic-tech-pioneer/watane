@@ -357,7 +357,23 @@ type PendingCalls =
 /// Only one actor is created per installed identity at a time.
 #[derive(Debug, Default)]
 pub(crate) struct AsyncInstances {
-    actors: Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<Command>>>,
+    actors: Mutex<HashMap<String, Actor>>,
+}
+
+#[derive(Debug)]
+struct Actor {
+    sender: tokio::sync::mpsc::UnboundedSender<Command>,
+    interrupt: Arc<CallInterrupt>,
+}
+
+impl Actor {
+    fn stop(self) {
+        // Stop the guest's pending calls before asking its actor to exit. A
+        // timer firing can otherwise retain the Host and its home lock while
+        // the actor waits for that guest call to finish.
+        self.interrupt.stop();
+        let _ = self.sender.send(Command::Stop);
+    }
 }
 
 impl AsyncInstances {
@@ -460,7 +476,7 @@ impl AsyncInstances {
         for _ in 0..2 {
             let mut actors = self.actors.lock().expect("async actor map lock poisoned");
             let sender = match actors.entry(identity.clone()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
+                std::collections::hash_map::Entry::Occupied(entry) => entry.get().sender.clone(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
                     let actor_engine = engine.clone();
@@ -484,7 +500,10 @@ impl AsyncInstances {
                             )
                         })
                         .map_err(CallError::internal)?;
-                    entry.insert(sender.clone());
+                    entry.insert(Actor {
+                        sender: sender.clone(),
+                        interrupt: Arc::clone(&interrupt),
+                    });
                     sender
                 }
             };
@@ -512,7 +531,7 @@ impl AsyncInstances {
             .lock()
             .expect("async actor map lock poisoned")
             .get(identity)
-            .cloned()
+            .map(|actor| actor.sender.clone())
             .ok_or_else(Self::ended)?;
         sender.send(command).map_err(|_| Self::ended())
     }
@@ -631,17 +650,24 @@ impl AsyncInstances {
             .expect("async actor map lock poisoned")
             .remove(identity)
         {
-            let _ = actor.send(Command::Stop);
+            actor.stop();
         }
     }
     pub(crate) fn stop_all(&self) {
-        for (_, actor) in self
+        let actors: Vec<_> = self
             .actors
             .lock()
             .expect("async actor map lock poisoned")
             .drain()
-        {
-            let _ = actor.send(Command::Stop);
+            .map(|(_, actor)| actor)
+            .collect();
+        // Cancel every generation before any actor can resume a nested call
+        // in another generation during shutdown.
+        for actor in &actors {
+            actor.interrupt.stop();
+        }
+        for actor in actors {
+            let _ = actor.sender.send(Command::Stop);
         }
     }
 }
@@ -814,11 +840,7 @@ fn drive(
                 close_owned_v2(&host, &identity);
                 return;
             }
-            Ok(Err(error)) | Err(error) => {
-                #[cfg(test)]
-                eprintln!("S489CI actor_fault identity={identity} error={error:?}");
-                limits::classify(error, &store.data().stderr)
-            }
+            Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
