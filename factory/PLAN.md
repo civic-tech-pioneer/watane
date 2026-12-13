@@ -30,6 +30,16 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
+### S489 watane upkeep: durable workflow timers under load (guard)
+Sketched 2026-12-13 by Deputy Scissors. Upkeep lane, *guard*: #622 and #707 failed on every run of release PR #717's Windows job (main green), so these flakes now hold releases as well as every slice's CI. S487 ruled them out to this slice with #645 (S487 r1, PR #715): user-sim showed #707 is a lost rejoin wakeup rescued only by `dev/durable`'s 60 s re-arm (`dev/durable/src/lib.rs:362,739,764`), likely the zero-delay workflow-check timer the S487 PR named for #645. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep).
+Issues, flakes: #645, #707, #622 (durable replay and rejoin), then #617, #590, #660 (page provider stream cancel on `/channel` close), whose S487 dispositions are on the issues. Polish where the files are open anyway: #718, #719.
+1. Each listed test passes 50 runs in a row under CPU load on Linux, and the Windows `test` job passes on its first run (no `test-flaky.sh` retry) for #622 and #707; or the build team shows the race it removed. The PR body lists `Fixes #<n>` per issue, `Refs #<n>` for one fixed only in part, with the remaining cause on the issue.
+2. Where a flake is a real bug (a lost timer or rejoin wakeup), the fix is in the code under test and the issue says so; no test is weakened, skipped or given a longer timeout as its only fix, and no new `#[ignore]`.
+3. A durable workflow whose timer or rejoin is due is resumed promptly, not by the 60 s re-arm: a test under load shows the wakeup is never lost (the S487 r1 measurement: passes in ~3 s, 2/40 at ~61.7 s).
+- Touches: `dev/durable/`, `host/src/runtime/` (`call.rs` and the durable driver), `host/src/agent/claude/mod.rs` tests (#718), `host/tests/it/` (`regress_s443_page.rs`, `s448_session.rs`), and the host code each test covers.
+- Constraints: no product behaviour change beyond the lost-wakeup fix and real bugs a flake shows; interfaces unchanged (the durable library's public API and the workflow WIT stay as they are). A host TECHNICAL limit line is fine where a cause is accepted rather than fixed.
+- spec-check: not run; upkeep with no spec edit.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
