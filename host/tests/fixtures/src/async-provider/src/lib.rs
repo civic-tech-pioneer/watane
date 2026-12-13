@@ -21,6 +21,13 @@ impl exports::mods::async_provider::api::Guest for Provider {
     }
     async fn probe_return_refusal() -> u32 {
         PROBE_ENTERED.fetch_add(1, Ordering::SeqCst);
+        if watane::host::state::get("ok").expect("probe state get").is_some() {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                PROBE_CANCELLED.fetch_add(1, Ordering::SeqCst);
+            }
+            return 73;
+        }
         drop(spawn_local(async {
             watane::host::caller::on_cancel().await;
             if watane::host::caller::cancelled() {
