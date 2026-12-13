@@ -30,6 +30,15 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
+### S502 watane host: detached work and dropped calls behave as the host promises (#751, #755; core)
+Sketched 2026-12-13 by Deputy Scissors. Upkeep lane, *core*: two host runtime bugs against host TECHNICAL, each blocking a mod slice (deliberation S463 on #751; attitudes #132 on #755). Builder Codex, reviewer Claude. Exempt from the size rule (it unblocks slices that wait). Both live in `host/src/runtime`, so one slice.
+1. A task that an async export spawns and leaves running after its call returned can write to another mod, and later calls that emit from that mod still complete: deliberation's timer-fired C1 write no longer stalls the next `api.open` (#751; red host test first, then `scripts/s463_timer_c1_repro.py` on deliberation `slice/S463` against this branch's host as a check, not a gate).
+2. When a caller drops an admitted async nested `mods:*` call, the callee's `caller.on-cancel()` resolves and `caller.cancelled()` turns true promptly (host TECHNICAL 6.6 step 7 (b)); attitudes' `S500_DROP_PROBE=1 python3 tests/role_mock.py` sees the claim released (#755; red host test first).
+3. Each fix is named in host TECHNICAL where the behaviour is specified (6.6 for cancellation; the delivery and job rules for #751), with any limit that stays.
+- Touches: `host/src/runtime/` (`call.rs`, `async_instance.rs`, `linker.rs`), `host/tests/it/`, `host/TECHNICAL.md`. Not `host/src/agent/` (#737 waits).
+- Constraints: implementation only; no WIT, API or `watane:host@0.2.0` change. Deliberation must not work around #751 by awaiting `run` in `fired()`. A release candidate after rc.9 carrying both fixes follows the merge (Deputy cuts RCs, Q16). PR body: `Fixes #751 #755`.
+- spec-check: not run; the fix brings code to host TECHNICAL as written.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
@@ -161,6 +170,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-13 (Deputy Scissors) S502 sketched without spec-check: two host bugs against host TECHNICAL 6.6 and the delivery rules as written; no spec edit beyond naming the fix. Undo: spec-check host/ before round 1.
 - 2026-12-13 (Deputy Scissors) S501 r2: adversary BREACHED (guard lint in install/tests/it/workflow.rs bypassable by a deliberate release.yml edit) accepted as out of scope (install TECHNICAL 10: a compromised release workflow is not protected); limit line via #758. Undo: an allow-list task for the job's run block.
 - 2026-12-13 (Deputy Paper): S489 cut by round 3: outcome 1's Windows first-run pass and outcome 3 (a due rejoin after a reopen resumes promptly) became the known limit R2.1 (host TECHNICAL 19.6 "Not protected (S489)"), Refs #622 #707; S495 sketched to fix it. Undo: S495.
 
