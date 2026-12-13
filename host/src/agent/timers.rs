@@ -33,6 +33,8 @@ pub(crate) struct Timers {
     queue: Mutex<Queue>,
     cv: Condvar,
     #[cfg(test)]
+    probe: Mutex<VecDeque<String>>,
+    #[cfg(test)]
     pause_firing: std::sync::atomic::AtomicBool,
 }
 #[cfg(test)]
@@ -63,7 +65,19 @@ impl Timers {
     #[cfg(test)]
     pub(crate) fn snapshot_for_test(&self) -> String {
         let queue = self.lock();
-        format!("{queue:?}")
+        let probe = self.probe.lock().expect("probe lock poisoned");
+        format!("{queue:?}; wc_events={probe:?}")
+    }
+    #[cfg(test)]
+    fn record_probe(&self, key: &str, detail: String) {
+        if !key.contains("/wc:") {
+            return;
+        }
+        let mut probe = self.probe.lock().expect("probe lock poisoned");
+        if probe.len() == 32 {
+            probe.pop_front();
+        }
+        probe.push_back(format!("at={} key={key} {detail}", unix_ms()));
     }
     /// Arms a timer after its row is committed.
     pub fn arm(&self, key: String, due: u64) {
@@ -234,7 +248,11 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
 }
 
 fn fire_ready(host: &Arc<Host>, key: &str, due: u64) {
-    let Ok(Some((row_due, origin))) = host.state.timer_row(key) else {
+    let row = host.state.timer_row(key);
+    #[cfg(test)]
+    host.timers
+        .record_probe(key, format!("firing entered due={due} row={row:?}"));
+    let Ok(Some((row_due, origin))) = row else {
         return;
     };
     if row_due != due {
@@ -295,6 +313,14 @@ fn fire_ready(host: &Arc<Host>, key: &str, due: u64) {
     // The call reads the row again and checks `origin` under the mod's lock (19.6, Terms); a
     // firing it dropped for a row cancelled or replaced meanwhile is no failure.
     let done = run_start(host, start);
+    #[cfg(test)]
+    host.timers.record_probe(
+        key,
+        format!(
+            "firing returned result={:?} consumed={} deferred={}",
+            done.result, done.firing_consumed, done.deferred
+        ),
+    );
     if done.deferred {
         return;
     }
