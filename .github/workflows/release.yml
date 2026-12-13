@@ -129,9 +129,16 @@ jobs:
           cd ..
           bundle=$(find dist-linux -maxdepth 1 -type d -name 'watane-*-x86_64-unknown-linux-gnu' -print -quit)
           test -n "$bundle"
-          git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git attitudes
+          # attitudes S493 (0.2.0 host) is the gate for this archive. Bump this
+          # commit deliberately when the archive's supported host version moves.
+          attitudes_commit=acf98f0d0627de4a8dcae9f8727250c8cf8a12f0
+          git init attitudes
+          git -C attitudes remote add origin https://github.com/civic-tech-pioneer/attitudes.git
+          git -C attitudes fetch --depth 1 origin "$attitudes_commit"
+          git -C attitudes checkout --detach FETCH_HEAD
           cd attitudes
           rustup target add wasm32-wasip2 --toolchain stable
+          rustup target add wasm32-wasip3 --toolchain stable
           "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" doctor
           "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" test
 
