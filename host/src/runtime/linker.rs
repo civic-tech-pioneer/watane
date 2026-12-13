@@ -3104,7 +3104,7 @@ fn link_picked_folder(
         "watane:host/picked-folder@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, folder_import) else {
-            return Ok(());
+            continue;
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("picked-folder is not an interface".into()).into());

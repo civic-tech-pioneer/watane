@@ -739,12 +739,13 @@ fn ac2_fixture_host_wit_matches_host() {
     for entry in fs::read_dir(fixtures).unwrap() {
         let path = entry.unwrap().path().join("wit/deps/watane-host/host.wit");
         if path.exists() {
-            assert_eq!(
-                fs::read_to_string(&path).unwrap(),
-                watane_host::HOST_WIT,
-                "{}",
-                path.display()
-            );
+            let wit = fs::read_to_string(&path).unwrap();
+            let expected = if wit.starts_with("package watane:host@0.2.0;") {
+                watane_host::ASYNC_HOST_WIT
+            } else {
+                watane_host::HOST_WIT
+            };
+            assert_eq!(wit, expected, "{}", path.display());
             checked += 1;
         }
     }
