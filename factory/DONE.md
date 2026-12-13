@@ -815,3 +815,13 @@ Sketched 2026-12-12 by Deputy Paper. Fix lane (*guard*: main's `lint` has failed
 - Constraints: no weakening of the test-cost or flaky guards; no change to which jobs run on main. Root cause, not symptom: no `continue-on-error`, no skip on main.
 
 Done 2026-12-12 (PR #695, 9463e838 rebase). Digest: guard: main's lint is green again; the flaky-script self-tests no longer inherit the runner's GITHUB_REF, GH_TOKEN or GITHUB_REPOSITORY, a test fails if they do, and test-cost still reconciles on main. Main had been red 9 h across 4 merges, unseen (friction: nothing watches main CI). Builder Codex, reviewer Claude: r1 0/2 approve. In flight 2026-12-12 20:55Z to 21:32Z.
+
+### S482 watane upkeep: the flakes outside the runtime call tests (guard)
+Sketched 2026-12-12 by Deputy Scissors. Upkeep lane, *guard*: each flake costs every slice a CI rerun. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep).
+Issues, flakes only: #672 (`net/tests/it/reach.rs`), #665 (`dist/tests/it/holder.rs`), #647 and #646 (`host/tests/it/adv_s448.rs`), #610 (`host/tests/it/s448_session.rs`), #427 (`host/tests/it/consent.rs`), #585 (`app/tests/it/manage.rs`), #583 (`app/tests/it/gui_shell.rs`), #552 and #524 (`dist/src/controller_read.rs`).
+1. Each listed test passes 50 runs in a row under load on Linux (and on the OS its issue names), or the build team shows the race it removed; the PR body lists `Fixes #<n>` per issue, `Refs #<n>` for one it fixes only in part.
+2. Where the flake is a real bug in the code under test (not the test), the fix is in that code and the issue says so; no test is weakened, skipped or given a longer timeout as its only fix.
+- Touches: the test files above and the code each one tests, in `net/`, `dist/`, `host/` (not `host/src/runtime/`) and `app/`. Leaves out #660, #590, #622, #617, #645 (`host/src/runtime/call.rs` and the page channel tests): S464 edits those files; they go to the next watane upkeep slice.
+- Constraints: no product behaviour change unless a flake is a real bug; no new `#[ignore]`.
+
+Done 2026-12-12 (PR #699, f9734aeb rebase). Digest: guard, mostly diagnosis: #665 closed (already fixed by 05511b3f); #672 stays open (its recorded Windows failure is the squatter setup at reach.rs:384, which S468 13bf1be/25c5050 target; PR body regraded Fixes -> Refs by the deputy, review r1 F1.1 was PR text only); the net ip_of change is a spec conformance fix (net TECHNICAL 7). Causes for #646/#647/#610 found by review and commented there for the next host upkeep slice (after S464/S481). Polish #700. Builder Codex, reviewer Claude: r1 1/4, regraded, merged.
