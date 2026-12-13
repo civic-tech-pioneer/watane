@@ -237,6 +237,20 @@ impl exports::mods::async_page::api::Guest for Page {
 
 impl exports::watane::host::timer_sink::Guest for Page {
     async fn fired(id: String) {
+        if id == "rearm-trap" {
+            let count = watane::host::state::get("rearm-trap-count")
+                .expect("rearm trap count get")
+                .and_then(|bytes| bytes.first().copied())
+                .unwrap_or(0);
+            watane::host::state::put("rearm-trap-count", &[count + 1])
+                .expect("rearm trap count put");
+            if count == 0 {
+                watane::host::timers::after("rearm-trap", 0).expect("immediate rearm");
+                watane::host::state::commit().expect("commit rearm before trap");
+                panic!("S489 timer trap after committed rearm");
+            }
+            return;
+        }
         if id == "rearm" {
             let count = watane::host::state::get("rearm-count")
                 .expect("rearm count get")

@@ -824,10 +824,12 @@ impl Durable {
         if let Some(result) = head.result {
             return result;
         }
-        self.active
+        let prior = self
+            .active
             .lock()
             .expect("durable map poisoned")
             .insert(key.into(), ());
+        debug_assert!(prior.is_none(), "one live Durable::run future per key");
         let active = ActiveRun {
             active: Arc::clone(&self.active),
             key: key.into(),
