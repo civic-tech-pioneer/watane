@@ -201,9 +201,9 @@ fn s456_env_grant_survives_signed_save_and_new_home_import() {
 
     begin(&a, "configuration_save", json!({}));
     consent(&a);
-    // `consent()` may observe the previous install window while its Destroyed
-    // event clears the driver's page marker. Require this save request before
-    // answering; `until` treats a closing window's empty eval as not ready.
+    // `consent()` waits for a ready window, not a particular request. Require
+    // this save request before answering; `until` treats WebKit's transient
+    // empty eval as not ready.
     until(
         &a,
         "consent",
