@@ -30,6 +30,11 @@ mod home;
 mod identity_sign;
 mod manage;
 mod pages;
+mod preview_caller;
+/// Check a caller-scope fixture with the same parser that the preview host uses.
+pub fn validate_caller_scope_fixture(bytes: &[u8]) -> Result<(), HostError> {
+    preview_caller::parse(bytes).map(|_| ())
+}
 pub mod picked_folder;
 mod runtime;
 mod server;
@@ -158,6 +163,7 @@ pub struct Host {
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
     env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
+    preview_callers: Mutex<std::collections::BTreeMap<LocalName, preview_caller::PreviewCaller>>,
     #[cfg(all(watane_dev_profile, debug_assertions))]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
@@ -377,6 +383,41 @@ impl Host {
         *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
         Ok(())
     }
+    /// Load provider caller identities and approved scopes for a preview only.
+    pub fn set_caller_scope_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "caller scope fixture requires preview mode".into(),
+            ));
+        }
+        if self.serving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(HostError::BadRequest(
+                "caller scope fixture must be set before serving".into(),
+            ));
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|error| HostError::BadRequest(format!("caller scope fixture: {error}")))?;
+        let values = preview_caller::parse(&bytes)?;
+        *self
+            .preview_callers
+            .lock()
+            .expect("preview caller fixture lock poisoned") = values;
+        Ok(())
+    }
+    pub(crate) fn preview_caller(
+        &self,
+        local: &LocalName,
+    ) -> Option<preview_caller::PreviewCaller> {
+        self.is_preview()
+            .then(|| {
+                self.preview_callers
+                    .lock()
+                    .expect("preview caller fixture lock poisoned")
+                    .get(local)
+                    .cloned()
+            })
+            .flatten()
+    }
     #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
@@ -478,6 +519,7 @@ impl Host {
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
             env_fixture: Mutex::new(std::collections::BTreeMap::new()),
+            preview_callers: Mutex::new(std::collections::BTreeMap::new()),
             #[cfg(all(watane_dev_profile, debug_assertions))]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),

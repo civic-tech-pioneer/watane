@@ -10,9 +10,9 @@ use watane_host::{DEFAULT_PORT, Host, Mode, default_home};
 mod scripted_openai;
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
 #[cfg(not(all(unix, watane_dev_profile, debug_assertions)))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
 
 struct Args {
     home: Option<PathBuf>,
@@ -23,6 +23,7 @@ struct Args {
     followed_keys: Option<PathBuf>,
     followed_read: Option<PathBuf>,
     env_fixture: Option<PathBuf>,
+    caller_scope_fixture: Option<PathBuf>,
     fake_access: Vec<(&'static str, watane_host::ConsentAnswer)>,
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     scripted_openai: scripted_openai::Options,
@@ -45,6 +46,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
     let mut followed_keys = None;
     let mut followed_read = None;
     let mut env_fixture = None;
+    let mut caller_scope_fixture = None;
     let mut fake_access = Vec::new();
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     let mut scripted_openai = scripted_openai::Options::default();
@@ -109,6 +111,13 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
                 }
                 env_fixture = Some(PathBuf::from(path));
             }
+            Some("--caller-scope-fixture") if caller_scope_fixture.is_none() => {
+                let path = args.next().ok_or("--caller-scope-fixture needs a file")?;
+                if path.to_str().is_some_and(|s| s.starts_with("--")) {
+                    return Err("--caller-scope-fixture needs a file, not an option");
+                }
+                caller_scope_fixture = Some(PathBuf::from(path));
+            }
             Some(
                 option @ ("--fake-profile-manager-answer"
                 | "--fake-profile-access-answer"
@@ -148,6 +157,9 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
     if matches!(mode, Mode::Home { .. }) && env_fixture.is_some() {
         return Err("--env-fixture requires --preview");
     }
+    if matches!(mode, Mode::Home { .. }) && caller_scope_fixture.is_some() {
+        return Err("--caller-scope-fixture requires --preview");
+    }
     if matches!(mode, Mode::Home { .. }) && followed_read.is_some() {
         return Err("--followed-read requires --preview");
     }
@@ -169,6 +181,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
         followed_keys,
         followed_read,
         env_fixture,
+        caller_scope_fixture,
         fake_access,
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         scripted_openai,
@@ -234,6 +247,9 @@ async fn run(args: Args) -> Result<(), watane_host::HostError> {
     if let Some(path) = &args.env_fixture {
         host.set_env_fixture(path)?;
     }
+    if let Some(path) = &args.caller_scope_fixture {
+        host.set_caller_scope_fixture(path)?;
+    }
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     let scripted_openai = args.scripted_openai.start(&host)?;
     let served = host.serve(args.port, axum::Router::new()).await?;
@@ -264,6 +280,39 @@ async fn run(args: Args) -> Result<(), watane_host::HostError> {
 mod tests {
     use super::*;
     use watane_host::ConsentAnswer::{Granted, Refused};
+
+    #[test]
+    fn s486_caller_scope_fixture_argument_is_preview_only() {
+        let args = parse(vec![
+            "--preview".into(),
+            "h".into(),
+            "--caller-scope-fixture".into(),
+            "fixture.json".into(),
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            args.caller_scope_fixture,
+            Some(PathBuf::from("fixture.json"))
+        );
+        assert!(
+            parse(vec![
+                "--home".into(),
+                "h".into(),
+                "--caller-scope-fixture".into(),
+                "fixture.json".into()
+            ])
+            .is_err()
+        );
+        assert!(
+            parse(vec![
+                "--preview".into(),
+                "h".into(),
+                "--caller-scope-fixture".into()
+            ])
+            .is_err()
+        );
+    }
 
     fn parse_args(
         args: &[&str],
