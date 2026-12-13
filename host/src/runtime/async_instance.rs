@@ -814,7 +814,11 @@ fn drive(
                 close_owned_v2(&host, &identity);
                 return;
             }
-            Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
+            Ok(Err(error)) | Err(error) => {
+                #[cfg(test)]
+                eprintln!("S489CI actor_fault identity={identity} error={error:?}");
+                limits::classify(error, &store.data().stderr)
+            }
         };
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
