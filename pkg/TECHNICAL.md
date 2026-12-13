@@ -400,7 +400,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts@0.2.0` or legacy `watane:host/https-stream@0.1.0` imported with no `[http] hosts`, or hosts listed without such an import |
+| `http` | `mod.toml` | `wasi:http@0.3` imported with neither named `[http] hosts` nor `any_host = true`, `any_host = true` without a `wasi:http@0.3` import, accounts or legacy `https-stream` imported without named hosts, hosts listed without an HTTP import, or an `[http]` table with neither named hosts nor `any_host = true` |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 
@@ -1286,7 +1286,7 @@ expected value.
 | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
 | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
 | `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 89 accepted and 90 refused; `wasi:http@0.2` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
-| `env`, `scope` | env import and table pair, protected-prefix refusal, Env JSON/text/CBOR `[11, prefix]`, v3's 90-grant bound; scope keys and text, exact consent comparison and canonical v3 release | literal WIT, TOML and CBOR |
+| `env`, `scope` | env import and table pair, protected-prefix refusal, Env JSON/text/CBOR `[11, prefix]`, v3 now holds up to 90 grants; scope keys and text, exact consent comparison and canonical v3 release | literal WIT, TOML and CBOR |
 | `p16_picked_folder::{grant_has_literal_json_and_text, release_tag_nine_round_trips, import_derives_grant_without_a_path_field}` | a temporary WIT import derives `PickedFolder`; JSON/text/order and CBOR `[9]`; release limit is 89 for v1/v2 | literal WIT, JSON and CBOR |
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 89-grant limit for v1/v2 | literal JSON, WIT and CBOR |
 | `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 89 accepted and 90 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |

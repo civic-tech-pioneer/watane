@@ -530,7 +530,6 @@ fn any_host_fixture() -> TempDir {
 }
 
 #[test]
-#[ignore = "slow: S481 TLS server and full broad-grant lifecycle"]
 fn s481_any_host_needs_install_approval_and_withdrawal_cuts_off_next_send() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let mod_dir = any_host_fixture();
@@ -598,6 +597,75 @@ fn s481_any_host_needs_install_approval_and_withdrawal_cuts_off_next_send() {
         json!(r#"{"status":200,"body":"ok"}"#)
     );
     assert_eq!(broad.requests().len(), 1);
+}
+
+// S481-3 AC3: HttpAny gives accounts.send no destination; it still needs the named grant.
+#[test]
+fn s481_any_host_does_not_stand_in_for_the_named_grant_of_accounts_send() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    *rig.app.install_withhold.lock().unwrap() =
+        vec![(local("accounts-v2"), grant("api.openai.com"))];
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let refusal = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({"account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":"hi"}),
+    );
+    assert!(
+        refusal.as_str().unwrap().contains("Destination"),
+        "{refusal}"
+    );
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+    assert!(rig.app.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn s481_any_host_verifies_tls_against_the_original_name() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    // The test root is trusted, but its leaf covers api.openai.com, not other.test.
+    let server = rig.serve("other.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    rig.allow_broad_test_server("other.test");
+    let refusal = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://other.test/x", "method":"GET", "body":""}),
+    );
+    assert!(
+        refusal.as_str().unwrap().contains("TlsCertificateError"),
+        "{refusal}"
+    );
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+    assert!(server.requests().is_empty());
 }
 
 #[test]

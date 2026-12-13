@@ -1153,7 +1153,7 @@ interface env {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1650,7 +1650,7 @@ does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
-S481: the no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit. The interface remains `watane:host@0.2.0`.
+S481: the no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
@@ -1845,6 +1845,9 @@ No invitation-only key is eligible until app/dist TECHNICAL define the accepted-
 The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits have an independent 10 s timeout (`timeout`); a timed-out DNS lookup does not hold the call while the runtime shuts down. Transport errors yield `failed` without credentials in their text.
 
 The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. In debug builds only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
+
+What this does not protect: a hairpin-NAT WAN address, a LAN host's global IPv6 address, or this machine's own public addresses can pass the public-address check.
+Teredo (`2001::/32`) and other IPv6 transition forms are not covered by the address predicate.
 
 ### 6.15 Environment prefix (P22)
 
@@ -2707,7 +2710,7 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | A failed manager call changes nothing | manage effects join the chain only on the manager's success (6.10) | S46 |
 | A manager holds at most one request in the consent view | one pending request per manager (6.10); it may ask again after an answer, until the participant withdraws `Manage` | S44 |
 | A manager reaches no identity, signature or consent answer | `watane:host/manage` has no such function; the host never signs; only the app answers `Confirm` (W35) | review rule |
-| A network grant is narrow | HTTPS only, exact host list (19.4) | S27 |
+| A network grant is bounded | HTTPS only: named `Http` grants use the exact host list; separately approved `HttpAny` resolves once, requires every answer to be public by 6.14, dials a checked address with TLS against the original name and no proxy, and uses preview fakes only (6.8, 19.4) | S27, S481 |
 | A followed read is narrow | explicit-follow provenance, checked address and base path (6.14) | P21 host tests |
 | An environment grant is narrow | each read checks the live prefix and protected-name registry; previews have only fixture values (6.15) | P22 env contract tests |
 | A request scope belongs to its caller | current inbound Call frame and approved caller scope, empty otherwise (6.15) | P22 scope contract tests |

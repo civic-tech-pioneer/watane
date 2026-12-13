@@ -501,7 +501,7 @@ impl Mod {
                         &mut violations,
                         Rule::Http,
                         "mod.toml",
-                        "import an HTTP interface and list http.hosts together for named access; for broad access set http.any_host with a wasi:http import; accounts and https-stream need named hosts",
+                        "import an HTTP interface and list http.hosts together for named access; for broad access set http.any_host = true with a wasi:http import; accounts and https-stream need named hosts",
                     );
                 }
             }
