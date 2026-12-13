@@ -345,16 +345,28 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     if has_timers {
         host.timers.reload(host);
     }
+    let has_events = !events.is_empty();
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
-    if chain.publish {
-        host.events.enqueue(inv, &events, changed);
-    }
+    let detached = chain.publish && host.events.enqueue(inv, &events, changed);
     queued.events.extend(
         events
             .into_iter()
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
+    drop(queued);
+    // The root call may already have drained this job. A later commit from a
+    // task it spawned needs its own drainer, away from the guest's actor thread.
+    if detached && (changed || has_events) {
+        let host = Arc::clone(host);
+        let chain = Arc::clone(chain);
+        if let Err(error) = std::thread::Builder::new()
+            .name("watane-detached-delivery".into())
+            .spawn(move || host.events.drain(&host, &chain))
+        {
+            eprintln!("watane: could not start detached event delivery: {error}");
+        }
+    }
     Ok(changed)
 }
 
@@ -2083,12 +2095,15 @@ struct Publication {
     messages: Vec<(Arc<AtomicBool>, String)>,
 }
 impl Deliveries {
-    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) {
+    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) -> bool {
         let chain = &invocation.chain;
         let mut pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        // `finish` sets ready under this same lock. A detached commit cannot
+        // miss the root drain by racing its last check of the queue.
+        let detached = chain.ready.load(Ordering::Acquire);
         let emitter = pending
             .emitters
             .entry(invocation.local.clone())
@@ -2125,6 +2140,7 @@ impl Deliveries {
             });
         }
         self.wake.notify_all();
+        detached
     }
 
     fn ready(&self, chain: &Chain) {
@@ -2137,13 +2153,22 @@ impl Deliveries {
     }
 
     fn finish(&self, host: &Host, chain: &Arc<Chain>) {
-        let mut pending = self
+        let pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
         chain.ready.store(true, Ordering::Release);
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
+        drop(pending);
+        self.drain(host, chain);
+    }
+
+    fn drain(&self, host: &Host, chain: &Arc<Chain>) {
+        let mut pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         loop {
             // Event batches keep commit order; changed-only batches can pass an
             // unfinished changed-only batch. Read-only calls need not wait.
@@ -2201,10 +2226,14 @@ impl Deliveries {
             }
             let next = pending.emitters.values_mut().find_map(|emitter| {
                 if emitter.active
-                    || !emitter.events.front().is_some_and(|e| {
-                        Arc::ptr_eq(&e.chain.job, &chain.job)
-                            && e.chain.ready.load(Ordering::Acquire)
-                    })
+                    || !emitter
+                        .events
+                        .iter()
+                        .any(|e| Arc::ptr_eq(&e.chain.job, &chain.job))
+                    || !emitter
+                        .events
+                        .front()
+                        .is_some_and(|e| e.chain.ready.load(Ordering::Acquire))
                 {
                     return None;
                 }

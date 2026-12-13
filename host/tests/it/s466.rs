@@ -3,6 +3,7 @@
 
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 
 fn fixture(name: &str) -> PathBuf {
@@ -54,6 +55,55 @@ async fn s466_async_subscriber_calls_provider_and_hears_commits() {
             .await
             .unwrap(),
         json!([1, 2])
+    );
+}
+
+#[tokio::test]
+async fn s502_detached_nested_write_does_not_stall_later_delivery() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
+        .unwrap();
+    let source = LocalName::parse("s466-source").unwrap();
+    let listener = LocalName::parse("s466-listener").unwrap();
+    let call = |local: LocalName, function: &'static str, args| {
+        let host = std::sync::Arc::clone(&host);
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                host.call_async(Caller::Page, local, function.into(), args),
+            )
+            .await
+            .expect("call stalled")
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        call(source.clone(), "api.emit", json!({"value": 99})).await,
+        json!(99)
+    );
+    assert_eq!(
+        call(listener.clone(), "api.trigger", json!(null)).await,
+        json!(0)
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if call(source.clone(), "api.count", json!(null)).await == json!(1) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "detached nested write never committed"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        call(source, "api.emit", json!({"value": 3})).await,
+        json!(3)
+    );
+    assert_eq!(
+        call(listener, "api.heard", json!(null)).await,
+        json!([99, 1, 3])
     );
 }
 

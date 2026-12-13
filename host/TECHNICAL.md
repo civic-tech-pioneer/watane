@@ -1410,6 +1410,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    instead of the value, and nothing of the transaction is written. An async export may
    go on working after it returns; its later writes belong to a new transaction that
    commits only at `state.commit` (7). The events of a commit follow it (9).
+   S502: a commit made after the root call returned starts its own delivery
+   drain off the guest actor thread. The finished call's job remains the
+   ordering context; later calls cannot be held behind its queued events.
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
@@ -1474,6 +1477,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
+   S502's admitted nested-call regression observes both answers promptly when
+   its caller drops the import. The callee cannot persist cleanup state after
+   that signal: the cancelled task's later state imports are refused by this
+   step. This limit blocks a mod whose cleanup needs `state.commit` (#755).
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
@@ -2314,7 +2321,9 @@ The host awaits the subscriber's task before a delivery or collect counts as
 done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
-wait cycle (S434 2.2).
+wait cycle (S434 2.2). S502: a detached task's commit after its root call has
+finished gets a separate drainer. A later call can also drain an earlier ready
+batch at the same emitter before its own batch. Both paths preserve commit order.
 
 ### 9.3 Page bus
 

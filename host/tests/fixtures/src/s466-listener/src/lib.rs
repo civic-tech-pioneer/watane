@@ -1,9 +1,18 @@
 //! Async subscriber that awaits its event source (TECHNICAL 9.2).
 wit_bindgen::generate!({ path: "../../mods/s466-listener/wit", world: "s466-listener", generate_all });
+use wit_bindgen::rt::async_support::spawn_local;
 
 struct Guest;
 impl exports::mods::s466_listener::api::Guest for Guest {
     async fn trigger() -> u32 {
+        // The sentinel asks the fixture to let the export return before the
+        // linked write. It exercises the task group kept after task.return.
+        if Self::heard().await.contains(&99) {
+            drop(spawn_local(async {
+                mods::s466_source::api::add().await;
+            }));
+            return 0;
+        }
         mods::s466_source::api::add().await
     }
     async fn heard() -> Vec<u32> {

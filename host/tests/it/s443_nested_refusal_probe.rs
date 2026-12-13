@@ -128,6 +128,24 @@ async fn probe(limits: Limits, expected: CallCode, provider_entered: bool) {
 }
 
 #[tokio::test]
+async fn s502_dropped_admitted_nested_call_signals_callee() {
+    let home = tempfile::tempdir().expect("probe setup");
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).expect("probe setup");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+    host.install_folders(
+        &[fixtures.join("async-provider"), fixtures.join("async-page")],
+        0,
+    )
+    .expect("probe setup");
+    let page = LocalName::parse("async-page").expect("probe setup");
+    let provider = LocalName::parse("async-provider").expect("probe setup");
+    assert_eq!(call(&host, &page, "probe-recover").await.unwrap(), 75);
+    assert_eq!(call(&host, &provider, "probe-recover").await.unwrap(), 74);
+    assert_eq!(call(&host, &page, "probe-nested").await.unwrap(), 0);
+    flags(&host, &provider, 0b11).await;
+}
+
+#[tokio::test]
 async fn before_provider_entry_keeps_both_instances() {
     probe(
         Limits {
