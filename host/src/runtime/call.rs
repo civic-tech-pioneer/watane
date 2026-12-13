@@ -299,7 +299,8 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
             .get("watane:host/timers")
             .is_some_and(|functions| functions.contains_key("firing-origin"))
     });
-    let has_timers = run_harness_timers && (chain.timer.is_some() || !effects.is_empty());
+    let consume_firing = inv.depth == 0 && chain.timer.is_some() && !frame.firing_consumed;
+    let has_timers = run_harness_timers && (consume_firing || !effects.is_empty());
     let timer_changes = |catalog: &crate::catalog::Catalog| {
         if !has_timers {
             return Vec::new();
@@ -307,6 +308,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         let mut ops: Vec<_> = chain
             .timer
             .iter()
+            .filter(|_| consume_firing)
             .map(|(key, due)| crate::state::TimerOp::DeleteIfDue {
                 key: key.clone(),
                 due: *due,
@@ -332,6 +334,9 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         &timer_changes,
         has_timers,
     )?;
+    if consume_firing && run_harness_timers {
+        frame.firing_consumed = true;
+    }
     if has_timers {
         host.timers.reload(host);
     }
@@ -1863,6 +1868,7 @@ impl Invocation {
                 manages: Vec::new(),
                 timer_effects: Vec::new(),
                 timer_requested: false,
+                firing_consumed: false,
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
