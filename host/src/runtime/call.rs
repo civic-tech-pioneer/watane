@@ -2503,6 +2503,7 @@ mod tests {
     // provider's identity, and replay after reopening keeps that authority.
     #[tokio::test]
     async fn s464_page_owned_workflow_recovers_and_other_mod_cannot_read_it() {
+        let started = Instant::now();
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
@@ -2515,6 +2516,7 @@ mod tests {
             0,
         )
         .unwrap();
+        eprintln!("S489CI s464 installed_ms={}", started.elapsed().as_millis());
         let provider = LocalName::parse("wf-provider").unwrap();
         let middle = LocalName::parse("wf-middle").unwrap();
         let other_page = LocalName::parse("wf-x").unwrap();
@@ -2530,6 +2532,7 @@ mod tests {
             .unwrap(),
             serde_json::json!("recorded")
         );
+        eprintln!("S489CI s464 kicked_ms={}", started.elapsed().as_millis());
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let counts = host
@@ -2547,6 +2550,10 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "first run: {counts}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        eprintln!(
+            "S489CI s464 first_step_ms={}",
+            started.elapsed().as_millis()
+        );
         let timers = host.state.timer_rows().unwrap();
         let (key, _, origin) = timers
             .iter()
@@ -2608,14 +2615,52 @@ mod tests {
             .await
             .expect("old host kept its home lock")
             .expect("home lock release signal was lost");
+        eprintln!(
+            "S489CI s464 old_host_closed_ms={}",
+            started.elapsed().as_millis()
+        );
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let got = tokio::time::timeout(
+        eprintln!("S489CI s464 reopened_ms={}", started.elapsed().as_millis());
+        let wait_started = Instant::now();
+        let mut rejoin =
+            Box::pin(host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args));
+        let got = match tokio::time::timeout(
             Duration::from_secs(8),
-            host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args),
+            &mut rejoin,
         )
         .await
-        .expect("page-owned workflow did not resume")
+        {
+            Ok(result) => result,
+            Err(error) => {
+                let head = host
+                    .state
+                    .transaction("local/wf-provider", &host.limits)
+                    .unwrap()
+                    .get(&format!("wf/{d}/head"))
+                    .unwrap()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                eprintln!(
+                    "S489CI s464 first_wait_ms={} total_ms={} now_ms={} timers={:?} queue={} first={:?} second={:?} head={head:?}",
+                    wait_started.elapsed().as_millis(),
+                    started.elapsed().as_millis(),
+                    crate::agent::unix_ms(),
+                    host.state.timer_rows(),
+                    host.timers.snapshot_for_test(),
+                    host.state.transaction("local/wf-provider", &host.limits).unwrap().get("first"),
+                    host.state.transaction("local/wf-provider", &host.limits).unwrap().get("second"),
+                );
+                // Continue only to measure late recovery; the eight-second failure still stands.
+                let late = tokio::time::timeout(Duration::from_secs(65), &mut rejoin).await;
+                eprintln!(
+                    "S489CI s464 late_wait_ms={} late={late:?} timers_after={:?} queue_after={}",
+                    wait_started.elapsed().as_millis(),
+                    host.state.timer_rows(),
+                    host.timers.snapshot_for_test(),
+                );
+                panic!("page-owned workflow did not resume: {error:?}");
+            }
+        }
         .unwrap();
         assert_eq!(got, serde_json::json!("102"));
         assert_eq!(
@@ -2960,6 +3005,7 @@ mod tests {
     // before its journal commit runs again after the host reopens the same home.
     #[tokio::test]
     async fn s450_restart_mid_step_replays_only_unfinished_step() {
+        let started = Instant::now();
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
@@ -2968,6 +3014,7 @@ mod tests {
             0,
         )
         .unwrap();
+        eprintln!("S489CI s450 installed_ms={}", started.elapsed().as_millis());
         let middle = LocalName::parse("wf-middle").unwrap();
         let provider = LocalName::parse("wf-provider").unwrap();
         host.call_async(
@@ -2978,6 +3025,7 @@ mod tests {
         )
         .await
         .unwrap();
+        eprintln!("S489CI s450 kicked_ms={}", started.elapsed().as_millis());
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         let mut counts = Value::Null;
         while std::time::Instant::now() < deadline {
@@ -2996,6 +3044,10 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(counts, serde_json::json!([1, 1]));
+        eprintln!(
+            "S489CI s450 first_step_ms={}",
+            started.elapsed().as_millis()
+        );
         assert!(!host.state.timer_rows().unwrap().is_empty());
         // The last actor may own the final Arc. Weak::upgrade becomes None
         // before that thread finishes dropping Host and its home lock.
@@ -3006,19 +3058,49 @@ mod tests {
             .await
             .expect("old host kept its home lock")
             .expect("home lock release signal was lost");
+        eprintln!(
+            "S489CI s450 old_host_closed_ms={}",
+            started.elapsed().as_millis()
+        );
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let result = tokio::time::timeout(
+        eprintln!("S489CI s450 reopened_ms={}", started.elapsed().as_millis());
+        let wait_started = Instant::now();
+        let mut replay = Box::pin(host.call_async(
+            Caller::Page,
+            middle,
+            "api.run".into(),
+            serde_json::json!({"id":"interrupted","input":100}),
+        ));
+        let result = match tokio::time::timeout(
             Duration::from_secs(8),
-            host.call_async(
-                Caller::Page,
-                middle,
-                "api.run".into(),
-                serde_json::json!({"id":"interrupted","input":100}),
-            ),
+            &mut replay,
         )
         .await
-        .expect("replayed workflow did not finish")
+        {
+            Ok(result) => result,
+            Err(error) => {
+                eprintln!(
+                    "S489CI s450 first_wait_ms={} total_ms={} now_ms={} timers={:?} queue={} first={:?} second={:?}",
+                    wait_started.elapsed().as_millis(),
+                    started.elapsed().as_millis(),
+                    crate::agent::unix_ms(),
+                    host.state.timer_rows(),
+                    host.timers.snapshot_for_test(),
+                    host.state.transaction("local/wf-provider", &host.limits).unwrap().get("first"),
+                    host.state.transaction("local/wf-provider", &host.limits).unwrap().get("second"),
+                );
+                // Continue only to measure late recovery; the eight-second failure still stands.
+                let late = tokio::time::timeout(Duration::from_secs(65), &mut replay).await;
+                eprintln!(
+                    "S489CI s450 late_wait_ms={} late={late:?} timers_after={:?} queue_after={}",
+                    wait_started.elapsed().as_millis(),
+                    host.state.timer_rows(),
+                    host.timers.snapshot_for_test(),
+                );
+                panic!("replayed workflow did not finish: {error:?}");
+            }
+        }
         .unwrap();
         assert_eq!(result, serde_json::json!("102"));
         assert_eq!(
