@@ -30,15 +30,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S495 watane upkeep: a due durable rejoin or replay resumes promptly after a reopen (guard, #622 #707)
-Sketched 2026-12-13 by Deputy Paper. Upkeep lane, *guard*: the follow-up S489 cut (PR #725, rulings 7671857000 and 7672348714). After a host reopen, a due page-owned rejoin or replay can wait for `dev/durable`'s 60 s re-arm: a missing wakeup on every OS (user-sim on Linux under load: 59.12 s once in 20; the Windows `test` job fails #622 #707 on its first run). Host TECHNICAL 19.6 records it as "Not protected (S489)". Measurements and the red test are on #622 and #707. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep that guards every release and slice CI).
-1. Probe first: on the Windows CI runner and on Linux under CPU load, the build team shows where the wakeup is lost after a reopen (the timer row armed or not, the rejoin waiter registered before or after the firing) with timings, before any fix.
-2. `regress_s489_page_rejoin_not_rescued_by_rearm` (in `s464`: t0 after the reopen, `api.rejoin` given 90 s, `assert!(t0.elapsed() < 5 s)`), run beside its siblings under 4 CPU burners, fails before the fix and passes 50 runs in a row after it; the same holds for the s450 replay.
-3. The Windows `test` job passes #622 and #707 on its first run (no `test-flaky.sh` retry); the PR says `Fixes #622 #707`, and the "Not protected (S489)" line in host TECHNICAL 19.6 is removed.
-- Touches: `dev/durable/`, `host/src/runtime/` (`call.rs`, the durable driver, timers), `host/src/agent/timers.rs`, their tests. Beside S491 (`host/src/agent/http.rs`): no shared file.
-- Constraints: no test given a longer timeout as its only fix; no new `#[ignore]`; interfaces unchanged (the durable library's API and the workflow WIT).
-- spec-check: not run; upkeep whose only spec edit removes a limit line.
-
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
