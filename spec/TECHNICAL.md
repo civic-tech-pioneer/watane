@@ -699,10 +699,11 @@ the caller's `mod.toml` for an interface that it imports, carried in the
 release (a new field of the release body, pkg 5.1 and 7.2), shown in the
 install consent and read by that provider for its caller; pkg and the
 host check only its size and form (inferred). A mod may set its own
-`Authorization`, `Cookie` and `Proxy-*` headers on `https-stream` to its
-granted `Http` hosts, under the same header restriction; the host still
-refuses them on a request with `account` (the human; host 19.4 and its S64
-test change in that slice). S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
+`Authorization`, `Cookie` and `Proxy-*` headers on direct `wasi:http`
+requests to its granted `Http` or `HttpAny` hosts, under the same header
+restriction and the `HttpAny` public-address check; the host still refuses
+them on an account-bound request (the human; host 19.4). Legacy
+`https-stream` retains its 0.1.0 header policy. S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
 app's process: an app started from the Finder does not see variables set
 in a shell profile. A gateway with only named-host grants reaches only the hosts of its own `[http] hosts`
 (pkg 4.2, at most 16), so its configuration cannot add a destination. A gateway separately approved for the S481 any-host grant can reach an HTTPS host its caller names, subject to the public-address check (host 6.8).

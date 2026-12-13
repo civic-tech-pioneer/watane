@@ -152,11 +152,10 @@ pub(crate) fn start(
     };
     let host = Arc::clone(&inv.chain.host);
     let grants = host.named_http_grants(&inv.local);
-    if let Some(name) = request
-        .headers()
-        .keys()
-        .find(|name| *name != http::header::HOST && super::http::forbidden(name))
-    {
+    if let Some(name) = request.headers().keys().find(|name| {
+        *name != http::header::HOST
+            && (super::http::forbidden(name) || super::http::credential_header(name))
+    }) {
         return Ok(Err(Error::ForbiddenHeader(name.as_str().to_owned())));
     }
     if let Err(error) = super::http::checked_request(&request, &grants) {
