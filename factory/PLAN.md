@@ -30,16 +30,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
-Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
-1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
-2. No run ever resumes under the 19.6 fallback: a run whose recorded origin was removed or disabled still waits for its owner, and the mod-to-mod ambiguous case of S434 §4.2 stays refused unless the design shows it can be told apart now.
-3. Another mod's page, and another mod, still cannot rejoin, cancel or read the steps of that run (`not-yours`), as for a mod-started run.
-4. watane-dev's Harness can start a workflow as the mod's own page, so a maker (deliberation) tests it offline.
-- First task: the design, a short amendment to `spec/design/S434.md` §4.2 (Capture and Authority) with what a page owner is, how its origin is recorded, and why no fallback can pass, put through the security test of the deputy skill (Door C: it edits the origin rule of spec 6). The review team checks it in round 1; the adversary runs (host 19.6, durable library).
-- Touches: `dev/durable/`, `dev/` (Harness), `host/src/runtime/` (only if the page origin needs a host change), `spec/design/S434.md`, `dev/TECHNICAL.md`, `host/TECHNICAL.md` 19.6 if it changes. Interfaces: none changed (C-wf and `watane:host@0.2.0` keep their shape); behaviour within C-wf's text.
-- Constraints: no new host read of an origin outside a mod's own timer firing (S434 §4.2's rejected alternative stays rejected); a release carrying the fixed `watane-durable` follows (the deputy cuts an RC). Size: a fix that unblocks a main-line slice; below 1,500 lines is fine.
-
 ### Initiative part: collective-stack / P24b (the any-HTTPS-host grant)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P24b, D-g1, C14). Status: agreed 2026-12-12; the human said yes to option (a) 2026-12-12: ready (after S460, which edits host/); sketched as S481.
 Part, verbatim: "a mod can be granted to reach any HTTPS host, as its own kind of grant (not a wildcard in the named-host list), named at install in words distinct from a named-host grant, steering to the safer route, withdrawable; the host's HTTPS-only, no-redirect, size and local-address checks stay (D-g1)"
