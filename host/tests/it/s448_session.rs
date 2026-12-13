@@ -143,10 +143,7 @@ impl Confirm for GrantToolset {
         &self,
         _: ConsentRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
-        Box::pin(async {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            ConsentAnswer::Granted
-        })
+        Box::pin(async { ConsentAnswer::Granted })
     }
 }
 
