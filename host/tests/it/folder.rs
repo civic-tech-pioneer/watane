@@ -126,6 +126,44 @@ fn p16_folder_two_fixture_contract() {
 }
 
 #[test]
+fn s494_picked_folder_v2_links_and_checks_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        dir.path(),
+        Mode::Home {
+            app: Some(Arc::new(App)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    install(&host, &["folder-holder-v2"]);
+    assert_eq!(
+        call(
+            &host,
+            "folder-holder-v2",
+            "api.write",
+            json!({"path":"note", "bytes":[4,5,6]}),
+        )
+        .unwrap(),
+        json!({"ok":null})
+    );
+    assert_eq!(
+        call(&host, "folder-holder-v2", "api.read", json!({"path":"note"})).unwrap(),
+        json!({"ok":[4,5,6]})
+    );
+    assert_eq!(
+        call(&host, "folder-holder-v2", "api.list", json!({"path":""})).unwrap(),
+        json!({"ok":["note"]})
+    );
+    host.revoke(&local("folder-holder-v2"), &Grant::PickedFolder)
+        .unwrap();
+    assert_eq!(
+        call(&host, "folder-holder-v2", "api.read", json!({"path":"note"})).unwrap_err(),
+        watane_host::CallCode::NotGranted
+    );
+}
+
+#[test]
 fn folder_no_supplied_path() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(
