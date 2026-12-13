@@ -46,8 +46,10 @@ without an operator and without blind trust.
 - **V4 No center.** Nobody needs a watane operator or a watane account to
   publish, find, install or trust a mod. Publication can use any untrusted
   static host that the maker chooses.
-- **V5 Safe by default.** A person can run a stranger's mod without risk to
-  their data, or to the data and authority of their other mods. Each authority is explicit, minimal and
+- **V5 Safe by default.** A person can run a stranger's mod under
+  fine-grained permissions that watane enforces, so they keep a clear view of,
+  and control over, what each mod can do with their data and with the
+  authority of their other mods. Each authority is explicit, minimal and
   visible, and the person can withdraw it. Where a safer route exists,
   watane shows it and steers toward it, such as a mod that uses a secret
   without reading it; it leaves the stronger grant to the person. Beyond
@@ -56,7 +58,8 @@ without an operator and without blind trust.
   system. How much of the device a mod uses stays outside them for now: a
   mod that uses it badly is stopped by quitting watane and removing it.
 - **V6 Chosen trust.** Trust comes from the people that each person
-  chooses. No global authority decides what is good.
+  chooses. No global authority decides what is good. Anyone can evaluate a
+  mod and vouch for it; each person decides whose evaluations to trust.
 - **V7 Path to explicit collective rationality.** watane keeps the way open
   for mods that exchange signed statements between people. watane itself
   does not carry these statements.

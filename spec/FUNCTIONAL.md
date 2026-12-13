@@ -11,6 +11,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | page | The part of a mod that the person sees and uses. |
 | logic part | The isolated part of a mod that computes and holds its state. |
 | interface | A named, versioned set of calls that a mod offers to other mods. |
+| object | Something a call can hand to another mod that has calls of its own: a standard one, such as a web request, or one that a mod defines. Its maker is the mod that made it; its holder is the mod that has it now. |
 | event | A message that a mod sends to the mods that subscribe to it. |
 | collect | A question that a mod asks all the mods that subscribe to it at once. It gets back their answers in one list. (step 9) |
 | grant | One authority that a mod asks for and the participant approves. |
@@ -58,6 +59,8 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), a disposable host-made folder, fixture followed keys, a scripted followed-read response, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15). A preview cannot sign with the participant's identity; only an explicit test fake supplies a signature.
 - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
 - **F-MAKE-6** The maker tools hold no key and need no account.
+- **F-MAKE-7** The maker tools include a mod design guide: how to design an interface that hands out objects without leaking authority past the participant's grants, past their withdrawal, or past the lifecycle of the mod that made them. (V3, V5)
+- **F-MAKE-8** A coding agent checks a mod's interfaces and code against the norms of the design guide, and reports each place that breaks one, before the mod is installed and before it is published. (V3, V5; later: after packaging and distribution work well)
 
 ### 2.2 Run together (step 2)
 
@@ -65,7 +68,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-2** The host isolates each logic part from the device, from the host and from other mods. A logic part has only the grants that the participant approved.
 - **F-RUN-3** The host limits the memory of each mod instance and stops a mod instance that exceeds the limit. The instance serves all calls of its mod until it ends. (`spec/design/S434.md` 2.1, C2; built in A3, until then the limit is for each call)
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
-- **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
+- **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it. A mod that holds an object calls it without a grant of its own: holding the object is the authority (F-RUN-17).
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
 - **F-RUN-7** The grant kinds are: private storage, network access to named hosts and, by a separate stronger grant, any HTTPS host (sending and receiving data), a per-mod host-made folder, a read of followed channels' public keys and locations, a bounded read of public files at explicitly followed locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
@@ -78,6 +81,8 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-14** With a followed-read grant, a mod reads public bytes by GET beneath a base given by an explicit follow call for a non-compromised channel. Withdrawal always stops new reads; unfollow clears the explicit mark and stops new reads. A preview uses fixtures. File names the mod asks for can carry its data to those locations; eligibility probes reveal to the mod whom the person follows, and requests reveal that interest to those hosts.
 - **F-RUN-15** Each followed-read connect refuses local addresses, including an explicitly followed base; paths cannot escape the base, redirects and credentials are refused, and response size and chain time are bounded. Remote bytes remain untrusted.
 - **F-RUN-16** A maker can make a workflow of a mod durable and chooses which groups of calls are its steps: after watane restarts, a durable workflow goes on after its last completed step, and work that the maker did not make durable is not recorded. A mod can start another mod's durable workflow under a call grant and wait for its result. (V1, V3; designed in `spec/design/S434.md` 4; built in A6)
+- **F-RUN-17** A call between mods can hand over objects, not only values: standard objects and objects that a mod defines. An object moves: once a mod hands it over, that mod no longer holds it. (V2)
+- **F-RUN-18** When an object's maker is stopped or removed, its holder keeps what the object carries by value. A call that needs the maker gets a "gone" answer where the object's design leaves room for one, and the holder falls back to a default or reports an error, as its design chooses. Where the design leaves no room for one, the call ends the holder's instance, as a trap does; its next call starts it again. (V2, V5)
 
 ### 2.3 Install (step 2)
 
@@ -97,6 +102,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-INST-14** A change to how an update that asks for no new grant arrives should come as a setting that the participant makes, for each mod or each publisher (assumed), not as a new default: installing such an update without a question (F-INST-7) suits many mods. One choice of that setting can be to install without a question only when an auditor of the participant signed the release as safe. Until the setting exists, F-INST-7 stays as it is. (V5, V6)
 - **F-INST-15** When the app starts, it should check the followed channels for updates and offer each update that it does not install without a question, so that a participant who starts from a known configuration sees what is newer.
 - **F-INST-16** A mod can mark a grant that it asks for as optional (inferred). When the participant withholds a grant that is not optional, the plan gives feedback that the mod can fail to work as the participant wants or as its maker intended, and names each mod in the plan that the withheld grant stops from working. Withholding an optional grant gives no such feedback.
+- **F-INST-17** The plan warns of each object that a mod in it hands out or receives whose calls to its maker leave no room for a "gone" answer: when that maker is stopped or removed, a call on such an object ends the holder's instance (F-RUN-18).
 
 ### 2.4 App (step 2)
 

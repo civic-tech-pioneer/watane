@@ -1,0 +1,22 @@
+package probe:objects;
+
+interface relay {
+    use wasi:http/types@0.3.0.{request, response};
+    /// Host relay: takes A's request out of A's store, hands it to the gateway mod B,
+    /// and moves B's response back into A's store.
+    forward: async func(req: request) -> result<response, string>;
+}
+
+world gate {
+    import wasi:http/types@0.3.0;
+    import wasi:http/client@0.3.0;
+    import relay;
+    use wasi:http/types@0.3.0.{request, response};
+
+    /// Mod A: build a request with a streamed body of `size` bytes and send it itself
+    /// (`mode = "direct"`), relay it through the gateway (`"relay"`), or relay it and ask the
+    /// gateway to copy the body through its own stream (`"relay-copy"`).
+    export run-a: async func(authority: string, size: u32, mode: string) -> result<string, string>;
+    /// Mod B: add a credential header and send the request under B's own grant.
+    export gateway: async func(req: request) -> result<response, string>;
+}

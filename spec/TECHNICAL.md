@@ -311,9 +311,41 @@ the errors are in `host/TECHNICAL.md` 19.
   the host cannot re-pipe a wrapped result. A nested-call parameter containing
   a future or stream is also refused: its end cannot move into the provider's store.
   Inside one mod any payload is fine. A host-defined `session` moves
-  between stores once, from its owner, and a `toolset` never does (host 6.6 step 5, 19.1); a resource that a mod defines never crosses a link. A pipe
+  between stores once, from its owner, and a `toolset` never does (host 6.6 step 5, 19.1); a resource that a mod defines and a
+  `wasi:http` request or response cross as objects (next item). A pipe
   holds at most one item in flight (host 6.6 step 5). Widening the rule later, when a generic reader exists,
   changes no mod.
+- **Objects across links** (F-RUN-17, F-RUN-18, F-INST-17; probed in
+  `spec/design/objects/PROBES.md`). A resource crosses a link as a parameter or a result of a
+  nested call, also inside a record, variant, list, `option` or `result`.
+  - A resource that a mod defines stays in its maker's store. The holder gets a stand-in, a
+    resource type the host makes at run time (`ResourceType::host_dynamic`). The host forwards
+    each method call on a stand-in to the maker's instance, runs it there and copies the answer
+    back; a new object in the answer becomes a new stand-in. When the last stand-in is dropped,
+    the host runs the maker's destructor.
+  - An `own` handle moves: once a mod passes it on, its old handle fails (Wasmtime's handle
+    table enforces this). A `borrow` lasts for one call. Two mods never share an object.
+  - Holding is the authority: a method call on a stand-in needs no call grant (F-RUN-5). A mod
+    gets an object only from a call it may make, or from a mod that holds one.
+  - Each object records the grants and the install generation of its maker that it was made
+    under. Withdrawing such a grant, or disabling, updating or removing the maker, raises the
+    object's generation. The host then refuses each new call and waits until the calls in flight
+    end (a fence, as for pipes), so no call reaches the maker after it.
+  - A refused call answers `gone` when the method's result is `result<T, E>` and `E` is an
+    `enum` or `variant` with a case named `gone`; the host makes that case from the run-time
+    type, and the holder decides what to do with it. Any other method traps the holder's
+    instance, under the trap rule of section 6: Wasmtime cannot fail one task without ending the
+    instance. pkg lists such methods when it reads a mod, and the plan warns of them (F-INST-17).
+  - The link type check compares a resource that a mod defines by its maker's interface and its
+    name, and each of its methods by name and exact signature. A mismatch is `no_function` at
+    link time.
+  - A `wasi:http` request or response is a host resource in each store's table. The host takes
+    it out of the sender's table, converts it, and puts it into the receiver's; its body becomes
+    a pipe between the two stores, so both must keep running while it flows. A send is checked
+    against the network grant of the mod that sends it, not of the mod that built the request.
+  - A `toolset` still never crosses, and a `session` keeps its one hand-off. Objects end at a
+    restart: a durable workflow cannot store one. A typed stream between mods waits for a
+    Wasmtime version with a generic reader (section 9).
 - Cancellation is cooperative: the host cannot stop one guest task (wasmtime 51.0.1 stops a task
   only by dropping the whole store; `spec/design/A1.md`, cancellation row). When a caller's call
   ends, the host closes each stream end it returned to that caller, so the callee's next
@@ -372,8 +404,9 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
 | Mod signing (P17) | The participant's identity from hostile or ungranted mods | `IdentitySign` checked before public-key read and before and after each app confirmation; one yes for one purpose and payload digest; key stays in log; domain-separated signed bytes (host 6.12, app 6, dist 5) |
 | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
-| Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links; a provider reader channel is keyed by the executing mod's installed identity, never an identity supplied by its caller (S460) |
+| Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect, except a method call on an object the caller holds (section 4, objects); no cycles of call and collect links; a provider reader channel is keyed by the executing mod's installed identity, never an identity supplied by its caller (S460) |
 | Page adapter (S460) | A provider's reader presence from a forged page claim | `reader-stream.attach` accepts only the host's live connection of the executing mod's own page; the adapter owns returned stream handles and ends them when that connection closes or a later attach replaces one; no page field can set reader presence (host 6.6, `spec/design/S460.md`) |
+| Objects (F-RUN-17) | A maker's state and authority from mods that do not hold its object, and from holders after a withdrawal | the object stays in its maker's store; each call goes through the host, which checks the object's generation (a fence) and the holder's handle; a handle moves, never copies; the maker's authority is used only through its own methods. What a holder may then do with that authority is the maker's design (F-MAKE-7), not a host check |
 | Toolset | Mods and the participant from an agent | only the calls of the toolset; a token for each run; no request with an `Origin` header |
 | Local API | The participant from web pages and local programs | no request with an `Origin` header; no request has authority without the confirmation floor |
 | Builder | The maker's device from mod source | offline build, locked dependencies from a reviewed allowlist, no build script or procedural macro in the mod; unit tests run as Wasm with no capabilities |
@@ -406,6 +439,11 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- Where authority goes once an object is handed out: the plan shows the grants between mods,
+  not which objects will pass between them at run time. The design guide (F-MAKE-7), the agent
+  check (F-MAKE-8) and people's own evaluations (V6) cover it.
+- A holder of an object whose methods leave no room for `gone` ends its instance when the
+  maker is stopped or removed (section 4, objects); the plan warns of it (F-INST-17).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
@@ -604,6 +642,8 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 
 ## 9. Not designed yet
 
+- F-RUN-17, F-RUN-18, F-INST-17 (objects between mods): designed in section 4 (objects across links); the host, pkg and app documents and the code follow in one slice, and until it merges they still describe the old rule (host 6.6 step 4). Not designed yet: the consent before a `session` is handed on, which mod's settings govern a moved `wasi:http` request (its size limits and timeouts), a `toolset` that moves, and typed streams between mods, which wait for a Wasmtime version with a generic reader (about 53 or 54; wasmtime#11161).
+- F-MAKE-7 (the design guide): not designed yet. F-MAKE-8 (the agent check before install and before publishing): not designed yet; it comes after packaging and distribution work well.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
