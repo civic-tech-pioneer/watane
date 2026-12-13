@@ -17,6 +17,8 @@ pub struct ContractFile {
 pub struct Step {
     pub target: Target,
     pub args: Value,
+    pub caller: Option<String>,
+    pub scope: Option<String>,
     pub expect: Expect,
     pub emits: Option<Vec<ExpectedEvent>>,
     pub manages: Option<Vec<ExpectedManage>>,
@@ -166,6 +168,8 @@ fn parse_step(value: Value) -> Result<Step, String> {
         return Ok(Step {
             target: Target::Restart,
             args: json!({}),
+            caller: None,
+            scope: None,
             expect: Expect::Success,
             emits: None,
             manages: None,
@@ -184,6 +188,19 @@ fn parse_step(value: Value) -> Result<Step, String> {
     let args = step.remove("args").unwrap_or_else(|| json!({}));
     if !args.is_object() && !args.is_array() {
         return Err("args must be an object or array".into());
+    }
+    let caller = match step.remove("caller") {
+        Some(Value::String(name)) if name.parse::<watane_pkg::Slug>().is_ok() => Some(name),
+        Some(_) => return Err("caller must be a mod slug".into()),
+        None => None,
+    };
+    let scope = match step.remove("scope") {
+        Some(Value::String(text)) if caller.is_some() => Some(text),
+        Some(_) => return Err("scope must be a string and requires caller".into()),
+        None => None,
+    };
+    if caller.is_some() && !matches!(target, Target::Call(_)) {
+        return Err("caller applies only to a call step".into());
     }
     let returns = step.remove("returns");
     let fails = step.remove("fails");
@@ -221,6 +238,8 @@ fn parse_step(value: Value) -> Result<Step, String> {
     Ok(Step {
         target,
         args,
+        caller,
+        scope,
         expect,
         emits,
         manages,
@@ -233,10 +252,21 @@ pub fn run_steps(
     slug: &str,
     call: &mut dyn FnMut(&Target, Value) -> Result<watane_host::Outcome, watane_host::CallError>,
 ) -> (u32, Vec<ContractFailure>) {
+    run_steps_with_caller(file, steps, slug, &mut |step| {
+        call(&step.target, step.args.clone())
+    })
+}
+
+fn run_steps_with_caller(
+    file: &str,
+    steps: &[Step],
+    slug: &str,
+    call: &mut dyn FnMut(&Step) -> Result<watane_host::Outcome, watane_host::CallError>,
+) -> (u32, Vec<ContractFailure>) {
     let mut passed = 0;
     let mut failures = vec![];
     for (index, step) in steps.iter().enumerate() {
-        let outcome = call(&step.target, step.args.clone());
+        let outcome = call(step);
         let mismatch = match (&step.expect, &outcome) {
             (Expect::Returns(expected), Ok(outcome)) if !json_eq(expected, &outcome.value) => {
                 Some((expected.clone(), outcome.value.clone()))
@@ -560,50 +590,57 @@ pub fn contract_tests(
         let failures = match watane_host::Harness::open(dir, contract.fakes) {
             Ok(harness) => {
                 let mut harness = Some(harness);
-                let (passed, failures) = run_steps(
-                    &file,
-                    &contract.steps,
-                    slug.as_str(),
-                    &mut |target, args| match target {
-                        Target::Call(name) => {
-                            harness.as_ref().expect("harness open").call(name, args)
-                        }
-                        Target::Deliver(name) => harness
-                            .as_ref()
-                            .expect("harness open")
-                            .deliver(name, args)
-                            .map_err(|mut error| {
-                                if matches!(error.code, watane_host::CallCode::NoFunction) {
-                                    let names = subscription_names(dir, slug.as_str());
-                                    error.message = format!(
-                                        "{}; the subscription functions: {}",
-                                        error.message,
-                                        if names.is_empty() {
-                                            "none".into()
-                                        } else {
-                                            names.join(", ")
-                                        }
-                                    );
+                let (passed, failures) =
+                    run_steps_with_caller(&file, &contract.steps, slug.as_str(), &mut |step| {
+                        match &step.target {
+                            Target::Call(name) => {
+                                let harness = harness.as_ref().expect("harness open");
+                                match &step.caller {
+                                    Some(caller) => harness.call_as(
+                                        name,
+                                        step.args.clone(),
+                                        caller,
+                                        step.scope.as_deref(),
+                                    ),
+                                    None => harness.call(name, step.args.clone()),
                                 }
-                                error
-                            }),
-                        Target::Restart => {
-                            let previous = harness.take().expect("harness open");
-                            harness = Some(previous.restart().map_err(|error| {
-                                watane_host::CallError {
-                                    code: watane_host::CallCode::Internal,
-                                    message: error.to_string(),
-                                }
-                            })?);
-                            Ok(watane_host::Outcome {
-                                value: Value::Null,
-                                events: vec![],
-                                manages: vec![],
-                                requests: vec![],
-                            })
+                            }
+                            Target::Deliver(name) => harness
+                                .as_ref()
+                                .expect("harness open")
+                                .deliver(name, step.args.clone())
+                                .map_err(|mut error| {
+                                    if matches!(error.code, watane_host::CallCode::NoFunction) {
+                                        let names = subscription_names(dir, slug.as_str());
+                                        error.message = format!(
+                                            "{}; the subscription functions: {}",
+                                            error.message,
+                                            if names.is_empty() {
+                                                "none".into()
+                                            } else {
+                                                names.join(", ")
+                                            }
+                                        );
+                                    }
+                                    error
+                                }),
+                            Target::Restart => {
+                                let previous = harness.take().expect("harness open");
+                                harness = Some(previous.restart().map_err(|error| {
+                                    watane_host::CallError {
+                                        code: watane_host::CallCode::Internal,
+                                        message: error.to_string(),
+                                    }
+                                })?);
+                                Ok(watane_host::Outcome {
+                                    value: Value::Null,
+                                    events: vec![],
+                                    manages: vec![],
+                                    requests: vec![],
+                                })
+                            }
                         }
-                    },
-                );
+                    });
                 report.passed += passed;
                 failures
             }
@@ -650,6 +687,23 @@ pub fn contract_tests(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dev_f_61_contract_step_names_caller_and_optional_scope() {
+        let scoped = super::parse(r#"{"steps":[{"call":"items.scope","caller":"recs","scope":"jev.key","returns":"jev.key"}]}"#).unwrap();
+        assert_eq!(scoped.steps[0].caller.as_deref(), Some("recs"));
+        assert_eq!(scoped.steps[0].scope.as_deref(), Some("jev.key"));
+        let empty =
+            super::parse(r#"{"steps":[{"call":"items.scope","caller":"recs","returns":null}]}"#)
+                .unwrap();
+        assert_eq!(empty.steps[0].scope, None);
+        for invalid in [
+            r#"{"steps":[{"call":"items.scope","scope":"x"}]}"#,
+            r#"{"steps":[{"deliver":"events.added","caller":"recs"}]}"#,
+            r#"{"steps":[{"call":"items.scope","caller":"bad/name"}]}"#,
+        ] {
+            assert!(super::parse(invalid).is_err(), "{invalid}");
+        }
+    }
     use super::*;
     use serde_json::json;
     use watane_host::{CallError, EventRecord, Outcome};
@@ -911,6 +965,8 @@ mod tests {
             let step = Step {
                 target: Target::Call("api.add".into()),
                 args: json!({}),
+                caller: None,
+                scope: None,
                 expect,
                 emits: None,
                 manages: None,

@@ -338,6 +338,55 @@ fn scope_preview_approved_only() {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; preview-only caller scope fixture"]
+fn dev_f_61_caller_scope_fixture_stays_in_preview() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::with_fixture("scope-shelf");
+    fs::write(
+        preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"steps":[{"call":"items.scope","returns":null}]}"#,
+    )
+    .unwrap();
+    let fixture = preview.0.path().join("caller-scope.json");
+    fs::write(
+        &fixture,
+        br#"{"shelf":{"caller":"recs","scope":"jev.key"}}"#,
+    )
+    .unwrap();
+    let fake = preview.host_stub("exit 1");
+    let scoped = preview.started(
+        &["--caller-scope-fixture", "caller-scope.json"],
+        false,
+        &fake,
+    );
+    assert_eq!(
+        scoped["caller_scope_fixture"],
+        fixture.display().to_string()
+    );
+    assert_eq!(
+        preview_call(&scoped, "items.who", json!(null)),
+        json!("mod:recs")
+    );
+    assert_eq!(
+        preview_call(&scoped, "items.scope", json!(null)),
+        json!("jev.key")
+    );
+    fs::write(&fixture, br#"{"shelf":{"caller":"recs"}}"#).unwrap();
+    let no_scope = preview.started(
+        &["--caller-scope-fixture", "caller-scope.json"],
+        false,
+        &fake,
+    );
+    assert_eq!(
+        preview_call(&no_scope, "items.scope", json!(null)),
+        json!(null)
+    );
+    let page = preview.started(&[], false, &fake);
+    assert_eq!(preview_call(&page, "items.who", json!(null)), json!("page"));
+    assert_eq!(preview_call(&page, "items.scope", json!(null)), json!(null));
+}
+
+#[test]
 fn s209_failed_restart_removes_the_old_answer_record() {
     let preview = Preview::new();
     let host = preview.host_stub("exit 1");

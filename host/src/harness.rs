@@ -49,6 +49,7 @@ pub struct Harness {
     host: Arc<Host>,
     home: TemporaryHome,
     local: LocalName,
+    fixture_lock: std::sync::Mutex<()>,
 }
 
 impl Harness {
@@ -82,13 +83,20 @@ impl Harness {
             .next()
             .ok_or_else(|| HostError::Internal("harness install returned no mod".into()))?
             .local;
-        Ok(Self { host, home, local })
+        Ok(Self {
+            host,
+            home,
+            local,
+            fixture_lock: std::sync::Mutex::new(()),
+        })
     }
 
     /// Close and reopen the same disposable home, preserving the installed mod and fakes.
     /// A due timer resumes under the host's normal scheduler after reopening.
     pub fn restart(self) -> Result<Self, HostError> {
-        let Self { host, home, local } = self;
+        let Self {
+            host, home, local, ..
+        } = self;
         let fakes = host
             .fakes
             .lock()
@@ -124,11 +132,56 @@ impl Harness {
             }
         };
         *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
-        Ok(Self { host, home, local })
+        Ok(Self {
+            host,
+            home,
+            local,
+            fixture_lock: std::sync::Mutex::new(()),
+        })
     }
 
     /// Calls an export as the page, with a 16 MiB stack on any calling thread.
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError> {
+        let _lock = self
+            .fixture_lock
+            .lock()
+            .expect("harness fixture lock poisoned");
+        self.call_inner(function, args)
+    }
+
+    /// Call an export with a preview-only named caller and optional approved scope.
+    pub fn call_as(
+        &self,
+        function: &str,
+        args: Value,
+        caller: &str,
+        scope: Option<&str>,
+    ) -> Result<Outcome, CallError> {
+        let _lock = self
+            .fixture_lock
+            .lock()
+            .expect("harness fixture lock poisoned");
+        let fixture = crate::preview_caller::PreviewCaller {
+            caller: caller.into(),
+            scope: scope.map(str::to_owned),
+        };
+        crate::preview_caller::validate(&fixture)
+            .map_err(|error| CallError::new(crate::CallCode::BadRequest, error.to_string()))?;
+        self.host
+            .preview_callers
+            .lock()
+            .expect("preview caller fixture lock poisoned")
+            .insert(self.local.clone(), fixture);
+        let result = self.call_inner(function, args);
+        self.host
+            .preview_callers
+            .lock()
+            .expect("preview caller fixture lock poisoned")
+            .remove(&self.local);
+        result
+    }
+
+    fn call_inner(&self, function: &str, args: Value) -> Result<Outcome, CallError> {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("watane-harness-call".into())

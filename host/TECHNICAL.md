@@ -435,6 +435,8 @@ impl Harness {
     pub fn open(built_mod: &Path, fakes: Fakes) -> Result<Harness, HostError>;
     /// A top-level call as `Caller::Page`, on a new 16 MiB stack thread.
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
+    /// A preview-only top-level call with a named local caller and optional approved scope.
+    pub fn call_as(&self, function: &str, args: Value, caller: &str, scope: Option<&str>) -> Result<Outcome, CallError>;
     /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Close and reopen the same disposable home, keeping its installed mod and fakes.
@@ -455,7 +457,7 @@ pub struct ManageRecord { pub function: String, pub args: Value /* object by nam
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
 
-P22: Harness starts with an empty fixture environment, never the process environment. A `watane:host/env` fake may supply `get` as a JSON string or null and `names` as a JSON array of strings; absent fakes use the empty fixture. The fake gives one result for every `get` name, so present and absent key behavior uses `serve --env-fixture`. Scope behavior is tested through `serve` with a local consumer and provider, because a Harness `call` is a page call and has no mod caller scope.
+P22: Harness starts with an empty fixture environment, never the process environment. A `watane:host/env` fake may supply `get` as a JSON string or null and `names` as a JSON array of strings; absent fakes use the empty fixture. The fake gives one result for every `get` name, so present and absent key behavior uses `serve --env-fixture`. Without a caller fixture, Harness `call` is a page call with no mod caller scope. `call_as` supplies a local caller identity and approved scope for one test call. A preview may instead load `--caller-scope-fixture <file>`, a JSON object keyed by provider local name with `{ "caller": "<local name>", "scope": "<text>" }` values (scope optional). The fixture makes a page call to that provider report `mod:<caller>`, identity `local/<caller>` and exactly the scope supplied; it grants no other authority and never applies to a home.
 
 P16: a `watane:host/picked-folder` fake accepts `list`, `read`, `write`, `remove` and `rename` with the WIT result shape of 6.13. With no fake, Harness uses its disposable preview root. Fake operations do not touch a participant home; F-MAKE-3 can assert a refused path and a granted read.
 

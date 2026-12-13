@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[cfg(unix)] // Preview uses Unix process groups to manage its child tree.
 mod unix;
 #[cfg(unix)]
-pub(crate) use unix::serve_with_fixtures;
+pub(crate) use unix::serve_with_caller_fixture;
 #[cfg(unix)]
 pub use unix::stop;
 #[cfg(unix)]
@@ -65,12 +65,17 @@ pub(crate) fn serve_with_script(
 }
 
 #[cfg(windows)]
-pub(crate) fn serve_with_fixtures(
+pub(crate) fn serve_with_caller_fixture(
     _: &std::path::Path,
     _: &crate::env::Env,
     _: &str,
     _: Option<ScriptInput>,
-    _: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
+    _: (
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+    ),
     _: [Option<String>; 3],
     _: &mut Vec<Problem>,
 ) -> Result<serde_json::Value, Vec<Problem>> {
