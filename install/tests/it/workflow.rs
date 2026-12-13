@@ -131,6 +131,7 @@ const GATE: &[&str] = &[
     "name: linux-release",
     "path: dist-linux/",
     "sha256sum --check SHA256SUMS",
+    "# commit deliberately when the archive's supported host version moves.",
     "attitudes_commit=acf98f0d0627de4a8dcae9f8727250c8cf8a12f0",
     "git init attitudes",
     "git -C attitudes remote add origin https://github.com/civic-tech-pioneer/attitudes.git",
@@ -269,10 +270,30 @@ fn violations(text: &str) -> Vec<String> {
     ] {
         let normalized = lines(body);
         for needle in required {
-            if !normalized.contains(needle) {
+            let present = if needle.starts_with('#') {
+                body.contains(needle)
+            } else {
+                normalized.contains(needle)
+            };
+            if !present {
                 errors.push(format!("{scope}: missing {needle}"));
             }
         }
+    }
+    let gate = lines(
+        jobs.iter()
+            .find(|(name, _)| *name == "test-linux-archive")
+            .map(|(_, body)| *body)
+            .unwrap_or(""),
+    );
+    if gate
+        .lines()
+        .filter(|line| line.contains("git ") && line.contains(" fetch "))
+        .count()
+        != 1
+        || gate.contains("--branch main")
+    {
+        errors.push("test-linux-archive must fetch attitudes only at the pinned commit".into());
     }
     let trigger_lines = top
         .split_once("\non:\n")
@@ -959,6 +980,23 @@ fn ac2_each_required_rule_rejects_a_broken_copy() {
                 "accepted missing {scope} rule: {needle}"
             );
         }
+    }
+}
+
+#[test]
+fn adv_s501_second_fetch_unpins_attitudes() {
+    let original = read(".github/workflows/release.yml");
+    let anchor = "git -C attitudes checkout --detach FETCH_HEAD\n";
+    for extra in [
+        "git -C attitudes fetch --depth 1 origin main && git -C attitudes checkout --detach FETCH_HEAD",
+        "git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git moving-attitudes",
+    ] {
+        let changed = original.replacen(anchor, &format!("{anchor}          {extra}\n"), 1);
+        assert_ne!(changed, original, "archive gate checkout anchor missing");
+        assert!(
+            !violations(&changed).is_empty(),
+            "archive gate accepted moving attitudes: {extra}"
+        );
     }
 }
 

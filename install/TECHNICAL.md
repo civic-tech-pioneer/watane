@@ -1105,7 +1105,7 @@ write to the repository:
 |---|---|---|---|
 | `package-macos` | `macos-15` (Apple silicon) | `contents: read` | steps 1 to 7 of 7.2; uploads the archive, `SHA256SUMS` and `install.sh` as a workflow artifact |
 | `package-linux` | `ubuntu-latest` | `contents: read` | builds the three CLI programs and packages the Linux archive without an app |
-| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner for PRs and hand runs, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at main; skipped for tag pushes |
+| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner for PRs and hand runs, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at pinned S493 commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job); skipped for tag pushes |
 | `release` | `ubuntu-latest` | `contents: write`, environment `release` for a full version and `prerelease` for a tag with a `-` (Q16) | only on a tag push, after both packages; no checkout, no `cargo`, no script of the repository: it downloads both artifacts, combines checksums and publishes both archives |
 
 Why: the build compiles every dependency's build script, `tauri-cli` and
@@ -1176,7 +1176,7 @@ prerelease is stopped only by the tag ruleset.
    `watane-dev --version`, `watane-node --version`, `otool -L`. The
    runner has no terminal, so the toolchain is not installed; the runner's own rustup is hidden by the
    `PATH` of the test.
-8. Linux: `package-linux` builds the other programs of 4.2 with `--release --locked`, then builds `watane-dev` last with `--no-default-features --features fake-claude` and immediately runs the same feature guard as step 4 (dev 1.1, 18.1). It packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
+8. Linux: `package-linux` builds the other programs of 4.2 with `--release --locked`, then builds `watane-dev` last with `--no-default-features --features fake-claude` and immediately runs the same feature guard as step 4 (dev 1.1, 18.1). It packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` and `wasm32-wasip3` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at pinned S493 commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job). On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
 9. Release (the `release` job, tag runs only): `gh release create v<version>
    --draft --title "watane <version>" --notes-file release-notes.md
    watane-<version>-aarch64-apple-darwin.tar.gz
@@ -1547,6 +1547,7 @@ not-protected line. Rustup, if the person says yes, is rustup's own trust
 (TLS to `sh.rustup.rs`); `install` adds none.
 
 **Not protected:**
+- the pinned attitudes SHA is not checked to be on attitudes `main`, and attitudes' own dependencies resolve when the PR gate runs; this limits reproducibility of the PR gate only and does not affect the tag publisher (7.2);
 - a compromised repository, maintainer account or release workflow: it
   replaces the archive and the checksums together (5);
 - the script itself, which is not covered by a checksum when it is piped
