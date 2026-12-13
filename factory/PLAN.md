@@ -30,16 +30,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
-Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
-1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
-2. No run ever resumes under the 19.6 fallback: a run whose recorded origin was removed or disabled still waits for its owner, and the mod-to-mod ambiguous case of S434 §4.2 stays refused unless the design shows it can be told apart now.
-3. Another mod's page, and another mod, still cannot rejoin, cancel or read the steps of that run (`not-yours`), as for a mod-started run.
-4. watane-dev's Harness can start a workflow as the mod's own page, so a maker (deliberation) tests it offline.
-- First task: the design, a short amendment to `spec/design/S434.md` §4.2 (Capture and Authority) with what a page owner is, how its origin is recorded, and why no fallback can pass, put through the security test of the deputy skill (Door C: it edits the origin rule of spec 6). The review team checks it in round 1; the adversary runs (host 19.6, durable library).
-- Touches: `dev/durable/`, `dev/` (Harness), `host/src/runtime/` (only if the page origin needs a host change), `spec/design/S434.md`, `dev/TECHNICAL.md`, `host/TECHNICAL.md` 19.6 if it changes. Interfaces: none changed (C-wf and `watane:host@0.2.0` keep their shape); behaviour within C-wf's text.
-- Constraints: no new host read of an origin outside a mod's own timer firing (S434 §4.2's rejected alternative stays rejected); a release carrying the fixed `watane-durable` follows (the deputy cuts an RC). Size: a fix that unblocks a main-line slice; below 1,500 lines is fine.
-
 ### Initiative part: collective-stack / P24b (the any-HTTPS-host grant)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P24b, D-g1, C14). Status: agreed 2026-12-12; the human said yes to option (a) 2026-12-12: ready (after S460, which edits host/); sketched as S481.
 Part, verbatim: "a mod can be granted to reach any HTTPS host, as its own kind of grant (not a wildcard in the named-host list), named at install in words distinct from a named-host grant, steering to the safer route, withdrawable; the host's HTTPS-only, no-redirect, size and local-address checks stay (D-g1)"
@@ -58,13 +48,21 @@ Sketched 2026-12-12 by Deputy Scissors. Main line: ST7b (P25 gateway and P26 sys
 - Touches: `pkg/` (manifest, grant type), `host/src/agent/` (`http.rs`, `https_stream*`), `host/src/` manage withdraw, `app/` (consent, details, withdraw), `spec/FUNCTIONAL.md`, `spec/TECHNICAL.md` 6 (Network grant row; the gateway line in section 9 that says a gateway reaches only its own `[http]` hosts: say it holds for named-host grants), `pkg/`, `host/`, `app/` FUNCTIONAL and TECHNICAL. Not `host/src/runtime/` (S464). `host/TECHNICAL.md`: only 6.8, 6.10 and 19.4 (S464 edits 19.6; merge main before pushing a TECHNICAL edit if S464 merged first). Interfaces: the `mod.toml` grant format and the consent words change (public, additive); `watane:host@0.2.0` unchanged.
 - Constraints: no wildcard inside the named-host list; no change to the named-host checks; a preview gets no real network for the kind. A release carrying it follows (the deputy cuts an RC) so gateway P25's real-host leg can pin it. `deputy compares` the consent and details wording against the app's existing grant rows (no new design file).
 
-### S482 watane upkeep: the flakes outside the runtime call tests (guard)
-Sketched 2026-12-12 by Deputy Scissors. Upkeep lane, *guard*: each flake costs every slice a CI rerun. Builder Codex, reviewer Claude. Exempt from the size rule (upkeep).
-Issues, flakes only: #672 (`net/tests/it/reach.rs`), #665 (`dist/tests/it/holder.rs`), #647 and #646 (`host/tests/it/adv_s448.rs`), #610 (`host/tests/it/s448_session.rs`), #427 (`host/tests/it/consent.rs`), #585 (`app/tests/it/manage.rs`), #583 (`app/tests/it/gui_shell.rs`), #552 and #524 (`dist/src/controller_read.rs`).
-1. Each listed test passes 50 runs in a row under load on Linux (and on the OS its issue names), or the build team shows the race it removed; the PR body lists `Fixes #<n>` per issue, `Refs #<n>` for one it fixes only in part.
-2. Where the flake is a real bug in the code under test (not the test), the fix is in that code and the issue says so; no test is weakened, skipped or given a longer timeout as its only fix.
-- Touches: the test files above and the code each one tests, in `net/`, `dist/`, `host/` (not `host/src/runtime/`) and `app/`. Leaves out #660, #590, #622, #617, #645 (`host/src/runtime/call.rs` and the page channel tests): S464 edits those files; they go to the next watane upkeep slice.
-- Constraints: no product behaviour change unless a flake is a real bug; no new `#[ignore]`.
+### Initiative part: collective-stack / P24a (a preview or test sets a call's caller and approved scope)
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P24a, D-v4, C14). Status: agreed 2026-12-12: ready (builds on P22, done); sketched as S486.
+Part, verbatim: "a preview or test can set, for a call, the calling mod and the request scope it is approved for, so a provider's own tests run a scoped call (D-v4); never in a real home, no consent in a preview"
+Story ST7b: Alice's judge reaches Jev through her gateway: the Jev mod sends through the gateway, which adds `jev.key` from the vault; the Jev mod never reads it, Alice saw "api.jev.ai" at its install, and watane no longer keeps a `judge` account. Consumer: gateway P25 (waits on this part).
+Demand D-v4, verbatim: "ST7b: a preview or test sets the caller and approved scope of a call" (C14).
+Contract C14 (proposed; watane designs it), its test for this part verbatim: "a preview's scope fixture never reaches a real home".
+
+### S486 watane: a provider's tests run a call as a named caller with an approved scope (collective-stack P24a, C14)
+Sketched 2026-12-13 by Deputy Rock. Main line: ST7b (gateway P25 waits on it). Builder Codex, reviewer Claude; the adversary runs (spec 6: a preview must never stand in for a real home). spec-check 876a3cbf (Sonnet, unconfirmed): no blocker; no vision line touched; needs a new DEV-F id tracing F-MAKE-3, F-MAKE-4, F-VAULT-4.
+1. A maker's Harness test can make a call to their provider as a named calling mod with a stated approved scope, and the provider reads exactly that scope for that call, and an empty scope for a call that names none (F-VAULT-4 in a test; a new DEV-F requirement).
+2. The same is possible in a preview (`watane-dev serve`), from a local fixture the maker gives, with no consent asked (F-MAKE-4, W5).
+3. The caller-and-scope fixture is refused anywhere but a preview or a test: a real home never reads it, and an installed app ignores or refuses it (C14's test "a preview's scope fixture never reaches a real home").
+4. Without the fixture, previews and Harness calls behave as today (a page call has no mod caller scope).
+- Touches: `dev/` (Harness step schema, `serve` fixture option, fakes), `dev/FUNCTIONAL.md`, `dev/TECHNICAL.md` (14 and the P22 note at ~1755), `host/` only where the provider's scope read takes the preview's value (not `host/src/runtime/call.rs`), `host/TECHNICAL.md` 2.6 and the sentence at ~458. Not `spec/FUNCTIONAL.md`, `pkg/`, `app/` or `host/src/agent/` (S481): F-MAKE-4's list goes stale and the deputy updates it after S481 merges. Interfaces: watane-dev's step schema and `serve` options (public, additive); `watane:host@0.2.0` unchanged.
+- Constraints: no consent in a preview; no change to how a real home approves or reads a scope (S431); the env-fixture of P22 (`serve --env-fixture`) is the model for the fixture's checks. Size: a part that unblocks the gateway's own tests; below 1,500 lines is fine.
 
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
