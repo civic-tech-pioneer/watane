@@ -103,6 +103,8 @@ pub struct Host {
     engine: Arc<wasmtime::Engine>,
     limits: Limits,
     state: state::State,
+    #[cfg(test)]
+    timer_now_for_test: std::sync::atomic::AtomicU64,
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
     /// One component-model async actor and store per enabled 0.2.0 mod.
     async_instances: runtime::async_instance::AsyncInstances,
@@ -526,6 +528,8 @@ impl Host {
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),
             state,
+            #[cfg(test)]
+            timer_now_for_test: std::sync::atomic::AtomicU64::new(0),
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
             async_instances: runtime::async_instance::AsyncInstances::new(),
             call_interrupts: Mutex::new(std::collections::BTreeMap::new()),

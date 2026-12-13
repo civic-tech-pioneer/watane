@@ -180,6 +180,21 @@ pub(crate) fn unix_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+fn timer_now(_inv: &Invocation) -> u64 {
+    #[cfg(test)]
+    {
+        let fixed = _inv
+            .chain
+            .host
+            .timer_now_for_test
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if fixed != 0 {
+            return fixed;
+        }
+    }
+    unix_ms()
+}
+
 /// The requests of a chain, as a harness records them (2.6).
 pub(crate) fn records(log: &[Effect]) -> Vec<RequestRecord> {
     log.iter()
@@ -742,7 +757,7 @@ pub(crate) fn call(
             log.push(Effect::TimerAfter {
                 owner: me,
                 id,
-                due: unix_ms().saturating_add(delay),
+                due: timer_now(inv).saturating_add(delay),
                 delay_ms: delay,
                 origin: inv.origin.clone(),
                 origin_gen: inv.origin_gen,
@@ -826,7 +841,7 @@ pub(crate) fn stage_async_timer(
             effects.push(Effect::TimerAfter {
                 owner: me,
                 id,
-                due: unix_ms().saturating_add(delay),
+                due: timer_now(inv).saturating_add(delay),
                 delay_ms: delay,
                 origin: inv.origin.clone(),
                 origin_gen: inv.origin_gen,

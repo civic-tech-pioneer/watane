@@ -2801,6 +2801,7 @@ pub(super) fn store(
         manages: Vec::new(),
         timer_effects: Vec::new(),
         timer_requested: false,
+        firing_consumed: false,
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),
