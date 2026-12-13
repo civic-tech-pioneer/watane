@@ -6,6 +6,7 @@ use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -21,6 +22,83 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
         .join(name)
+}
+
+// Host 6.6: the unmodified page script learns a stream ID from the call reply.
+// Exercise the real /channel, not a mock that could reorder the two messages.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s487_watane_js_reads_fifty_streams_after_their_replies() {
+    let node = Command::new("node")
+        .args(["-p", "typeof WebSocket"])
+        .output()
+        .expect("Node is required for the watane.js channel regression");
+    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "function");
+    let env = Env::new(&["async-provider", "async-page"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let origin = format!("http://async-page.localhost:{}", served.port);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/watane.js");
+    let script = r#"
+const fs = require('fs');
+const dns = require('dns');
+const source = process.argv[1];
+const origin = process.argv[2];
+// Node does not resolve *.localhost on every CI image. Preserve the Host and
+// Origin headers while routing this test connection to the local listener.
+const lookup = dns.lookup;
+dns.lookup = (host, ...args) => lookup(host === 'async-page.localhost' ? '127.0.0.1' : host, ...args);
+globalThis.window = globalThis;
+globalThis.location = { href: origin + '/', reload() { throw Error('unexpected reload'); } };
+const NativeWebSocket = WebSocket;
+globalThis.WebSocket = class extends NativeWebSocket {
+  constructor(url) { super(url, { headers: { origin } }); }
+};
+(0, eval)(fs.readFileSync(source, 'utf8'));
+(async () => {
+  for (let call = 0; call < 50; call++) {
+    let id = null, early = false, fault = null, chunks = [];
+    let finish;
+    const ended = new Promise(resolve => { finish = resolve; });
+    const off = watane.on(message => {
+      if (message.type !== 'stream' && message.type !== 'stream-end') return;
+      if (id === null) { early = true; return; }
+      if (message.stream !== id) { fault = 'wrong stream ID'; finish(); return; }
+      if (message.type === 'stream') chunks.push(message.value);
+      else finish();
+    });
+    const reply = await watane.call('api.read', null);
+    id = reply.stream;
+    if (typeof id !== 'string') throw Error('missing stream handle: ' + JSON.stringify(reply));
+    await Promise.race([ended, new Promise((_, reject) =>
+      setTimeout(() => reject(Error('stream end timed out')), 10000))]);
+    off();
+    if (early || fault) throw Error(`call ${call}: ${fault || 'stream before reply'}`);
+    const bytes = chunks.map(chunk => Buffer.from(chunk).toString('utf8'));
+    if (JSON.stringify(bytes) !== JSON.stringify(['first', 'second']))
+      throw Error(`call ${call}: bad items ${JSON.stringify(bytes)}`);
+  }
+  console.log('50 streams received after their replies');
+})().then(() => process.exit(0), error => { console.error(error); process.exit(1); });
+"#;
+    let node = tokio::task::spawn_blocking(move || {
+        Command::new("node")
+            .arg("-e")
+            .arg(script)
+            .arg(source)
+            .arg(origin)
+            .output()
+    });
+    let output = tokio::time::timeout(Duration::from_secs(60), node)
+        .await
+        .expect("watane.js stream test timed out")
+        .expect("watane.js stream test panicked")
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"50 streams received after their replies\n");
+    served.shutdown().await;
 }
 pub(crate) fn local(name: &str) -> LocalName {
     LocalName::parse(name).unwrap()
