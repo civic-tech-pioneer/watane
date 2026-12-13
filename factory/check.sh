@@ -8,7 +8,8 @@
 # `--features driver --lib`, and the log says the window tests were skipped.
 # impl.sh runs it after every Sol run; a cloud foreman runs it after the implementer agent; a
 # validator reruns it after its own fixes. Dev tasks first check and fixture-test the ignored
-# allowlist vendor tree, before compiling. Log: factory/runs/<task>.check.log of the main checkout.
+# allowlist vendor tree, before compiling, and run the durable library's `durable-test` step.
+# Log: factory/runs/<task>.check.log of the main checkout.
 # Prints `CHECK PASS <commit>` or `CHECK FAIL <commit>: <steps>`; exits 1 on a failure.
 set -u
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"

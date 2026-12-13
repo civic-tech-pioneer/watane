@@ -5038,8 +5038,11 @@ guesses for an id or occupy that id; the maker must scope ids when sharing an ow
 
 **Not protected (S489 review R1.1, #645):** a nested provider trap during durable
 replay can leave the caller's refused import parked, so a later call to the same
-instance may wait without a bound. The host keeps that instance and its other
-work under 6.7 and 19.8; a later upkeep must fix the stalled call.
+instance may wait without a bound: after `answer_or_park` parks the import,
+`AsyncInstances::answer_blocking` waits at `blocking_recv` with no deadline.
+The host keeps that instance and its other work under 6.7 and 19.8. A fix
+waits for Wasmtime per-task cancellation; dropping the store would also stop
+unrelated work on that instance.
 
 **Not protected (S489 review R1.2):** `watane-durable` assumes one live `run`
 future per key. A mod that starts two can drop one and clear the other's
