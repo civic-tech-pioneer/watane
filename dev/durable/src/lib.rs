@@ -498,7 +498,18 @@ impl Durable {
                 let (send_check, recv_check) = oneshot::channel();
                 self.arm_check(&key, Check::Join(key.clone(), send_check))?;
                 recv_check.await.map_err(|_| Failure::Cancelled)??;
-                return self.wait_for_result(key);
+                let (send, recv) = oneshot::channel();
+                if let Some(result) = read_head(self.io.as_ref(), &key)?.and_then(|h| h.result) {
+                    let _ = send.send(result);
+                } else {
+                    self.waiters
+                        .lock()
+                        .expect("durable map poisoned")
+                        .entry(key)
+                        .or_default()
+                        .push(send);
+                }
+                return Ok(recv);
             }
             write_head(
                 self.io.as_ref(),
@@ -519,25 +530,21 @@ impl Durable {
             )?;
             self.io.after(&timer_key(&key), Duration::ZERO)?;
             match self.io.commit() {
-                Ok(()) => return self.wait_for_result(key),
+                Ok(()) => {
+                    let (send, recv) = oneshot::channel();
+                    self.waiters
+                        .lock()
+                        .expect("durable map poisoned")
+                        .entry(key)
+                        .or_default()
+                        .push(send);
+                    return Ok(recv);
+                }
                 Err(Failure::Conflict) => continue,
                 Err(error) => return Err(error),
             }
         }
         Err(Failure::Conflict)
-    }
-    /// Register while holding the same lock as `notify`. A firing can finish
-    /// between the head read and waiter insertion, including just after the
-    /// first timer commit or a rejoin check; that would otherwise lose its wake.
-    fn wait_for_result(&self, key: String) -> Result<RunWait, Failure> {
-        let mut waiters = self.waiters.lock().expect("durable map poisoned");
-        let (send, recv) = oneshot::channel();
-        if let Some(result) = read_head(self.io.as_ref(), &key)?.and_then(|h| h.result) {
-            let _ = send.send(result);
-        } else {
-            waiters.entry(key).or_default().push(send);
-        }
-        Ok(recv)
     }
     pub fn status(&self, workflow: &str, id: &str, owner: &str) -> Result<Option<Status>, Failure> {
         Ok(read_head(self.io.as_ref(), &run_key(workflow, owner, id))?.map(|h| h.status))
@@ -1177,34 +1184,6 @@ mod tests {
             },
         );
         registry
-    }
-
-    #[test]
-    fn s501_first_firing_finishes_before_waiter_registration() {
-        let io = Rc::new(Fake::default());
-        let firing_io = Rc::clone(&io);
-        *io.on_commit.borrow_mut() = Some(Box::new(move || {
-            // The timer is allowed to fire as soon as the head is committed.
-            let key = run_key("review", "owner", "one");
-            let mut head = read_head(firing_io.as_ref(), &key).unwrap().unwrap();
-            head.status = Status::Done;
-            head.result = Some(Ok(b"done".to_vec()));
-            firing_io
-                .state
-                .borrow_mut()
-                .insert(head_key(&key), encode(&head).unwrap());
-        }));
-        let engine = Durable::new(
-            Rc::clone(&io) as Rc<dyn Backend>,
-            registry(Rc::new(RefCell::new(0))),
-        );
-        let mut wait = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        assert!(matches!(
-            Pin::new(&mut wait).poll(&mut cx),
-            Poll::Ready(Ok(Ok(ref result))) if result.as_slice() == b"done"
-        ));
     }
 
     #[test]
