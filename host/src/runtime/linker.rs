@@ -422,15 +422,22 @@ pub(super) fn linker(
             Ok(())
         },
     )?;
-    linker
-        .instance("watane:host/caller@0.1.0")?
-        .func_wrap("who", |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((ctx.data().frame().caller.clone(),))
-        })?;
+    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
+        "who",
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            Ok((preview_caller(ctx.data()).map_or_else(
+                || ctx.data().frame().caller.clone(),
+                |fixture| format!("mod:{}", fixture.caller),
+            ),))
+        },
+    )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "identity",
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((ctx.data().frame().identity.clone(),))
+            Ok((preview_caller(ctx.data()).map_or_else(
+                || ctx.data().frame().identity.clone(),
+                |fixture| format!("local/{}", fixture.caller),
+            ),))
         },
     )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
@@ -1448,6 +1455,9 @@ pub(super) fn linker(
 }
 
 fn caller_scope(ctx: &Ctx) -> Option<String> {
+    if let Some(fixture) = preview_caller(ctx) {
+        return fixture.scope;
+    }
     let frame = ctx.frame();
     let inv = &frame.invocation;
     match (&frame.who, &inv.via) {
@@ -1495,6 +1505,18 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn preview_caller(ctx: &Ctx) -> Option<crate::preview_caller::PreviewCaller> {
+    let frame = ctx.frame();
+    if !matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+        return None;
+    }
+    frame
+        .invocation
+        .chain
+        .host
+        .preview_caller(&frame.invocation.local)
 }
 
 /// Typed state errors keep byte-list imports off Wasmtime's per-element `Val` path.
@@ -1642,8 +1664,14 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         link_host_fn(&mut caller, function, true, move |cx, ty, _, results| {
             let frame = cx.data().frame();
             let value = match function {
-                "who" => serde_json::json!(frame.caller),
-                "identity" => serde_json::json!(frame.identity),
+                "who" => serde_json::json!(preview_caller(cx.data()).map_or_else(
+                    || frame.caller.clone(),
+                    |fixture| format!("mod:{}", fixture.caller)
+                )),
+                "identity" => serde_json::json!(preview_caller(cx.data()).map_or_else(
+                    || frame.identity.clone(),
+                    |fixture| format!("local/{}", fixture.caller)
+                )),
                 "self-identity" => serde_json::json!(frame.invocation.identity),
                 "connection" => serde_json::json!(if matches!(
                     frame.who,

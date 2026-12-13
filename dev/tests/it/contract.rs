@@ -500,6 +500,36 @@ fn test_in(dir: &std::path::Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
+fn dev_f_61_provider_contract_runs_named_scoped_calls() {
+    let temp = tempfile::tempdir().unwrap();
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/scope-shelf");
+    let dir = temp.path().join("shelf");
+    fs::create_dir_all(dir.join("wit/deps/watane-host")).unwrap();
+    for file in [
+        "mod.toml",
+        "logic.wasm",
+        "wit/world.wit",
+        "wit/deps/watane-host/host.wit",
+    ] {
+        fs::copy(source.join(file), dir.join(file)).unwrap();
+    }
+    let (code, result) = test_in(
+        &dir,
+        json!({"steps":[
+            {"call":"items.who","caller":"recs","scope":"jev.key","returns":"mod:recs"},
+            {"call":"items.scope","caller":"recs","scope":"jev.key","returns":"jev.key"},
+            {"call":"items.scope","caller":"recs","returns":null},
+            {"call":"items.scope","returns":null},
+            {"call":"items.who","returns":"page"}
+        ]}),
+    );
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"]["contract"]["passed"], 5, "{result}");
+    assert_eq!(result["result"]["contract"]["failed"], 0, "{result}");
+}
+
+#[test]
 #[cfg_attr(
     windows,
     ignore = "slow: S457 runs a full collector contract with fake responses"
