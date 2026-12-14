@@ -2,6 +2,16 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-14: history out, charters in template form
+
+The human (Merlijn): "every unit (project, subsystem, capability) has its own VISION, governed by its parent's"; "no version history in documents (git holds it)".
+
+- records moved to NOTES.md: TECHNICAL 16 (build plan) and 17 (questions for spec/).
+- build step, stage and slice ids removed from the contracts: requirement prefixes "(step n)", area headings "(step n)", "S4 runs ...", "until R", "once A3 and A4 land", proof paragraphs named by slice.
+- rule brought to today: DEV-F-21 said a `wasi:http` body in parts "waits for A4's host import"; the fake exists, so it now says a `wasi:http/client` fake may give a body in parts and fail the read after them. DEV-F-25 says the preview host is a 0.2.0 host that also serves 0.1.0 mods.
+- retired id DEV-F-36 no longer cited ("(replaces DEV-F-36)" removed from DEV-F-54).
+- proposed for VISION: the charter rewritten into the template (statement, Role, Responsibilities, Secrets, Never with ids dev:VB1 to dev:VB6, Collaborators), and a charter for each capability (make dev:VB7 to VB9, home VB10 to VB12, share VB13 to VB15, release VB16 to VB18, fakes VB19 and VB20); answer pending.
+
 ## 2026-12-14: split into capabilities (make, home, share, release, fakes)
 
 The human (Merlijn, in the project thread): "we need to recognize that at some point a functional specification becomes large enough that we need to split it up in capabilities, each of which gets their own functional document and technical document."
