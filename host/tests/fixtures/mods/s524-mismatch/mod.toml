@@ -1,0 +1,2 @@
+name = "S524 mismatch"
+summary = "Imports a nested counter with an incompatible method."

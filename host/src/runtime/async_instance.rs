@@ -1,9 +1,7 @@
 //! One long-lived component instance and task-group context per mod (TECHNICAL 6.5, 6.6).
 
-use super::{
-    CallFrame, Compiled, Function, limits, linker,
-    relay::{Relay, Wire},
-};
+use super::relay::{Relay, Wire};
+use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
 use std::collections::HashMap;
 use std::pin::Pin;

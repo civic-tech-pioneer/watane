@@ -54,6 +54,7 @@ mod s448_session;
 mod s452;
 mod s466;
 mod s524;
+mod s524_mismatch;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;
