@@ -16,8 +16,10 @@ fn fixture() -> std::path::PathBuf {
 
 #[test]
 fn regress_s319_linker_table_has_followed_keys_row() {
-    let doc =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/TECHNICAL.md")).unwrap();
+    // The linker table (6.4) is in runtime; the allowed-import list in catalog.
+    let doc = ["/runtime/TECHNICAL.md", "/catalog/TECHNICAL.md"]
+        .map(|p| std::fs::read_to_string(format!("{}{p}", env!("CARGO_MANIFEST_DIR"))).unwrap())
+        .join("\n\n");
     let table = doc
         .split("| Import | Linked to |")
         .nth(1)
