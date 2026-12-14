@@ -135,6 +135,25 @@ fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime
     };
     super::json::decode(ty, &value, "$").map_err(wasmtime::Error::from)
 }
+/// A stopped maker may answer only with a `gone` case present in the
+/// method's actual result type. Other signatures must trap the holder.
+fn object_gone_result(ty: &Type) -> Option<Val> {
+    let Type::Result(result) = ty else {
+        return None;
+    };
+    let error = match result.err()? {
+        Type::Enum(cases) if cases.names().any(|name| name == "gone") => Val::Enum("gone".into()),
+        Type::Variant(cases)
+            if cases
+                .cases()
+                .any(|case| case.name == "gone" && case.ty.is_none()) =>
+        {
+            Val::Variant("gone".into(), None)
+        }
+        _ => return None,
+    };
+    Some(Val::Result(Err(Some(Box::new(error)))))
+}
 /// A concurrent import has no `link_host_fn` wrapper. Refuse an inactive task
 /// through its WIT error instead of returning a Wasmtime host trap.
 fn refuse_inactive_concurrent(
@@ -1237,6 +1256,7 @@ pub(super) fn linker(
                                         && (_ty.params().any(|(_, ty)| has_mod_object(&ty, &component))
                                             || _ty.results().any(|ty| has_mod_object(&ty, &component)))
                                     {
+                                        let is_object_method = name.starts_with("[method]");
                                         let wire_result: Result<Vec<Val>, CallError> = async {
                                             let mut method_wire = if name.starts_with("[method]") {
                                                 let receiver = match params.first() {
@@ -1250,7 +1270,7 @@ pub(super) fn linker(
                                             } else { None };
                                             let method_receiver = method_wire.as_ref().map(|wire| {
                                                 host.async_instances.relay().lock().expect("relay lock poisoned")
-                                                    .method_maker(wire).map_err(CallError::internal)
+                                                    .method_maker(wire).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))
                                             }).transpose()?;
                                             let (maker, compiled, function) = {
                                                 let catalog = host.catalog.lock().expect("catalog lock poisoned");
@@ -1356,7 +1376,16 @@ pub(super) fn linker(
                                             let _ = returned.timer_requested;
                                             Ok(lowered)
                                         }.await;
-                                        let lowered = answer_or_park(wire_result, Arc::clone(&refusal)).await?;
+                                        let lowered = match wire_result {
+                                            Err(error) if is_object_method && error.code == crate::CallCode::NotGranted => {
+                                                let gone = _ty.results().next().and_then(|ty| object_gone_result(&ty));
+                                                match gone {
+                                                    Some(value) => vec![value],
+                                                    None => return Err(wasmtime::Error::msg(format!("object method refused: {error}"))),
+                                                }
+                                            }
+                                            other => answer_or_park(other, Arc::clone(&refusal)).await?,
+                                        };
                                         for (to, from) in results.iter_mut().zip(lowered) { *to = from; }
                                         on_drop.0.take();
                                         return Ok(());

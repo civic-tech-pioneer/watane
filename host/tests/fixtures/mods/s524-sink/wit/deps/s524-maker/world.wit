@@ -1,6 +1,7 @@
 package mods:s524-maker@0.1.0;
 interface api {
-  resource counter { get: async func() -> u32; }
+  enum gone-error { gone }
+  resource counter { get: async func() -> u32; get-checked: async func() -> result<u32, gone-error>; }
   make: async func(start: u32) -> counter;
 }
 world s524-maker { export api; }

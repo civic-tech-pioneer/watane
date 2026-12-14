@@ -38,11 +38,134 @@ async fn s524_withdrawn_creation_grant_traps_holder_and_restarts_it() {
         .unwrap()
         .grant;
     host.revoke(&holder, &grant).unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            holder.clone(),
+            "api.read-checked".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            holder.clone(),
+            "api.empty".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(false)
+    );
     let error = host
         .call_async(Caller::Page, holder.clone(), "api.read".into(), json!(null))
         .await
         .unwrap_err();
     assert_eq!(error.code, CallCode::Trap);
+    assert_eq!(
+        host.call_async(Caller::Page, holder, "api.empty".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn s524_disabled_maker_returns_gone_then_plain_method_traps() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s524-maker"),
+            fixture("s524-sink"),
+            fixture("s524-holder"),
+        ],
+        0,
+    )
+    .unwrap();
+    let holder = LocalName::parse("s524-holder").unwrap();
+    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
+        .await
+        .unwrap();
+    host.disable(&LocalName::parse("s524-maker").unwrap())
+        .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            holder.clone(),
+            "api.read-checked".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            holder.clone(),
+            "api.empty".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(false)
+    );
+    assert_eq!(
+        host.call_async(Caller::Page, holder.clone(), "api.read".into(), json!(null))
+            .await
+            .unwrap_err()
+            .code,
+        CallCode::Trap
+    );
+    assert_eq!(
+        host.call_async(Caller::Page, holder, "api.empty".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn s524_removed_maker_returns_gone_then_plain_method_traps() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s524-maker"),
+            fixture("s524-sink"),
+            fixture("s524-holder"),
+        ],
+        0,
+    )
+    .unwrap();
+    let holder = LocalName::parse("s524-holder").unwrap();
+    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
+        .await
+        .unwrap();
+    host.remove(&LocalName::parse("s524-maker").unwrap(), false)
+        .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            holder.clone(),
+            "api.read-checked".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        host.call_async(Caller::Page, holder.clone(), "api.read".into(), json!(null))
+            .await
+            .unwrap_err()
+            .code,
+        CallCode::Trap
+    );
     assert_eq!(
         host.call_async(Caller::Page, holder, "api.empty".into(), json!(null))
             .await

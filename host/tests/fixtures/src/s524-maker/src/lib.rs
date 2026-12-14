@@ -5,6 +5,9 @@ impl GuestCounter for Counter {
     async fn get(&self) -> u32 {
         self.0
     }
+    async fn get_checked(&self) -> Result<u32, exports::mods::s524_maker::api::GoneError> {
+        Ok(self.0)
+    }
 }
 struct Maker;
 impl Guest for Maker {
