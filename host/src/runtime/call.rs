@@ -2740,13 +2740,14 @@ mod tests {
             .expect("later provider emit stalled")
             .unwrap();
         }
-        let pending = host.events.pending.lock().unwrap();
-        assert_eq!(
-            pending.subscribers.get(&hold).unwrap().work.len(),
-            SUBSCRIBER_QUEUE_LIMIT
-        );
-        assert!(pending.subscriber_workers <= SUBSCRIBER_WORKER_LIMIT);
-        drop(pending);
+        {
+            let pending = host.events.pending.lock().unwrap();
+            assert_eq!(
+                pending.subscribers.get(&hold).unwrap().work.len(),
+                SUBSCRIBER_QUEUE_LIMIT
+            );
+            assert!(pending.subscriber_workers <= SUBSCRIBER_WORKER_LIMIT)
+        };
         tokio::time::timeout(
             Duration::from_secs(5),
             host.call_async(crate::Caller::Page, hold, "api.release".into(), Value::Null),
