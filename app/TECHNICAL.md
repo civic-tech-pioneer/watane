@@ -1044,9 +1044,10 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
   if set; when `becomes_main` is true, a separate paragraph reads exactly
   `<name> opens when watane starts, in place of the manager.` It is absent
   for every other mod, including proposals when a main mod is already set.
-  When `object_methods_without_gone` is nonempty, show its checked method names
-  and explain that a call after the maker disappears ends the holder's instance;
-  a later call restarts it. Render the names with `textContent`. This warning
+  When any `object_methods_without_gone` list is nonempty, explain once above
+  the mod blocks that a call after the maker disappears ends the holder's instance;
+  a later call restarts it. Show each affected mod's checked method names in
+  its own block. Render the names with `textContent`. This warning
   applies to folder and published install plans and is absent for an empty list.
   Then each grant line with a checkbox `Allow`, checked at load; a new grant carries
   the label `new`. S118: the `Storage` line of an entry whose `kept_state`

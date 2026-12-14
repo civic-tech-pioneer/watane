@@ -134,6 +134,9 @@ try {
       }
       if (request.by_program) text(main, 'p', 'Asked by a program on this device');
       for (const label of request.following || []) text(main, 'p', `Approving also follows ${label} for updates.`);
+      if (request.mods.some(mod => mod.object_methods_without_gone?.length)) {
+        text(main, 'p', "If the maker disappears, a call to an object method without gone ends the holder's instance; a later call restarts it.");
+      }
       for (const mod of request.mods) {
         const section = document.createElement('section');
         main.append(section);
@@ -146,7 +149,7 @@ try {
         if (mod.replaces) text(section, 'p', `replaces ${mod.replaces}`);
         if (mod.becomes_main) text(section, 'p', `${mod.name} opens when watane starts, in place of the manager.`);
         if (mod.object_methods_without_gone?.length) {
-          text(section, 'p', `Object methods without gone: ${mod.object_methods_without_gone.join(', ')}. If the maker disappears, a call to one of these methods ends the holder's instance; a later call restarts it.`);
+          text(section, 'p', `Object methods without gone: ${mod.object_methods_without_gone.join(', ')}.`);
         }
         for (const grant of mod.grants) {
           if (grant.held) {

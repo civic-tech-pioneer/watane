@@ -1990,7 +1990,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
-            object_methods_without_gone: vec!["local/notes#items.read".into()],
+            object_methods_without_gone: vec!["mods:notes/api@0.1.0.items.read".into()],
             grants: vec![Grant::Storage, http.clone()],
             new_grants: vec![Grant::Storage, http.clone()],
             binds: vec![],
@@ -2016,7 +2016,7 @@ mod tests {
             };
             assert_eq!(
                 mods[0].object_methods_without_gone,
-                ["local/notes#items.read"]
+                ["mods:notes/api@0.1.0.items.read"]
             );
             mods.remove(0).grants
         };
