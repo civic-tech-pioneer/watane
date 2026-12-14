@@ -222,7 +222,9 @@ pub struct ReadyMod { pub local: LocalName, pub page: Option<String> }
 Product callers pass `Limits::default()` to `Host::open`; tests lower one.
 
 `call_async` returns only after its worker releases every host reference,
-including those of the event deliveries it waits for. Within the shutdown
+including those of the event deliveries it waits for. A later delivery accepted
+into a busy subscriber's lane (9.2) is not waited for; that queued work keeps
+a host reference until it runs or is dropped. Within the shutdown
 bound of 12.2 (5 s in all: routers get 4 s, then connections, requests and
 blocking work get the rest), `Served::shutdown` waits for them to release
 their host references. If they finish within that bound, dropping the last
