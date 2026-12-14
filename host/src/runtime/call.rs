@@ -2079,8 +2079,8 @@ impl Invocation {
 // Queue coordination never covers a Wasm call or a wait for a mod lock.
 #[derive(Default)]
 pub(crate) struct Deliveries {
-    pending: Mutex<Pending>,
-    wake: Condvar,
+    pending: Arc<Mutex<Pending>>,
+    wake: Arc<Condvar>,
 }
 impl std::fmt::Debug for Deliveries {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2200,7 +2200,7 @@ struct Publication {
     messages: Vec<(Arc<AtomicBool>, String)>,
 }
 impl Deliveries {
-    fn enqueue_subscriber(&self, host: Arc<Host>, mut work: SubscriberWork) {
+    fn enqueue_subscriber(&self, mut work: SubscriberWork) {
         let local = work.invocation.local.clone();
         let job = Arc::clone(&work.invocation.chain.job);
         let mut pending = self
@@ -2237,14 +2237,13 @@ impl Deliveries {
             .push_back(work);
         drop(pending);
         if start {
-            let worker_host = Arc::clone(&host);
             let worker_local = local.clone();
+            let worker_pending = Arc::clone(&self.pending);
+            let worker_wake = Arc::clone(&self.wake);
             if let Err(error) = std::thread::Builder::new()
                 .name("watane-subscriber".into())
                 .spawn(move || {
-                    worker_host
-                        .events
-                        .run_subscriber(&worker_host, &worker_local);
+                    Self::run_subscriber(worker_pending, worker_wake, &worker_local);
                 })
             {
                 eprintln!(
@@ -2273,11 +2272,10 @@ impl Deliveries {
         }
     }
 
-    fn run_subscriber(&self, host: &Arc<Host>, local: &LocalName) {
+    fn run_subscriber(pending_queue: Arc<Mutex<Pending>>, wake: Arc<Condvar>, local: &LocalName) {
         loop {
             let work = {
-                let mut pending = self
-                    .pending
+                let mut pending = pending_queue
                     .lock()
                     .expect("lock poisoned: another thread panicked while holding it");
                 let lane = pending
@@ -2297,6 +2295,7 @@ impl Deliveries {
                 }
             };
             let subscriber = Arc::clone(&work.invocation.chain);
+            let host = Arc::clone(&subscriber.host);
             let result = work.invocation.invoke(
                 &Who::Caller(Caller::Mod(work.emitter.clone())),
                 &work.function,
@@ -2304,7 +2303,7 @@ impl Deliveries {
                 true,
                 false,
             );
-            take_and_apply(host, &subscriber, result.is_ok());
+            take_and_apply(&host, &subscriber, result.is_ok());
             let manages = std::mem::take(
                 &mut subscriber
                     .effects
@@ -2313,7 +2312,7 @@ impl Deliveries {
                     .manages,
             );
             host.apply_manage(manages);
-            self.ready(&subscriber);
+            host.events.ready(&subscriber);
             if let Err(error) = result {
                 let code = if error.message.starts_with("subscription returned ") {
                     super::linker::refusal_case(error.code).to_owned()
@@ -2325,11 +2324,18 @@ impl Deliveries {
                     work.event.interface, work.event.function, work.emitter, local, error.message
                 );
             }
-            if work.counted {
-                subscriber.job.pending.fetch_sub(1, Ordering::Release);
+            let job = Arc::clone(&subscriber.job);
+            let counted = work.counted;
+            // Dispatch follow-on events while the task still holds Host,
+            // then release every worker Host reference before waking its caller.
+            host.events.drain(&host, &subscriber, Some(&work.emitter));
+            drop(work);
+            drop(subscriber);
+            drop(host);
+            if counted {
+                job.pending.fetch_sub(1, Ordering::Release);
             }
-            self.wake.notify_all();
-            self.drain(host, &subscriber, Some(&work.emitter));
+            wake.notify_all();
         }
     }
 
@@ -2649,16 +2655,13 @@ fn process(delivery: &Delivery) {
                 origin_gen: current.install_of(&m.local),
                 via: None,
             };
-            host.events.enqueue_subscriber(
-                Arc::clone(host),
-                SubscriberWork {
-                    invocation,
-                    function: format!("{}.{}", link.interface, event.function),
-                    emitter: emitter.clone(),
-                    event: event.clone(),
-                    counted: false,
-                },
-            );
+            host.events.enqueue_subscriber(SubscriberWork {
+                invocation,
+                function: format!("{}.{}", link.interface, event.function),
+                emitter: emitter.clone(),
+                event: event.clone(),
+                counted: false,
+            });
         }
     }
 }
