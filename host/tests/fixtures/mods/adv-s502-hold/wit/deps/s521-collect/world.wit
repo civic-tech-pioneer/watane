@@ -1,0 +1,19 @@
+package mods:s521-collect@0.1.0;
+
+interface changes {
+  use watane:host/refusal@0.2.0.{code};
+  counted: async func(value: u32) -> result<_, code>;
+}
+interface offers {
+  use watane:host/refusal@0.2.0.{code};
+  answer: func() -> result<list<u32>, code>;
+}
+interface api {
+  collect: async func() -> u32;
+  emit: async func(value: u32) -> u32;
+}
+world s521-collect {
+  import changes;
+  import offers;
+  export api;
+}

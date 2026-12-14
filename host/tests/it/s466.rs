@@ -9,12 +9,13 @@ use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 static DETACHED_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
-async fn adv_s502_held_nested_chain_stalls_provider_events() {
+async fn regress_763_held_nested_chain_keeps_provider_events_live() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
             fixture("s466-source"),
+            fixture("s521-collect"),
             fixture("adv-s502-hold"),
             fixture("s466-listener"),
         ],
@@ -107,6 +108,184 @@ async fn adv_s502_held_nested_chain_stalls_provider_events() {
         tokio::time::timeout(Duration::from_secs(10), first)
             .await
             .expect("first emit did not finish after release")
+            .unwrap()
+            .unwrap(),
+        json!(11)
+    );
+}
+
+#[tokio::test]
+async fn adv_s521_collect_responder_releases_events_before_held_subscriber() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s466-source"),
+            fixture("s466-listener"),
+            fixture("s521-collect"),
+            fixture("s521-response"),
+            fixture("s521-response-listener"),
+            fixture("adv-s502-hold"),
+        ],
+        0,
+    )
+    .unwrap();
+    let source = LocalName::parse("s521-collect").unwrap();
+    let hold = LocalName::parse("adv-s502-hold").unwrap();
+    let first_host = std::sync::Arc::clone(&host);
+    let first_source = source.clone();
+    let first = tokio::spawn(async move {
+        first_host
+            .call_async(
+                Caller::Page,
+                first_source,
+                "api.emit".into(),
+                json!({"value": 11}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    hold.clone(),
+                    "api.entered".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("held subscriber did not enter after collect");
+    assert!(!first.is_finished());
+    let later = tokio::time::timeout(
+        Duration::from_secs(3),
+        host.call_async(
+            Caller::Page,
+            LocalName::parse("s466-source").unwrap(),
+            "api.emit".into(),
+            json!({"value": 12}),
+        ),
+    )
+    .await;
+    host.call_async(Caller::Page, hold, "api.release".into(), json!(null))
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), first)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        json!(11)
+    );
+    assert_eq!(
+        later
+            .expect("collect responder event blocked another provider's emit")
+            .unwrap(),
+        json!(12)
+    );
+}
+
+#[tokio::test]
+async fn s521_full_held_lane_still_delivers_to_another_subscriber() {
+    let _guard = DETACHED_TEST.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s466-source"),
+            fixture("s521-collect"),
+            fixture("adv-s502-hold"),
+            fixture("s466-listener"),
+        ],
+        0,
+    )
+    .unwrap();
+    let source = LocalName::parse("s466-source").unwrap();
+    let hold = LocalName::parse("adv-s502-hold").unwrap();
+    let listener = LocalName::parse("s466-listener").unwrap();
+    let first_host = std::sync::Arc::clone(&host);
+    let first_source = source.clone();
+    let first = tokio::spawn(async move {
+        first_host
+            .call_async(
+                Caller::Page,
+                first_source,
+                "api.emit".into(),
+                json!({"value": 11}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    hold.clone(),
+                    "api.entered".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("held subscriber did not enter");
+    for value in 100..360 {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(
+                Caller::Page,
+                source.clone(),
+                "api.emit".into(),
+                json!({"value": value}),
+            ),
+        )
+        .await
+        .expect("later provider emit stalled")
+        .unwrap();
+    }
+    let heard = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let heard = host
+                .call_async(
+                    Caller::Page,
+                    listener.clone(),
+                    "api.heard".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap();
+            if heard.as_array().unwrap().len() >= 262 {
+                break heard;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("independent listener missed a full-lane event");
+    assert_eq!(heard.as_array().unwrap().len(), 262);
+    assert_eq!(heard.as_array().unwrap().last(), Some(&json!(359)));
+    host.call_async(Caller::Page, hold, "api.release".into(), json!(null))
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), first)
+            .await
+            .unwrap()
             .unwrap()
             .unwrap(),
         json!(11)

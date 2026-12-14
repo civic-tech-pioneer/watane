@@ -1,0 +1,5 @@
+package mods:s521-response-listener@0.1.0;
+
+world s521-response-listener {
+  export mods:s521-response/changes@0.1.0;
+}
