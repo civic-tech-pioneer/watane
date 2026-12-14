@@ -145,6 +145,9 @@ try {
         for (const edge of mod.edges || []) text(section, 'p', edge);
         if (mod.replaces) text(section, 'p', `replaces ${mod.replaces}`);
         if (mod.becomes_main) text(section, 'p', `${mod.name} opens when watane starts, in place of the manager.`);
+        if (mod.object_methods_without_gone?.length) {
+          text(section, 'p', `Object methods without gone: ${mod.object_methods_without_gone.join(', ')}. If the maker disappears, a call to one of these methods ends the holder's instance; a later call restarts it.`);
+        }
         for (const grant of mod.grants) {
           if (grant.held) {
             text(section, 'p', `Current: ${grantText(grant)} — ${grant.granted ? 'granted' : 'withdrawn'}.`);

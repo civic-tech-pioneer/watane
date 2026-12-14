@@ -947,6 +947,7 @@ pub struct PlanMod {
     pub replaces: Option<String>,     // the installed version that this replaces
     pub grants: Vec<GrantLine>,
     pub uses: Vec<String>,            // providers, as {provider} of section 4
+    pub object_methods_without_gone: Vec<String>, // checked methods on given or received objects that cannot report gone (pkg 4.7)
     pub origin: Option<String>,       // step 5: origin reference with installed name/party when known, the publisher's claim
     pub binds: Vec<String>,           // step 5: one line per new bind
     pub edges: Vec<String>,           // every provider edge, including unchanged providers; words.rs: "<consumer> needs <interface> from <provider>", words.rs: "<to> in place of <provider> (your pick)"
@@ -1043,6 +1044,10 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
   if set; when `becomes_main` is true, a separate paragraph reads exactly
   `<name> opens when watane starts, in place of the manager.` It is absent
   for every other mod, including proposals when a main mod is already set.
+  When `object_methods_without_gone` is nonempty, show its checked method names
+  and explain that a call after the maker disappears ends the holder's instance;
+  a later call restarts it. Render the names with `textContent`. This warning
+  applies to folder and published install plans and is absent for an empty list.
   Then each grant line with a checkbox `Allow`, checked at load; a new grant carries
   the label `new`. S118: the `Storage` line of an entry whose `kept_state`
   is true (host 4.2 step 6, a reinstall after `Keep data`) has `new` false

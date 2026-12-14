@@ -251,6 +251,18 @@ if (process.argv[2] === 's404') {
     const line = 'Desk opens when watane starts, in place of the manager.';
     assert.equal(all(main).some(n => n.content === line), becomes_main === true);
   }
+} else if (process.argv[2] === 's524') {
+  const method = '<img src=x onerror=alert(1)>/fetch';
+  const warning = `Object methods without gone: ${method}. If the maker disappears, a call to one of these methods ends the holder's instance; a later call restarts it.`;
+  for (const publisher of [null, {name:'Publisher',fingerprint:'key'}]) {
+    await load({kind:'install',mods:[{name:'Giver',version:'1.0.0',local:'giver',publisher,
+      grants:[],uses:[],object_methods_without_gone:[method]}]});
+    assert.equal(all(main).filter(n => n.content === warning).length, 1);
+    assert.equal(all(main).filter(n => n.tagName === 'img').length, 0);
+    await load({kind:'install',mods:[{name:'Receiver',version:'1.0.0',local:'receiver',publisher,
+      grants:[],uses:[],object_methods_without_gone:[]}]});
+    assert.equal(all(main).filter(n => n.content.startsWith('Object methods without gone:')).length, 0);
+  }
 } else if (process.argv[2] === 'p17') {
   const request = (origin_client) => ({kind:'mod_sign',asker:'local/signer-holder',name:'<img src=x onerror=alert(1)>',
     origin:'local',origin_client,purpose:'attitudes/vote',length:3,digest:'d'.repeat(64)});

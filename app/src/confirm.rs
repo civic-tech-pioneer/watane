@@ -262,6 +262,7 @@ fn request_view(
         .iter()
         .map(|e| consent::PlanMod {
             becomes_main: false,
+            object_methods_without_gone: e.object_methods_without_gone.clone(),
             origin: e.origin.as_ref().map(|origin| {
                 let name = host
                     .and_then(|h| {
@@ -1989,6 +1990,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec!["local/notes#items.read".into()],
             grants: vec![Grant::Storage, http.clone()],
             new_grants: vec![Grant::Storage, http.clone()],
             binds: vec![],
@@ -2012,6 +2014,10 @@ mod tests {
             else {
                 panic!("install expected")
             };
+            assert_eq!(
+                mods[0].object_methods_without_gone,
+                ["local/notes#items.read"]
+            );
             mods.remove(0).grants
         };
         let kept = lines(true);
@@ -2050,6 +2056,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: vec![grant.clone()],
             new_grants: vec![grant.clone()],
             binds: vec![watane_host::Bind {
@@ -2137,6 +2144,7 @@ mod tests {
                 release: None,
                 origin: None,
                 change: Change::New,
+                object_methods_without_gone: vec![],
                 grants: vec![grant.clone()],
                 new_grants: vec![grant],
                 binds: vec![],
@@ -2197,6 +2205,7 @@ mod tests {
                 release: None,
                 origin: None,
                 change: Change::New,
+                object_methods_without_gone: vec![],
                 grants: vec![Grant::PickedFolder],
                 new_grants: if newly_imported {
                     vec![Grant::PickedFolder]
@@ -2247,6 +2256,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: vec![Grant::Call {
                 interface: interface.parse().unwrap(),
                 provider: Provider {
@@ -2319,6 +2329,7 @@ mod tests {
             release: None,
             origin: Some(origin.parse().unwrap()),
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: vec![grant.clone()],
             new_grants: vec![grant],
             providers: vec![LocalName::parse("ratings").unwrap()],
@@ -2343,6 +2354,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: vec![],
             new_grants: vec![],
             providers: vec![],
@@ -2665,6 +2677,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: grants.clone(),
             new_grants: grants,
             binds: vec![],
@@ -2802,6 +2815,7 @@ mod tests {
             release: None,
             origin: None,
             change: Change::New,
+            object_methods_without_gone: vec![],
             grants: vec![call.clone()],
             new_grants: vec![call.clone()],
             binds: vec![],
