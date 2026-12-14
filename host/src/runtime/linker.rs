@@ -6,6 +6,7 @@ mod harness_fake;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
+use wasmtime::component::Type;
 use wasmtime::component::types::{ComponentFunc, ComponentItem};
 use wasmtime::component::{Component, Linker, LinkerInstance, Val};
 use wasmtime::{AsContextMut, Engine, Store, StoreContextMut, UpdateDeadline};
@@ -102,7 +103,6 @@ fn s452_refusal_code_round_trips() {
     }
 }
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
-    use wasmtime::component::Type;
     let Type::Result(result) = ty else {
         return Err(wasmtime::Error::msg("refusing import without WIT result"));
     };
@@ -342,14 +342,37 @@ fn link_mod_resource(
     let ty = super::relay::Relay::default().dynamic_type(&resource);
     interface.resource(name, ty, |cx, rep| {
         if let Some(host) = cx.data().host.upgrade() {
-            let dropped = host.async_instances.relay().lock()
-                .expect("relay lock poisoned").standin_dropped(rep);
+            let dropped = host
+                .async_instances
+                .relay()
+                .lock()
+                .expect("relay lock poisoned")
+                .standin_dropped(rep);
             if let Some((maker, epoch, handle)) = dropped {
                 host.async_instances.drop_object(&maker, epoch, handle);
             }
         }
         Ok(())
     })
+}
+
+fn has_mod_object(ty: &Type, component: &Component) -> bool {
+    match ty {
+        Type::Own(r) | Type::Borrow(r) => super::host_resource_name(component, *r).is_none(),
+        Type::List(t) => has_mod_object(&t.ty(), component),
+        Type::FixedLengthList(t) => has_mod_object(&t.ty(), component),
+        Type::Record(t) => t.fields().any(|f| has_mod_object(&f.ty, component)),
+        Type::Tuple(t) => t.types().any(|t| has_mod_object(&t, component)),
+        Type::Variant(t) => t
+            .cases()
+            .any(|c| c.ty.is_some_and(|t| has_mod_object(&t, component))),
+        Type::Option(t) => has_mod_object(&t.ty(), component),
+        Type::Result(t) => {
+            t.ok().is_some_and(|t| has_mod_object(&t, component))
+                || t.err().is_some_and(|t| has_mod_object(&t, component))
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn linker(
@@ -1121,11 +1144,13 @@ pub(super) fn linker(
                     continue;
                 }
                 if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)) {
+                    let component = component.clone();
                     interface.func_new_concurrent(
                         name,
                         move |accessor, _ty, values, results| {
                             let import = import.clone();
                             let name = name_owned.clone();
+                            let component = component.clone();
                             Box::pin(async move {
                                 let refusal = accessor.with(|mut store| {
                                     Arc::clone(&store.data_mut().frame().refusal)
@@ -1201,6 +1226,93 @@ pub(super) fn linker(
                                         == "watane:workflow/workflow@0.1.0"
                                         && name == "start";
                                     let params = values.to_vec();
+                                    if import.namespace() == "mods"
+                                        && (_ty.params().any(|(_, ty)| has_mod_object(&ty, &component))
+                                            || _ty.results().any(|ty| has_mod_object(&ty, &component)))
+                                    {
+                                        let wire_result: Result<Vec<Val>, CallError> = async {
+                                            let (maker, compiled, function) = {
+                                                let catalog = host.catalog.lock().expect("catalog lock poisoned");
+                                                inv.fence_catalog(&catalog)?;
+                                                let holder = catalog.mods.iter().find(|m| m.local == inv.local)
+                                                    .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "holder was removed"))?;
+                                                let link = holder.links.iter().find(|l|
+                                                    matches!(l.kind, crate::LinkKind::Call) && l.interface == import)
+                                                    .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "call link was withdrawn"))?;
+                                                let maker = catalog.mods.iter().find(|m|
+                                                    link.provider.as_ref() == Some(&m.local) && m.enabled && m.error.is_none()
+                                                        && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
+                                                    .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "maker is unavailable"))?;
+                                                if !super::call::call_granted_for(holder, &import, &maker.identity, host.is_preview()) {
+                                                    return Err(CallError::new(crate::CallCode::NotGranted, "call grant was withdrawn"));
+                                                }
+                                                let linked = link.provider_interface.clone().ok_or_else(||
+                                                    CallError::new(crate::CallCode::NoFunction, "provider interface is missing"))?;
+                                                let compiled = Arc::clone(inv.chain.snapshot.components.get(&maker.local)
+                                                    .ok_or_else(|| CallError::new(crate::CallCode::NoFunction, "maker has no component"))?);
+                                                let function = compiled.find(&format!("{}.{}", linked.interface(), name), false)?.clone();
+                                                (maker.local.clone(), compiled, function)
+                                            };
+                                            let depth = inv.depth.saturating_add(1);
+                                            if depth > host.limits.depth {
+                                                return Err(CallError::limit(crate::Limit::Depth, "nested call depth exceeded"));
+                                            }
+                                            let maker_identity = inv.chain.snapshot.mods.iter().find(|m| m.local == maker)
+                                                .ok_or_else(|| CallError::new(crate::CallCode::NoMod, "maker was removed"))?.identity.clone();
+                                            let relay = Arc::clone(host.async_instances.relay());
+                                            let holder_compiled = inv.chain.snapshot.components.get(&inv.local)
+                                                .ok_or_else(|| CallError::new(crate::CallCode::NoFunction, "holder has no component"))?;
+                                            let exports: Vec<_> = holder_compiled.resource_exports.iter().map(|(ty, resource)| {
+                                                (*ty, relay.lock().expect("relay lock poisoned").payload(resource))
+                                            }).collect();
+                                            let param_types: Vec<_> = _ty.params().map(|(_, ty)| ty).collect();
+                                            let inbound = host.inbound.reserve(inv.identity.clone(), maker_identity.clone(),
+                                                &params, &param_types, &host.limits)?;
+                                            let wire = accessor.with(|mut store| {
+                                                let mut relay = relay.lock().expect("relay lock poisoned");
+                                                params.into_iter().map(|value| relay.lift_value(&mut store, &inv.local.to_string(), value, &exports))
+                                                    .collect::<wasmtime::Result<Vec<_>>>()
+                                            }).map_err(CallError::internal)?;
+                                            let mut nested = inv.clone();
+                                            nested.local = maker;
+                                            nested.identity = maker_identity.clone();
+                                            nested.depth = depth;
+                                            nested.link = true;
+                                            nested.via = Some(import.clone());
+                                            let frame_cancel = Arc::clone(&cancel);
+                                            let frame = super::CallFrame {
+                                                _inbound: Some(inbound),
+                                                state: host.state.transaction(&maker_identity, &host.limits)?,
+                                                caller: format!("mod:{}", inv.local),
+                                                who: super::call::Who::Caller(crate::Caller::Mod(inv.local.clone())),
+                                                identity: inv.identity.clone(),
+                                                outbox: Vec::new(), outbox_bytes: 0, manages: Vec::new(),
+                                                timer_effects: Vec::new(), timer_requested: false,
+                                                firing_consumed: false, invocation: nested,
+                                                folder_budget: crate::picked_folder::OperationBudget::default(),
+                                                cancel: Arc::clone(&frame_cancel),
+                                                refusal: super::Refusal::new(frame_cancel),
+                                            };
+                                            let returned = host.async_instances.invoke_wire(
+                                                host.engine.as_ref().clone(), compiled, host.limits.clone(),
+                                                maker_identity.clone(), host.call_token(&maker_identity), function, wire, frame,
+                                                super::call::commit_async_frame,
+                                            ).await?;
+                                            accessor.with(|mut store| store.data_mut().frame().ensure_active())?;
+                                            let lowered = accessor.with(|mut store| {
+                                                let mut relay = relay.lock().expect("relay lock poisoned");
+                                                returned.values.into_iter().map(|value|
+                                                    relay.lower_value(&mut store, &inv.local.to_string(), value))
+                                                    .collect::<wasmtime::Result<Vec<_>>>()
+                                            }).map_err(CallError::internal)?;
+                                            let _ = returned.timer_requested;
+                                            Ok(lowered)
+                                        }.await;
+                                        let lowered = answer_or_park(wire_result, Arc::clone(&refusal)).await?;
+                                        for (to, from) in results.iter_mut().zip(lowered) { *to = from; }
+                                        on_drop.0.take();
+                                        return Ok(());
+                                    }
                                     let (identity, mut returned) =
                                         tokio::task::spawn_blocking(move || {
                                             inv.nested_values(&import, &name, params, cancel)

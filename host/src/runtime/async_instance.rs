@@ -890,15 +890,28 @@ fn drive(
                             .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
                         let relay = Arc::clone(host.async_instances.relay());
                         let maker = identity.clone();
-                        let exports: Vec<_> = compiled
-                            .resource_exports
-                            .iter()
-                            .map(|(ty, resource)| {
-                                let payload =
-                                    relay.lock().expect("relay lock poisoned").payload(resource);
-                                (*ty, payload)
-                            })
-                            .collect();
+                        let exports: Vec<_> = accessor.with(|mut store| {
+                            compiled
+                                .resource_exports
+                                .iter()
+                                .filter_map(|(_, resource)| {
+                                    let (interface, name) = resource.rsplit_once('.')?;
+                                    let parent =
+                                        instance.get_export_index(&mut store, None, interface)?;
+                                    let index = instance.get_export_index(
+                                        &mut store,
+                                        Some(&parent),
+                                        name,
+                                    )?;
+                                    let ty = instance.get_resource(&mut store, &index)?;
+                                    let payload = relay
+                                        .lock()
+                                        .expect("relay lock poisoned")
+                                        .payload(resource);
+                                    Some((ty, payload))
+                                })
+                                .collect()
+                        });
                         accessor.spawn(async move |accessor| {
                             let _sync = if function.ty.async_() {
                                 None

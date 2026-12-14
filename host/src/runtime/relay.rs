@@ -115,7 +115,9 @@ impl Relay {
                 own: true,
             });
         }
-        let dynamic = ResourceDynamic::try_from_resource_any(resource, &mut store)?;
+        let dynamic = ResourceDynamic::try_from_resource_any(resource, &mut store).map_err(|error| {
+            wasmtime::Error::msg(format!("relay source resource {:?} differs from maker exports {:?}: {error}", resource.ty(), exports))
+        })?;
         let rep = dynamic.rep();
         let hand = if dynamic.owned() {
             self.hands.remove(&rep)

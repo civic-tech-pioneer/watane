@@ -1086,7 +1086,7 @@ impl Host {
         self.catalog_written();
         Ok(())
     }
-    fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
+    pub(crate) fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
         Arc::clone(
             self.call_interrupts
                 .lock()

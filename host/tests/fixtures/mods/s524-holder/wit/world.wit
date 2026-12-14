@@ -1,0 +1,6 @@
+package mods:s524-holder@0.1.0;
+interface api { receive: async func() -> bool; }
+world s524-holder {
+  import mods:s524-maker/api@0.1.0;
+  export api;
+}
