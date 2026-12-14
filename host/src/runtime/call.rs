@@ -345,26 +345,30 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     if has_timers {
         host.timers.reload(host);
     }
-    let has_events = !events.is_empty();
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
-    let detached = chain.publish && host.events.enqueue(inv, &events, changed);
+    let start_drainer = chain.publish && host.events.enqueue(inv, &events, changed);
     queued.events.extend(
         events
             .into_iter()
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
     drop(queued);
-    // The root call may already have drained this job. A later commit from a
-    // task it spawned needs its own drainer, away from the guest's actor thread.
-    if detached && (changed || has_events) {
-        let host = Arc::clone(host);
-        let chain = Arc::clone(chain);
+    // The root call may already have drained this job. One background worker
+    // per emitter handles its later commits, away from the guest actor thread.
+    if start_drainer {
+        let worker_host = Arc::clone(host);
+        let emitter = inv.local.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("watane-detached-delivery".into())
-            .spawn(move || host.events.drain(&host, &chain))
+            .spawn(move || {
+                worker_host
+                    .events
+                    .drain_detached_emitter(&worker_host, &emitter)
+            })
         {
             eprintln!("watane: could not start detached event delivery: {error}");
+            host.events.drainer_failed(&inv.local);
         }
     }
     Ok(changed)
@@ -2058,6 +2062,8 @@ struct Emitter {
     events: VecDeque<Delivery>,
     active: bool,
     pages: VecDeque<Publication>,
+    detached: VecDeque<Arc<Chain>>,
+    background_running: bool,
 }
 struct Job {
     pending: AtomicUsize,
@@ -2139,8 +2145,49 @@ impl Deliveries {
                 messages,
             });
         }
+        let start_drainer = if detached && (changed || !events.is_empty()) {
+            emitter.detached.push_back(Arc::clone(chain));
+            let start = !emitter.background_running;
+            emitter.background_running = true;
+            start
+        } else {
+            false
+        };
         self.wake.notify_all();
-        detached
+        start_drainer
+    }
+
+    fn drainer_failed(&self, local: &LocalName) {
+        let mut pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        if let Some(emitter) = pending.emitters.get_mut(local) {
+            emitter.background_running = false;
+        }
+    }
+
+    fn drain_detached_emitter(&self, host: &Host, local: &LocalName) {
+        loop {
+            let chain = {
+                let mut pending = self
+                    .pending
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it");
+                let emitter = pending
+                    .emitters
+                    .get_mut(local)
+                    .expect("a detached drainer names a registered emitter");
+                match emitter.detached.pop_front() {
+                    Some(chain) => chain,
+                    None => {
+                        emitter.background_running = false;
+                        return;
+                    }
+                }
+            };
+            self.drain(host, &chain);
+        }
     }
 
     fn ready(&self, chain: &Chain) {
@@ -2226,14 +2273,10 @@ impl Deliveries {
             }
             let next = pending.emitters.values_mut().find_map(|emitter| {
                 if emitter.active
-                    || !emitter
-                        .events
-                        .iter()
-                        .any(|e| Arc::ptr_eq(&e.chain.job, &chain.job))
-                    || !emitter
-                        .events
-                        .front()
-                        .is_some_and(|e| e.chain.ready.load(Ordering::Acquire))
+                    || !emitter.events.front().is_some_and(|e| {
+                        Arc::ptr_eq(&e.chain.job, &chain.job)
+                            && e.chain.ready.load(Ordering::Acquire)
+                    })
                 {
                     return None;
                 }
@@ -2297,7 +2340,7 @@ fn process(delivery: &Delivery) {
                 && l.provider_interface.as_ref() == Some(&event.interface)
         }) {
             if !m.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Subscribe { interface,.. } if interface == &link.interface)) { continue; }
-            // Only the original caller drains this job's events.
+            // The original caller or this job's detached drainer counts its deliveries.
             let count = job.deliveries.load(Ordering::Relaxed);
             if count >= host.limits.deliveries {
                 return;

@@ -97,6 +97,14 @@ async fn s502_detached_nested_write_does_not_stall_later_delivery() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while call(listener.clone(), "api.heard", json!(null)).await != json!([99, 1]) {
+        assert!(
+            Instant::now() < deadline,
+            "detached commit's delivery waited for a later call"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert_eq!(
         call(source, "api.emit", json!({"value": 3})).await,
         json!(3)
@@ -104,6 +112,96 @@ async fn s502_detached_nested_write_does_not_stall_later_delivery() {
     assert_eq!(
         call(listener, "api.heard", json!(null)).await,
         json!([99, 1, 3])
+    );
+}
+
+#[tokio::test]
+async fn s502_detached_event_only_commit_delivers_without_later_emission() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
+        .unwrap();
+    let source = LocalName::parse("s466-source").unwrap();
+    let listener = LocalName::parse("s466-listener").unwrap();
+    host.call_async(
+        Caller::Page,
+        source,
+        "api.emit".into(),
+        json!({"value": 98}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            listener.clone(),
+            "api.trigger".into(),
+            json!(null),
+        )
+        .await
+        .unwrap(),
+        json!(0)
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let heard = host
+            .call_async(
+                Caller::Page,
+                listener.clone(),
+                "api.heard".into(),
+                json!(null),
+            )
+            .await
+            .unwrap();
+        if heard == json!([98, 7]) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "detached event was not delivered: {heard}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn adv_s502_detached_commits_spawn_unbounded_threads() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("adv-sink"),
+            fixture("adv-s502-src"),
+            fixture("adv-s502-sub"),
+        ],
+        0,
+    )
+    .unwrap();
+    let src = LocalName::parse("adv-s502-src").unwrap();
+    assert_eq!(
+        host.call_async(Caller::Page, src, "api.spray".into(), json!({"n": 64}))
+            .await
+            .unwrap(),
+        json!(64)
+    );
+    let threads = || {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|task| std::fs::read_to_string(task.unwrap().path().join("comm")).ok())
+            .filter(|name| name.trim() == "watane-detached")
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut most = 0;
+    while Instant::now() < deadline {
+        most = most.max(threads());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        most <= 2,
+        "{most} detached delivery threads at once, {} still parked",
+        threads()
     );
 }
 
