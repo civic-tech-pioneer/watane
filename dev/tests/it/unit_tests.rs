@@ -356,8 +356,7 @@ fn ac6_template_contract_and_agent_guide() {
         fs::read_to_string(f.dir.join("tests/counter.json")).unwrap(),
         expected
     );
-    let spec =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md")).unwrap();
+    let spec = crate::support::dev_technical();
     assert!(spec.contains(&format!(
         "`template/tests/counter.json`:\n```json\n{expected}```"
     )));
