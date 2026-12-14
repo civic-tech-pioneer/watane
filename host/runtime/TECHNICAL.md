@@ -40,7 +40,7 @@ An async stream fake with an empty chunk is refused as `fake stream chunk must n
 
 ```rust
 /// Interface without version ("mods:shelf/items") -> function -> JSON result.
-/// Step 9: a collect is faked under the mod's own outlet ("mods:menu/menu").
+/// a collect is faked under the mod's own outlet ("mods:menu/menu").
 pub type Fakes = BTreeMap<String, BTreeMap<String, Value>>;
 
 pub struct Harness { /* private: Arc<Host> on a temporary preview home, LocalName, Fakes */ }
@@ -64,10 +64,10 @@ pub struct Outcome { pub value: Value, pub events: Vec<EventRecord>, pub manages
                      pub requests: Vec<RequestRecord> /* step 11 (19.1) */ }
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventRecord { pub interface: InterfaceName, pub function: String, pub args: Value /* object by name */ }
-/// Step 10: a reduction or request of `watane:host/manage` (6.10), e.g. "disable", {"local":"weather"}.
+/// a reduction or request of `watane:host/manage` (6.10), e.g. "disable", {"local":"weather"}.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManageRecord { pub function: String, pub args: Value /* object by name */ }
-/// Step 11: a request of 19.6 (e.g. "timers.after", {"id":"t","delay-ms":5}); same shape as `ManageRecord`.
+/// a request of 19.6 (e.g. "timers.after", {"id":"t","delay-ms":5}); same shape as `ManageRecord`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
@@ -102,11 +102,11 @@ import's result type. A conversion mismatch is `trap` naming the function.
 A function with no fake fails with `trap`, "no fake for
 <interface>.<function>". The network import will deny every request.
 
-Step 10: the import `watane:host/manage` is faked as 6.10 says, under
+the import `watane:host/manage` is faked as 6.10 says, under
 the `Fakes` key `watane:host/manage`; its reductions and requests are
 recorded in `Outcome.manages`.
 
-Step 9: a collect of the mod under test returns the JSON of its fake as
+a collect of the mod under test returns the JSON of its fake as
 the whole joined list, converted like a call fake; with no fake it returns
 the empty list, because a home with no subscriber answers so too. In an
 async-model world the fake is still the bare joined list; the guest receives
@@ -168,7 +168,7 @@ and tool calls whose results carry host resources (6.6 step 9, 6.9). Compiled co
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
-**0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
+**0.2.0 limits** (F-RUN-3 keeps its id). `memory` is 64 MiB for each
 mod instance, the one long-lived store of a mod (6.5), not for each call;
 the calls of a mod share it. `handles` is set explicitly with
 `Store::set_max_component_handles(10_000)`: wasmtime 51's default is 100 000,
@@ -226,7 +226,7 @@ result ends, waitables, buffers) is its own to bound with the component model's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
 `effect_entries` and
-`effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
+`effect_bytes` go with the effect log in A4 (19.6).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
@@ -286,10 +286,10 @@ interface state {
 }
 
 /// Who made the current call: "page", "agent:<handle>" or "mod:<local name>"
-/// ("host" for the host's own calls, step 11).
+/// ("host" for the host's own calls).
 interface caller {
   who: func() -> string;
-  /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
+  /// the caller's identity: "<publisher>/<slug>", "local/<slug>",
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> string;
   connection: func() -> option<string>;
@@ -303,7 +303,7 @@ interface env {
   names: func() -> list<string>;
 }
 
-/// Step 10: the management of mods (W35). Importing it is the grant
+/// the management of mods (W35). Importing it is the grant
 /// `manage`. Reads and reductions act when the call succeeds; anything
 /// more is a request that the participant decides in the consent view.
 /// A mod is named by its local name.
@@ -333,7 +333,7 @@ interface manage {
   disable: func(local: string) -> result<_, failure>;
   withdraw: func(local: string, grant: grant) -> result<_, failure>;
   close-page: func(local: string) -> result<_, failure>;
-  /// Open or focus the page of a mod (Q31). Gives no authority.
+  /// Open or focus the page of a mod. Gives no authority.
   open-page: func(local: string) -> result<_, failure>;
   /// Ask the participant. Each returns the id of the request.
   request-install: func(release: string, link: option<string>) -> result<string, failure>;
@@ -352,7 +352,7 @@ Step 11 adds the interfaces `streams`, `claude-types`, `claude-code`,
 `timer-sink` to this package, written in 19.1; the `grant` variant above
 gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
 
-`delete` is a proposal to spec §4 (section 18, Q4). `manage` (step 10,
+`delete` is a proposal to spec §4 (section 18). `manage` (step 10,
 S73) is 6.10. It joins the package at `0.1.0`: an interface added to a
 package that mods already copy changes no import of an existing mod,
 and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
@@ -392,7 +392,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
-| `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
+| `watane:host/manage` | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
 | `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
@@ -413,7 +413,7 @@ The link and the grant are not baked into the closure. The closure reads
 authority from the current catalog at every nested call and storage access.
 Event delivery checks current subscriptions. Compiled code stays in the
 chain snapshot. A revoked grant cannot authorize a later host import in
-an already running chain (Q24).
+an already running chain.
 
 > For a 0.2.0 mod, the text below holds; the table above is for a 0.1.0 mod.
 
@@ -448,7 +448,7 @@ of the executing mod's installed identity. The durable library compares it with
 `timers.firing-origin` to refuse a firing that fell back to the workflow mod's
 own authority. An immediate call from that mod's own page has the host-supplied
 caller identity `page` and the mod as its origin client. For that owner alone,
-the library may capture its own identity as the resolved origin (S434 4.2);
+the library may capture its own identity as the resolved origin;
 the host never fires a removed or disabled mod's own timer. Mod-to-mod calls
 that resolve to the workflow mod's identity remain ambiguous and refused.
 No origin identity is readable outside a timer firing.
@@ -540,7 +540,7 @@ A nested call (the `func_new` of a call import of consumer C):
    error keeps its `CallError` (6.7).
 
 The writes of P commit when P's call succeeds, even if C fails later
-(section 18, Q3).
+(section 18).
 
 > For a 0.2.0 mod, the 0.2.0 call algorithm below holds; the algorithm above, with one call at a time per mod, is for a 0.1.0 mod.
 
@@ -595,7 +595,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    future or stream at any depth is refused for the same cross-store reason.
    Inside one mod's store any payload is fine.
    A pipe carries no host resource: pkg and the host refuse such a linked
-   signature at admission (step 4, 19.1). A `session` can move once only as
+   signature at admission (19.1). A `session` can move once only as
    a provider's top-level `result<session,E>` Ok. A `toolset` and a resource
    defined by a mod never cross a link.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
@@ -607,8 +607,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    same critical section as each item write, so no item lands after a withdrawal. Each
    host import and nested call checks, under the catalog lock, that the task's origin
    client is installed and enabled with the generation in its context, else the task's
-   call ends as a cancellation (step 7). A disable, update or removal of an origin client ends the call of
-   every task that carries it and signals each such task (step 7). A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
+   call ends as a cancellation. A disable, update or removal of an origin client ends the call of
+   every task that carries it and signals each such task. A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
    consumer after its consent is withdrawn.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
@@ -637,7 +637,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    S502's admitted nested-call regression observes both answers promptly when
    its caller drops the import. A cancelled callee and its spawned tasks share
    the cancelled group and cannot write state. The caller can arrange cleanup;
-   a later independent call of the callee can release its state (attitudes#137, S507).
+   a later independent call of the callee can release its state (attitudes#137).
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
@@ -653,8 +653,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `trap`: its callers, page handles and pipes see the failure or `Dropped`. Every
    uncommitted transaction is dropped, its pipes and page handles are closed, and its
    suspended host operations are aborted. No host refusal and no cancellation traps (6.7). The next call or timer firing starts a new
-   instance; durable runs come back through their timers (S434 4.2).
-9. **The page adapter** (S434 1.4). A page call is answered as soon as the function
+   instance; durable runs come back through their timers.
+9. **The page adapter**. A page call is answered as soon as the function
    returns. Each future and stream inside the value, at any depth, becomes a page
    handle: `{"future": <id>}` or `{"stream": <id>}` in its place. A future sends one
    `future` message when it resolves; a stream sends one `stream` message per read,
@@ -666,7 +666,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    included (the host's page filter). A page call whose result
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result; a function whose
-   result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
+   result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle.
 
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
@@ -676,9 +676,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 
-   Known limit (S487 review R1.1): a stream stopped between its call's return and
+   Known limit: a stream stopped between its call's return and
    the reply can leave the page with a named handle but no `stream-end` until the
-   connection closes. Known limit (S487 review R1.3): if a later element of a
+   connection closes. Known limit: if a later element of a
    compound result fails, an earlier stream may run without a reply naming its
    handle until the provider or page connection ends.
 
@@ -690,7 +690,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    presence flag. Closing the connection, dropping the stream or attaching a
    replacement ends the old reader. A close racing an attach can briefly
    report presence and accept at most one item before the pump fails and
-   closes the reader (S460 review r1, accepted race).
+   closes the reader (accepted race).
 
    A per-owner generation count survives removal; a later install under the
    same identity can infer that identity's prior attach count (S460 review r2,
@@ -799,7 +799,7 @@ WIT type text (for `FunctionInfo` and descriptions): `u32`, `string`,
 `result<u32, string>` (`_` for no payload), `record { a: u32, b: string }`,
 `variant { a, b(u32) }`, `enum { a, b }`, `flags { a, b }`.
 
-### 6.11 Followed keys (P16, proposed)
+### 6.11 Followed keys (P16)
 
 ```wit
 interface followed-keys {
@@ -813,7 +813,7 @@ interface followed-keys {
 
 App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` for records with `followed == true`, including `follow_derived`. Exclude own identity and non-followed index/listing records. A missing base yields `location: none`; a compromised record remains visible. Do not fetch a channel. Check the live `FollowedKeys` grant before and after the snapshot. No app yields `no-app`; an empty list yields `[]`. In preview mode a fixture source returns `[]` by default, even with no app. An ungranted import uses the W9 stub and fails the whole call with `not_granted`.
 
-### 6.12 Identity signing (P17, proposed)
+### 6.12 Identity signing (P17)
 
 `watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
 
@@ -918,13 +918,13 @@ One redb database at `state/state.redb`.
 |---|---|---|
 | `s/<id>`, one per mod | `&str` state key | `&[u8]` value |
 | `sizes` | `&str` `<id>` | `u64` stored bytes (keys + values) |
-| `timers` (step 11) | `&str` `<id>/<timer id>` (`timers/<mod>/<id>` in 19.6) | `&str`: JSON text `{"due":<unix ms>,"origin":"<identity of the origin client>"}`; not counted in `sizes` |
-| `host` (step 11, stage A2) | `&str` name; the one key `generation` | `u64`: the start number that `host-info.generation()` returns (19.1); not counted in `sizes`; stage A2 (S99) creates the table |
-| `scratch` (step 11, stage A2) | `&str` the 32 hex chars of a scratch workspace id (19.3, Folders) | `&str`: the identity of its owner, the origin client of the launch that made it; not counted in `sizes` |
-| `sessions` (step 11, stage A3) | `&str` a Claude Code session id, as `system/init` reports it (19.3, Folders, "Sessions are the origin client's") | `&str`: the identity of the origin client whose run reported it; not counted in `sizes` |
+| `timers` | `&str` `<id>/<timer id>` (`timers/<mod>/<id>` in 19.6) | `&str`: JSON text `{"due":<unix ms>,"origin":"<identity of the origin client>"}`; not counted in `sizes` |
+| `host` | `&str` name; the one key `generation` | `u64`: the start number that `host-info.generation()` returns (19.1); not counted in `sizes`; stage A2 creates the table |
+| `scratch` | `&str` the 32 hex chars of a scratch workspace id (19.3, Folders) | `&str`: the identity of its owner, the origin client of the launch that made it; not counted in `sizes` |
+| `sessions` | `&str` a Claude Code session id, as `system/init` reports it (19.3, Folders, "Sessions are the origin client's") | `&str`: the identity of the origin client whose run reported it; not counted in `sizes` |
 
 `<id>` is the first 32 hex chars of `blake3(identity)`. State follows the
-identity, not the local name (section 18, Q2).
+identity, not the local name (section 18).
 
 A transaction lives for one invoke of one mod:
 - It has an overlay `BTreeMap<String, Option<Vec<u8>>>` (`None` = deleted)
@@ -941,7 +941,7 @@ A transaction lives for one invoke of one mod:
 - Delete data: delete table `s/<id>` and remove `sizes[<id>]` in one write
   transaction.
 
-Step 11: the `timers.after` and `timers.cancel` of a chain that reach its
+the `timers.after` and `timers.cancel` of a chain that reach its
 top-level invoke (19.6, the chain rule) are written to the `timers` table in
 the write transaction of that invoke's commit, also when its own overlay is
 empty; so a top-level call's writes and the chain's timers commit whole or
@@ -954,7 +954,7 @@ A put of the stored value is no change, so a page that re-reads on
 
 The per-task transaction and `state.commit` below are for 0.2.0 mods.
 
-**0.2.0 state** (S434 2.3; C2, C11). A transaction belongs to a task (6.5), not to
+**0.2.0 state** (C2, C11). A transaction belongs to a task (6.5), not to
 an invoke: reads see its own writes, nothing is visible before commit, and a trap
 drops it. A task's writes commit when it returns its value, and the host passes
 the value on only after the commit (6.6 step 3). Two changes:
@@ -1028,7 +1028,7 @@ events.
 
 > For a 0.2.0 mod, the text below holds; a 0.1.0 mod gets the synchronous delivery above, before the top-level call returns.
 
-**0.2.0 delivery** (S434 2.2; C10). The events of a commit, at a task's return or
+**0.2.0 delivery** (C10). The events of a commit, at a task's return or
 at `state.commit` (7), are delivered after that commit, each as a new task in the
 subscriber's instance, in commit order, with the hop and delivery counts above. A
 delivery into an instance that is busy in a sync export waits in its queue
@@ -1051,7 +1051,7 @@ The host awaits the subscriber's task before a delivery or collect counts as
 done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
-wait cycle (S434 2.2). S502: a detached task's commit after its root call has
+wait cycle. S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter. A background drainer takes any ready queue head,
 regardless of emitter or job, and waits when no head is ready or a subscriber
@@ -1059,7 +1059,7 @@ does not return. It preserves commit order and has no delivery timeout.
 The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
 that fails to start leaves its queue waiting for a later detached commit; a host
 panic in a drainer can poison the pending lock or leave an emitter active, so
-that emitter's queue stays stuck until a restart (R2.3, R3.1).
+that emitter's queue stays stuck until a restart.
 
 ### 9.4 Collect
 
@@ -1071,7 +1071,7 @@ C's invoke, from the `func_new` of the outlet:
    order: the set of 9.2 step 4.
 2. For each subscriber S: Invoke(S, its subscription export of O, the same
    function, the same values, ctx with depth + 1, caller `mod:<C>`),
-   as a nested call (6.6). Step 11: S and every call
+   as a nested call (6.6). S and every call
    nested in it run with S as origin client, never C's (19, Terms); C's
    origin client is back when the collect returns.
    - On success: append
@@ -1087,7 +1087,7 @@ C's invoke, from the `func_new` of the outlet:
      outlet, a malformed answer from a link made before S466 is left out and
      logged; S's call succeeded, so its writes and events stand. In a legacy
      world a wrong element type on a link made before S466 fails C's call
-     (spec 6, S433). No retry. Catalog open does not re-check links made by an
+     (spec 6). No retry. Catalog open does not re-check links made by an
      older host; reaching this path requires a malformed subscriber installed
      before the upgrade.
 3. Before lowering an S452 joined answer into C, charge each validated

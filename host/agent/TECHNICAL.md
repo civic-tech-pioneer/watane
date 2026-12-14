@@ -19,11 +19,11 @@ TECHNICAL n)". The human's answers there are cited `(N<n>, the human,
 not decided in S95; the human answered them on 2026-11-21 (section 18, Q34 to
 Q36) and 19.1 and 19.3 state the rules. S95's adversary step adds Q38 to Q43
 (A2 and A3), still open. Text that depends on one says so. Q37 names where the request rule of 19.6 parts from the
-source's, because the host commits each invoke on its own (Q3).
+source's, because the host commits each invoke on its own.
 
 > For a 0.2.0 mod, the 0.2.0 notes of this section hold; the text below is the rule for a 0.1.0 mod.
 
-**0.2.0 in this section** (S434 1; C3 to C5, C9). The agent surface moves to the
+**0.2.0 in this section** (C3 to C5, C9). The agent surface moves to the
 component model's own forms. Host streams (19.2) and `https-stream` (19.4) go,
 with the chain rule, "durable first" and the effect log (19.6). Sessions and
 toolsets are host resources, with the owner checks of today (19.1). A granted
@@ -37,13 +37,13 @@ says which part builds it.
 the host as producer (`claude-code.start`, `https-stream.start`,
 `agent-tools.call`); a *mod stream* is opened by a mod with `streams.open`.
 The *origin client* is the mod whose authority a chain carries: for a page
-call, the mod of the page; for an agent call (a job of 19.5 or a `tools/call` on `/mcp/agent`), the handle's origin client with the install generation it had when the handle opened, never the tool's mod (review r1 of S103, F1.1),
+call, the mod of the page; for an agent call (a job of 19.5 or a `tools/call` on `/mcp/agent`), the handle's origin client with the install generation it had when the handle opened, never the tool's mod,
 and only for work that ends with the call (19.5, Borrowed authority); for an item call, a job call or a timer call, the origin client of the
 call that opened the stream, job or timer; for an event delivery (9.2), and
 for a collect answer (9.4) and every call nested in it, the subscriber
 itself, never the emitter or the collector: the participant, not the
 emitter, chooses the subscribers (F-RUN-6), so authority does not travel
-along a subscription (S61). The host carries it with the chain, by the
+along a subscription. The host carries it with the chain, by the
 mod's identity (pkg 4.1), not its local name. A *request* is a function with
 an outside effect (19.6).
 
@@ -63,14 +63,14 @@ request records the origin client of the call that made it, at that call:
 inside a collect (9.4) that is the subscriber, and the collector's own later
 requests keep the collector's origin client. Disabling or removing a
 mod ends every stream and closes every handle whose origin client it is
-(`gone`), whoever the producer and consumer are (S62).
+(`gone`), whoever the producer and consumer are.
 
 ### 19.1 Interfaces
 
 All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 6.4 (the package version stays `0.1.0`, as for `manage`).
 
-> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
+> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section; the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
 
 **S460 provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
 interface has no grant. Its WIT in `host/wit/v0.2.0/host.wit` is:
@@ -284,14 +284,14 @@ interface host-info { generation: func() -> u64; }
 one at each `Host::open` and keeps it durably in host state (the `host` table
 of 7, key `generation`; the first open of a home gives 1), so it never repeats
 for one home, also after a crash. It is the same for every call, of every mod,
-until the next open, so a mod that stored the number can tell a restart. The harness fake (2.6) returns 1. `host-info` is in `wit/host.wit` since stage A2 (S99).
+until the next open, so a mod that stored the number can tell a restart. The harness fake (2.6) returns 1. `host-info` is in `wit/host.wit` since stage A2.
 
 Linking (rows of 6.4):
 
 | Import | Linked to |
 |---|---|
 | `streams`, `claude-session`, `agent-tools`, `timers` | the functions of 19.2, 19.3, 19.5, 19.6 at every call; no grant to check |
-| `host-info` (stage A2) | `generation()` of this section at every call; no grant to check |
+| `host-info` | `generation()` of this section at every call; no grant to check |
 | `claude-types` | types only |
 | `claude-code`, `claude-code-shell` | each function first checks `Grant::ClaudeCode` / `Grant::ClaudeCodeShell` granted in the current catalog, else the call traps `not_granted` ("<local> has no grant for watane:host/claude-code"): the stub of W9 |
 | `https-stream` | 19.4; the hosts are those of the mod's granted `Http` grants (19.4) |
@@ -301,7 +301,7 @@ Linking (rows of 6.4):
 | exports `stream-sink`, `stream-producer`, `timer-sink` | allowed export names (5.3); never a call: `no_function` on `/call` and in tools (6.6 step 2); only the host invokes them, as top-level calls with caller `host` (or the producer, 19.2) |
 
 A grant revoked or a mod disabled stops the next host import of a running chain
-(Q24) and ends the streams that depended on it (19.2, Ends).
+ and ends the streams that depended on it (19.2, Ends).
 
 **Harness** (2.6). The new imports are fakes: `streams.open` returns `s1`,
 `s2`, ... in call order (one count for the host). So do the starts
@@ -325,7 +325,7 @@ workflow `start` future is returned as `{"future":null}`; tests can inspect
 `status` and restart the home while the run remains pending. A ready future
 contains the typed `{"future":{"ok":[...]}}` or failure result.
 
-**0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
+**0.2.0 interfaces** (6.4). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
 come from its package. `spec/design/S434.md` 1.3 fixes the functions, records and
 resources; the cases of `progress`, `end`, `start-error`, `session-error`,
@@ -421,7 +421,7 @@ its turn. The owner checks of today are kept for the host's own resources:
   taken does not move (`not-direct`).
   A second or otherwise refused hand-off may occur after the callee has
   returned and committed its own writes. The hand-off refusal does not roll
-  those callee writes back (S448 review r1, accepted risk 1).
+  those callee writes back (accepted risk 1).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves. Pkg and the host refuse a linked function whose arguments or results
   contain it at admission (pkg 4.7, 19.5).
@@ -434,8 +434,8 @@ When a poisoned async store is dropped or its actor stops, the actor closes v2
 sessions and toolsets still owned by its mod identity. During an update, the
 old actor's teardown can run after the new actor has started a 0.2.0 session
 of that same identity and end that new session. This availability race gains
-no authority and is accepted (S449 review r2, R2.2). Install already ends
-that mod's hub entries on update (S448 review r3, accepted limit).
+no authority and is accepted. Install already ends
+that mod's hub entries on update (accepted limit).
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
@@ -447,7 +447,7 @@ in Ok and no host resource in E. They refuse wrapped results and all resource
 parameters before the function runs. A dropped pending `session` future or
 starting progress stream closes its session and Claude process.
 
-### 19.2 Streams (H1)
+### 19.2 Streams
 
 > For a 0.2.0 mod: there are no host streams, `streams`, `stream-sink` or `stream-producer`. The component model's `stream<T>` and `future<T>` replace them: a handle cannot be guessed and only its holder can use it (so no stream ids and no `not-yours` for streams); a stream is unbuffered, so a reader that does not read is the backpressure (so no batches, no deferral, no `resume`, no in-flight limit, no byte budgets, no lag clock); a consumer that traps drops its end and the producer's write returns `Dropped` (so no `consumer-failed`). A producer numbers its own items when a consumer replays; the page adapter numbers its messages (6.6 step 9). The hand-off becomes the `session` move (19.1). The `gone` end becomes the fences (6.6 step 6). The table below is the 0.1.0 behaviour that the code still runs.
 
@@ -476,22 +476,22 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Hops | an item call that pushes on passes its hop count; at `limits.hops` (8) the item is dropped and logged |
 | In flight | items queued and not yet taken, 256 items or 4 MiB per stream; `push` past it fails `full`; the producer's `ready` runs once when it drops below half after a `push` to it failed `full` (never without such a push); host streams stop reading their source; the host's `ask-resolved` items bypass the item and byte limit; their bytes are reserved in the budgets when the ask or check opens, 19.3 step 5 |
 | Page queue | lossless, one per connection, apart from the page bus of 9.3. The host takes a batch for a page when its SSE write completes |
-| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write (Q24, Q46), or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled while that `open` is in flight interrupts the call and rolls back the queued open; none for a page or a host stream until A2), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
+| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write, or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled while that `open` is in flight interrupts the call and rolls back the queued open; none for a page or a host stream until A2), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
 | Forwarding | a mod that forwards defers when a `push` to its own downstream stream fails `full`, and resumes in its `stream-producer.ready` for that stream. When that downstream stream ends with any outcome (closed, `replaced`, `lagging`, page gone), `stream-producer.ended` runs and the mod resumes every deferred upstream of it |
 | Lag clock | a stream's clock starts when a `push` to it fails `full` and stops and resets when the host calls `ready` for it or when a producer's push to it commits (19.3 step 5; an `ask-resolved` close item is no producer push and changes nothing); after 10 s on one run of the clock the stream ends `lagging` and both sides get `ended`. So a consumer that stops taking items, or takes a few and stops (a page that stays connected but stops reading), cannot hold its producer, nor the producer's deferred upstream, for longer |
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
 | Restart | streams are memory only; old ids are `unknown-stream` |
-| Byte budgets | queued items (in flight and kept by a deferral), and the close reserve and kept input of each open ask or check (19.3 step 5), count against the host's budget of 512 MiB in all, 128 MiB per origin client (the consumer's 32 streams × 4 MiB), and 16 MiB per page connection. A `push` that would pass the origin client's or the host's budget fails `full`, as the in-flight limit does; its `ready` then waits until the stream is below half and the budget that refused it has room for the refused push again (Q44). A page connection past its 16 MiB ends; its streams end `lagging` |
-| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`). Not protected (S487 review R1.2): a descendant that escapes the process group with `setsid` and holds stdout can retain a reader thread after the leader exits; the quota counts `claude` processes. `setsid` and shells are on the launch deny list (19.3) |
+| Byte budgets | queued items (in flight and kept by a deferral), and the close reserve and kept input of each open ask or check (19.3 step 5), count against the host's budget of 512 MiB in all, 128 MiB per origin client (the consumer's 32 streams × 4 MiB), and 16 MiB per page connection. A `push` that would pass the origin client's or the host's budget fails `full`, as the in-flight limit does; its `ready` then waits until the stream is below half and the budget that refused it has room for the refused push again. A page connection past its 16 MiB ends; its streams end `lagging` |
+| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`). Not protected: a descendant that escapes the process group with `setsid` and holds stdout can retain a reader thread after the leader exits; the quota counts `claude` processes. `setsid` and shells are on the launch deny list (19.3) |
 
 A deferral is how a consumer says "not now" without losing order: the
 consumer's call returns `defer`, the host holds the batch, the consumer calls
 `resume` later. The page of a lagging stream reattaches from its last index
 and recovers by replay (a rule of the kernel, agentic-harness TECHNICAL 9.4).
 
-### 19.4 HTTPS streams and accounts (H3)
+### 19.4 HTTPS streams and accounts
 
-> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
+> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories. The rest of this section describes 0.1.0 compatibility.
 
 S481: `HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
 
@@ -503,7 +503,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
 (agentic-harness TECHNICAL 5.)
 
-- **The request text** (A4). An object with these fields only; any other field is
+- **The request text**. An object with these fields only; any other field is
   `bad-launch {field: <it>, reason: "unknown field"}`, as is a wrong type, and text that is
   no JSON object (`field: "request"`). A field whose value is `null` is as good as missing.
   `url`: text. `method`: exactly `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `headers`: an object
@@ -511,7 +511,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   `account`: text. `idle-s`: an integer; **0 or over 300 is `bad-launch {field: "idle-s", reason:
   "an integer from 1 to 300"}`** at the call.
 - **Items.** First `{status, headers}`; then one item per server-sent event,
-  or per 64 KiB chunk of a body that is not SSE. The exact forms (A4):
+  or per 64 KiB chunk of a body that is not SSE. The exact forms:
   - *First item*: the text `{"status":<n>,"headers":{"<name>":"<value>",...}}`, compact, the
     status as a number, header names in lower case in the order they were first sent, a header
     sent more than once as one entry with its values joined by `, `, every value as sent
@@ -541,7 +541,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   `Proxy-*`, `OpenAI-Organization`, `OpenAI-Project`, `ChatGPT-Account-Id`,
   their names compared without case (`host`, `AUTHORIZATION`, `proxy-authorization`),
   and any name that is not an HTTP token (a leading `:` pseudo-header, white
-  space, a control character): `forbidden-header(<name as the mod wrote it>)` (S64). A4 adds the
+  space, a control character): `forbidden-header(<name as the mod wrote it>)`. A4 adds the
   names that the host's client sets or frames itself, which a mod could use to smuggle a
   second request or an encoding it cannot read: `Content-Length`, `Transfer-Encoding`,
   `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer` and `Accept-Encoding` (the host sends
@@ -593,7 +593,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   or project, while the request still refuses mod-supplied authorization and cookie headers.
   A request body can start work at OpenAI that continues after withdrawal or sign-out and
   uses the participant's plan (spec/TECHNICAL.md 6).
-- **Account `judge`** (N10, the human, 2026-11-20). The host keeps the judge's
+- **Account `judge`** (N10, the human). The host keeps the judge's
   key as an account `judge`, as it keeps the OpenAI tokens. The participant
   enters the key and the judge's origin (`https://host[:port]`) in the app, on
   the manager page of that checked provider (app 19.4).
@@ -682,7 +682,7 @@ may retry. `claude_binary` failing `NoAccount` ends a start `no-binary`.
 A preview has no participant accounts (19.7). Its fake Claude Code and
 development-only scripted OpenAI are in 19.9.
 
-### 19.5 Agent tools (H4)
+### 19.5 Agent tools
 
 > For a 0.2.0 mod: `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
@@ -712,7 +712,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   presented on `/mcp/agent` (10.3). A tool's mod sees the caller
   `agent:<handle-name>`: `h` and 30 lowercase hex chars (a `Handle`, 2.3), a
   second random value, never the handle itself.
-- **Authority at the run** (review r1 of S103, F1.1, F1.2). A tool runs, from a job or
+- **Authority at the run**. A tool runs, from a job or
   from `/mcp/agent` `tools/call`, with the handle's origin client as origin client, so
   every request it makes asks and uses that client's consents, never the tool mod's.
   Just before the tool's call starts, under one read of the catalog, the host decides
@@ -724,7 +724,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   Otherwise the tool does not run: a job's item is `{"err":{"code":"unknown-tool",..}}`
   (when the handle, its opener or the origin client is gone, no item: the job's stream ends `gone`, as a live job's does at a withdrawal, 19.7) and `tools/call` answers
   `-32602`.
-- **Borrowed authority** (review r2 of S103, F2.1, F2.2). A tool that runs on the handle's
+- **Borrowed authority**. A tool that runs on the handle's
   origin client's authority (a job or a `tools/call` on `/mcp/agent`, and every call nested in
   it) may only do work that ends with that call. So in such a chain the host refuses, at the
   call, each request that would outlive it: `agent-tools.open` fails `not-granted`; and
@@ -746,7 +746,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   `err` item with code `bad_request`, no call), and then the stream ends `closed`. `close`,
   a withdrawn consent, and the end of either mod end the job's stream `gone`; the
   running call is not interrupted, its result goes nowhere.
-- **Known limit** (accepted by the product owner, review r2 of S103, F2.3). A normal update of
+- **Known limit** (accepted by the product owner). A normal update of
   the tool's mod that lands after the dispatch looked the tool up and before the call resolves
   the export can make that call fail with a generic call error (no export, or arguments that no
   longer decode) before Authority at the run decides: the tool still does not run, but a job's
@@ -779,7 +779,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   update adds a function, a `set_toolset` that adds an entry) is left out of `describe`, is `unknown-tool` at `call` and
   is not listed on `/mcp/agent`, until a later `open` of that toolset asks
   the consent again with the whole current list; `Granted` then replaces the
-  stored list (S65). A name alone does not show that its mod changed: a mod
+  stored list. A name alone does not show that its mod changed: a mod
   that gains `Manage` keeps its function names, and a different mod installed
   under a removed mod's local name has the same names. So `remove` and a
   `grant` of `Manage` drop that mod's names from every stored list (4.4), and
@@ -792,13 +792,13 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   are asked again by a later `open`, like gained ones. A toolset left with no function
   stores an empty list and asks nothing.
 
-### 19.6 Requests and timers (H5, H7)
+### 19.6 Requests and timers
 
 (agentic-harness TECHNICAL 7.)
 
 > For a 0.2.0 mod, the 0.2.0 notes below hold for timers, the chain rule, `firing-origin` and requests.
 
-**0.2.0 rule** (S434 1.2; C3, C11). An outside effect happens when the call makes it,
+**0.2.0 rule** (C3, C11). An outside effect happens when the call makes it,
 as in any program: an awaited `say` reaches `claude` when it returns. Nothing gives
 back "an effect happens only if its whole chain commits"; a maker who needs an
 effect once gives it a key that the receiver deduplicates. A request is then an
@@ -808,7 +808,7 @@ change can falsify stay, as the fences of 6.6 step 6, made where the effect land
 the timer origin. A different origin through the same middle mod can test input
 guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
 
-**Not protected (S489 review R1.1, #645):** a nested provider trap during durable
+**Not protected (#645):** a nested provider trap during durable
 replay can leave the caller's refused import parked, so a later call to the same
 instance may wait without a bound: after `answer_or_park` parks the import,
 `AsyncInstances::answer_blocking` waits at `blocking_recv` with no deadline.
@@ -816,7 +816,7 @@ The host keeps that instance and its other work under 6.7 and 19.8. A fix
 waits for Wasmtime per-task cancellation; dropping the store would also stop
 unrelated work on that instance.
 
-**Not protected (S489 review R1.2):** `watane-durable` assumes one live `run`
+**Not protected:** `watane-durable` assumes one live `run`
 future per key. A mod that starts two can drop one and clear the other's
 in-memory active marker. The host driver runs one firing per due row.
 
@@ -866,7 +866,7 @@ and `hand-off` are not requests, but they follow the same chain rule below
   chain is durable, whatever the durability of other calls (N4, the human,
   2026-11-20: every commit keeps the host's full durability, one fsync per
   write; a per-batch option is not built). redb's default commit (7) is
-  that. `V8` (15, A1) measures the cost and records it; whether to change this
+  that. `V8` (15) measures the cost and records it; whether to change this
   is the human's then.
 - **At apply** the host checks again that the mod is enabled and holds the
   grant or consent the request needs (the rule of 6.10), and that the origin
@@ -882,7 +882,7 @@ and `hand-off` are not requests, but they follow the same chain rule below
   recorded generation that is missing fails the check.
   At apply a side updated, removed or reinstalled since (another
   generation), or not enabled, or a consumer that lost the `Call` grant, link
-  or provider of `via` (Q46), ends the stream `gone` at once, both sides told;
+  or provider of `via`, ends the stream `gone` at once, both sides told;
   a `HandOff` whose target fails this ends its stream `gone`. The other
   effects of 19.2 Commit need no catalog check: `push` and `close` carry the
   producer, `cancel` and `resume` the consumer that the call acted for, and
@@ -986,7 +986,7 @@ A mod's own page calls that mod with immediate caller identity `page` and the
 mod's installed identity as the origin client. A timer it arms keeps that
 origin across restart. If the mod itself is removed, its timers are deleted;
 if disabled, its timers wait. Thus a firing of its own timer cannot use the
-missing-origin fallback to impersonate a page-owned run (S434 4.2). A page
+missing-origin fallback to impersonate a page-owned run. A page
 of another mod has no route to this mod's page channel; through a Call link
 the immediate caller is a mod, whose origin can still fall back.
 
@@ -1087,7 +1087,7 @@ SHA-256 of that connection ID.
   (`<via>` the identity, which holds no `:`; the folder is the rest of the text).
 - **Withdrawal** (`Host::withdraw_consent`, errors: `no_mod` for an unknown mod, `bad_request`
   for a consent the mod does not hold, matched by the `what` key) ends the dependent streams (outcome `gone`) and closes the
-  dependent handles (19.5), at once, also inside a running chain (Q24).
+  dependent handles (19.5), at once, also inside a running chain.
 - **Previews** refuse both grants and both accounts, and dev's fakes stand in
   (W5; agentic-harness FUNCTIONAL AGT-F-31): a preview never runs the
   participant's `claude`. It links `claude-code` and `claude-code-shell` as it

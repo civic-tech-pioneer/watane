@@ -172,7 +172,7 @@ subscriber. Its SSE framing is:
   `{"type":"event","from":"<emitter local>","interface":"<full outlet name>","function":"<name>","args":{...}}`
   with `args` by parameter name in the encoding of 6.9. A page gets only
   events emitted by its own mod, never events received from another mod.
-- Step 11: the first message of each connection is
+- the first message of each connection is
   `{"type":"connection","id":"<128 random bits as 32 hex chars>"}`, the id
   that the host binds to that transport. An `/events` id cannot become a
   caller's connection id. A stream whose consumer is the
@@ -308,7 +308,7 @@ The channel opens on the first `watane.on` or `watane.call`. The host binds
 the id to that channel; JavaScript sends no connection id. A call that falls
 back to ordinary `/call` has none.
 
-**Connection replaced** (stage A2, S99). A WebSocket reconnect opens a
+**Connection replaced**. A WebSocket reconnect opens a
 new `/channel` connection (8.4) with a new id, and the streams of the old
 connection ended `gone` when it closed. The first `connection` message of a
 page stays private, as above. A later one also goes to every `watane.on`
@@ -327,7 +327,7 @@ One `tokio::sync::broadcast` channel per host, capacity 1024, of
 `(LocalName, Arc<str>)` messages. Each `/events` stream subscribes and
 filters by its local name.
 
-Step 11: stream items for a page do not use the bus, which loses messages
+stream items for a page do not use the bus, which loses messages
 for a lagging receiver. Each `/events` connection has its own lossless
 queue (19.2), written to the same response in order with the bus messages;
 a batch counts as taken when its write completes. The queue holds at most
@@ -354,7 +354,7 @@ registry: entries that name no installed, enabled mod or function give no
 tool; tools are deduplicated by name and sorted by name.
 
 Tool name: `<local>_<interface>_<function>`, with the short interface name.
-A name longer than 64 bytes gives no tool. Step 11: a tool mod may mark a
+A name longer than 64 bytes gives no tool. a tool mod may mark a
 function `@parallel` or `@idempotent` (19.5); `agent-tools.describe` carries
 both. The name `agent` is reserved as `preview` is (`bad_name` at
 `set_toolset`): `/mcp/agent` is the route of handle tokens (19.5). A home whose
@@ -449,7 +449,7 @@ In a preview, a successful install leaves every mod of `folders` enabled, its
 state kept (4.3, Preview install).
 Released packages do not come over the local API: the app hands them to
 `Host::plan` in process. Destructive operations and tokens have no route
-(Q7).
+
 
 ## 12. Confirmation and the program `watane`
 
@@ -462,17 +462,17 @@ pub trait Confirm: Send + Sync + 'static {
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>>;
     /// App returns true only for its pending main-window initial import after dist verification; default false.
     fn initial_configuration(&self, digest: [u8; 32]) -> bool { false }
-    /// Step 10 (6.10): a request of a manager. The app decides it in the consent view and acts.
+    /// a request of a manager. The app decides it in the consent view and acts.
     /// Default: `Failed("this app takes no requests of mods")`.
     fn manage(&self, request: ManageRequest) -> Pin<Box<dyn Future<Output = ManageOutcome> + Send>> { .. }
-    /// Step 10 (6.10): a manager reduces authority or opens a page; called before the host acts. Must not block.
+    /// a manager reduces authority or opens a page; called before the host acts. Must not block.
     /// Default: nothing.
     fn reduced(&self, by: &LocalName, reduction: &Reduction) {}
     /// After an install has written the catalog, before `Host::install` returns; every requester
     /// (`App`, `LocalApi`, `Mod`) and every home. Must not block. Default: nothing. (W37: the app
     /// makes a `main = true` mod main however it was installed, app 5.4.)
     fn installed(&self, report: &Installed) {}
-    /// Step 11 (19.4, 19.7): `accounts` hands over the in-process account source; `consent` asks
+    /// `accounts` hands over the in-process account source; `consent` asks
     /// the participant one of the three agent consents; the host may drop the future (the request
     /// ended first). Defaults: no accounts, `Refused`.
     fn accounts(&self) -> Option<Arc<dyn AccountSource>> { None }
@@ -482,7 +482,7 @@ pub trait Confirm: Send + Sync + 'static {
 /// order; `updated`: those that were `Update`. `Unchanged` entries are in neither.
 pub struct Installed { pub requester: Requester, pub new: Vec<LocalName>, pub updated: Vec<LocalName> }
 pub struct InstallRequest { pub entries: Vec<PlanEntry>, pub requester: Requester, pub digest: [u8; 32] }
-pub enum Requester { App, LocalApi, Mod(LocalName) /* step 10: the manager that asked (6.10) */ }
+pub enum Requester { App, LocalApi, Mod(LocalName) /* the manager that asked (6.10) */ }
 pub enum Answer {
     /// Install; leave these grants ungranted (by plan entry local name).
     Approve { digest: [u8; 32], withhold: Vec<(LocalName, Grant)> },
@@ -526,8 +526,8 @@ from the file as differences; import never removes them implicitly. It
 also shows withheld grants. There is no sequence floor.
 
 `Plan::needs_confirmation()` is true in a participant home when an entry
-is `New`, or is an `Update` with a non-empty `new_grants` (4.2 step 6 uses `same_consent`, so a scope-only change is new), or (step 5) has
-binds that differ from the installed ones (4.5). Step 10: `install` with
+is `New`, or is an `Update` with a non-empty `new_grants` (4.2 step 6 uses `same_consent`, so a scope-only change is new), or has
+binds that differ from the installed ones (4.5). `install` with
 `Requester::Mod(_)` asks the app for every plan that has an entry other
 than `Unchanged`, whatever `needs_confirmation` says (6.10). Then:
 
@@ -560,7 +560,7 @@ with debug assertions (19.9).
   `DEFAULT_PORT` (47341).
 - `--preview`: a preview home; default port 0. Each `--install` folder
   joins one plan, installed before the ready line. Then the host issues the
-  preview token. Step 11: `--fake-claude` calls `Host::set_fake_claude`
+  preview token. `--fake-claude` calls `Host::set_fake_claude`
   before the ready line (19.9); it is a `usage` error without `--preview`.
   Development previews also accept `--fake-profile-*-answer` for manager, access
   and change (19.9), plus `--scripted-openai` and `--openai-script`

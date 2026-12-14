@@ -16,7 +16,7 @@ host does not store a log entry id in its installed catalog. A configuration cod
 ```rust
 pub enum Source {
     Folder(PathBuf),                                  // a built mod folder; local, unsigned
-    Release { package: Package, entry: Entry },       // a package and its signed release entry (stage 8, section 5.2)
+    Release { package: Package, entry: Entry },       // a package and its signed release entry (section 5.2)
 }
 
 pub struct Plan { /* private: entries, missing, staging dirs, catalog generation, digest */ }
@@ -39,10 +39,10 @@ pub struct PlanEntry {
     pub installed_request_scopes: BTreeMap<String, String>, // Update: installed release/package; else empty
     pub providers: Vec<LocalName>,
     pub edges: Vec<PlanEdge>, // exact requiring interface and selected provider
-    pub binds: Vec<Bind>,                                    // step 5: the binds in force for this entry (4.5)
+    pub binds: Vec<Bind>,                                    // the binds in force for this entry (4.5)
     pub optional_grants: Vec<String>,                  // verified pkg mark keys, empty for an old release
     pub affected_by_withheld: BTreeMap<String, Vec<LocalName>>, // Grant::optional_mark() key (pkg 4.2) to affected dependents
-    pub kept_state: bool,                                    // 4.2 step 6: a `New` entry whose identity's state was kept (S118)
+    pub kept_state: bool,                                    // 4.2 a `New` entry whose identity's state was kept
     pub kept_folder: bool,                                   // P16: identity has a kept root; consent must name existing files
 }
 pub enum Change { New, Update { from_version: Version }, Unchanged }
@@ -103,11 +103,11 @@ Realises: HOST-F-1, HOST-F-2, HOST-F-3, HOST-F-29, HOST-F-37
   generations/<id>/  immutable package tree and its current installed.json catalog
   catalog.current   decimal active package-tree id; install swaps this pointer atomically
   configurations/  reserved for app-owned signed snapshots; host never reads file bodies
-  runs/            step 11 (A2): one folder per `claude` run and `runs/pids`; emptied at open (19.3)
+  runs/            one folder per `claude` run and `runs/pids`; emptied at open (19.3)
   runs.*.gone/     a former `runs/` moved aside at open, then removed (3.1 step 3)
-  scratch/         step 11 (A2): scratch workspaces of sessions (19.3)
+  scratch/         scratch workspaces of sessions (19.3)
   log/ dist/ app/  reserved for `log` (opened only by `dist`), `dist` and `app`
-  net/             reserved for `net` (step 8, ../net/TECHNICAL.md 4.5)
+  net/             reserved for `net` (../net/TECHNICAL.md 4.5)
 ```
 
 P21 preview: `--followed-read <file>` supplies fixture rows `{key,base,explicit_followed,compromised,files:{path:base64}}`; omitted means no eligible keys. The host answers from those bytes without a socket; a missing file is 404 with an empty body. No test trust root or loopback exemption is in a normal build.
@@ -139,7 +139,7 @@ do not continue doing host work in a forked copy of the process.
    unreferenced `staging/` or `generations/` tree, and rebuild the runtime
    registry from that complete generation. A missing or malformed active
    generation is `bad_home`, never a fallback to an older generation. The
-   pointer rename plus parent sync is the commit boundary (4.3). Step 11 (A2): kill the process groups recorded in
+   pointer rename plus parent sync is the commit boundary (4.3). kill the process groups recorded in
    `runs/pids` that are still this home's runs, then delete `runs/` (19.3).
    A record is a pgid with the boot id and the process's start time (Linux:
    `/proc/sys/kernel/random/boot_id` and field 22 of `/proc/<pid>/stat`;
@@ -149,11 +149,11 @@ do not continue doing host work in a forked copy of the process.
    recorded start is the limit of the check there).
    A group is killed only when the boot id matches and its leader still has
    that start time; a record without them, or with no live leader, is
-   dropped unkilled (S100-CAP, item 5). A record is validated before any process
+   dropped unkilled (item 5). A record is validated before any process
    handle is opened: a pgid of at least 2 and a start time and boot id that parse
    (Linux: a boot id of the form of `/proc/sys/kernel/random/boot_id`, a UUID;
    macOS: a non-empty token); anything else is discarded and logged, and the
-   cleanup goes on (review r7, F7.2). `runs/pids` is read as bytes and split
+   cleanup goes on. `runs/pids` is read as bytes and split
    into lines; each line is parsed into a full record on its own, so a line that
    is not UTF-8 or fails to parse is logged and skipped and the next line is
    still handled; `runs/` is removed only after every line was handled (review
@@ -161,11 +161,11 @@ do not continue doing host work in a forked copy of the process.
    without following a link (`O_DIRECTORY|O_NOFOLLOW`), and `pids` is opened
    through `openat` on that descriptor, without following a link and without
    blocking (`O_NOFOLLOW|O_NONBLOCK`); a `runs` that is a link, or not a
-   directory, is moved aside unread (review r9, F9.1). `pids` is read only
+   directory, is moved aside unread. `pids` is read only
    when it is a regular file, at most 64 KiB; anything else, or the part past
    64 KiB, is dropped with one log line. A bad line is logged as at most its
    first 64 bytes, and at most 16 bad lines are logged at one open; one more
-   line gives the count of the rest (adversary S100 pass 13). The 16 lines are
+   line gives the count of the rest. The 16 lines are
    shared by every log line of the cleanup (bad lines, leftovers, a read error),
    and a repeated record (the same parsed pgid, boot id and start time) is
    handled once. After the records, `runs` (whatever it is) is renamed to
@@ -173,12 +173,12 @@ do not continue doing host work in a forked copy of the process.
    `runs.*.gone` in the home is removed: a directory with
    `std::fs::remove_dir_all`, which does not follow a link inside the tree,
    anything else with `remove_file`. The time this takes is in step with what the
-   same user put in the private home (accepted by the deputy, review r9, F9.2); a
+   same user put in the private home; a
    removal that fails is logged once and tried again at the next open
-   (adversary S100 passes 14 and 15). A leader is
+  A leader is
    verified as a leader: on Linux, with the pidfd open, field 5 (`pgrp`) of
    `/proc/<pid>/stat` must equal the pid, read with the start time. The check and the signal are one step
-   (review r6, F6.3; the deputy's ruling): on Linux the host opens a pidfd of
+  : on Linux the host opens a pidfd of
    the leader, checks the start time and boot id with it open, and sends
    SIGKILL to that exact process through the pidfd (`pidfd_send_signal`), so
    the signal can reach no other process. An open pidfd does not keep the pid
@@ -189,7 +189,7 @@ do not continue doing host work in a forked copy of the process.
    dropped and the leftover is logged. A leftover process is a lesser harm than
    a signal to an unrelated group. A record is
    identified by its whole line (pgid, boot id, start time); a run removes
-   only its own line (review r6, F6.4).
+   only its own line.
 4. Read each installed mod from the active generation with `Mod::read`, compile its `logic.wasm` when
    `logic()` is `Some`, and build the registry (section 6.4). A mod that fails to
    load keeps its record and gets `error`; the host still opens.
@@ -262,7 +262,7 @@ publisher is the release's. `binds` (step 5, serde default `[]`, so a step 4
 file reads unchanged and `watane_installed` stays 1) lists the mod's binds
 in the JSON form of `Bind` (2.4), the same in `/api/plan` and `/api/mods`. Recovery checks that its publisher and slug
 form the saved identity. It repacks release folders with source included,
-so a package that shipped source keeps the same hash (Q26). Local folders
+so a package that shipped source keeps the same hash. Local folders
 still use `pack(dir, false)`. `consents` (step 11, serde default `[]`, so an older file reads unchanged
 and `watane_installed` stays 1) lists the consents the mod holds as an
 origin client (19.7; omitted from the file while empty): `{"kind":"workspace","via":"<identity>","folder":"<canonical path>"}`,
@@ -314,7 +314,7 @@ identity: the second is an update of the first.
    candidates are the mods with slug `provider.slug` and publisher
    `provider.publisher` that have an interface `I` with
    `interface.satisfied_by(I)`: `I` in `world().exports` for `Call`, in
-   `world().events` (an outlet) for `Subscribe`. Step 5: when a bind of
+   `world().events` (an outlet) for `Subscribe`. when a bind of
    this consumer names `provider` and its `to` is installed or in the plan,
    the candidates are only the mod with identity `to` (4.5). In a preview
    the publisher is not compared: every mod with that slug and interface
@@ -323,7 +323,7 @@ identity: the second is an update of the first.
      `release` = `<publisher>/<slug>@<version of interface>` when the
      publisher is set). Two or more: `ambiguous_provider`. One: a link.
 8. Refuse a cycle of call links across the whole catalog (`cycle`, with
-   the path, first name repeated at the end). Step 9: a subscription link
+   the path, first name repeated at the end). a subscription link
    to an outlet in the provider's `world().collects` is an edge from the
    provider (the collector) to the subscriber, because a collect calls
    into the subscriber while the collector's lock is held (6.6). Other
@@ -375,7 +375,7 @@ supplies, providers included.
 Each serializes its catalog write and registry swap under the catalog
 mutex. Install serializes confirmation requests separately. A lifecycle
 write invalidates an outstanding plan, including while consent is pending.
-Install checks the generation again before committing (Q24).
+Install checks the generation again before committing.
 
 - `disable`: `enabled = false`. The mod gets no call, no tool and no
   delivery; a consumer's call into it fails with `not_granted` ("provider
@@ -395,7 +395,7 @@ Install checks the generation again before committing (Q24).
 - `grant` and `revoke`: only for a grant in `mod.grants()`, else
   `not_declared`; they set `granted`. The app calls them in process after
   the participant acted, so the host asks nothing.
-- Step 11 (19): `disable`, `remove`, an update and a `revoke` of `ClaudeCode`
+- `disable`, `remove`, an update and a `revoke` of `ClaudeCode`
   or `ClaudeCodeShell` end the streams and close the handles that depended on
   the mod or the grant, also those whose origin client it is (`gone`; 19,
   Terms; 19.2, 19.5). A disabled mod's own timers wait and a removed mod's are
@@ -404,11 +404,11 @@ Install checks the generation again before committing (Q24).
   the origin of every other mod's timer that carries the removed mod's identity
   to that timer's own mod: a local mod's identity is `local/<slug>`,
   so a later local mod with the same slug has the same identity and must not
-  find the removed mod's authority waiting in a timer (S62). `remove`, a
+  find the removed mod's authority waiting in a timer. `remove`, a
   `grant` of `Manage` and an update whose approval grants `Manage`, drop the names `<local>_…` of that mod (3.2: no `_` in
   a local name) from the `functions` of every stored toolset consent (19.5,
   19.7), in the same write, so that a later mod under that local name, or a
-  mod that became a manager, reaches no agent until a new consent (S65).
+  mod that became a manager, reaches no agent until a new consent.
   `remove` runs in this order: the catalog change, then everything that
   protects authority (the streams end, the timers are rewritten, the state is
   deleted), then the folder; a failure of a later step is reported and undoes
@@ -419,7 +419,7 @@ Install checks the generation again before committing (Q24).
   consent)` removes one consent, like `revoke` for a grant, and ends its
   dependent streams and closes its dependent handles (19.7). A consent is
   given only through `Confirm::consent`; the app never writes it.
-- Step 10: a manager's `disable` and `withdraw` (6.10) call `disable` and
+- a manager's `disable` and `withdraw` (6.10) call `disable` and
   `revoke` here, so the same rules hold; it reaches `enable`, `grant` and
   `remove` only through a request that the app decides.
 
@@ -476,7 +476,7 @@ Realises: HOST-F-21, HOST-F-28, HOST-F-40, HOST-F-41
 `check_component`. Rule `parts` gives F-RUN-1: at least one part, at most
 one page and one logic part.
 
-### 5.2 Release (stage 8)
+### 5.2 Release
 
 `Source::Release { package, entry }` takes a `Package` and an `Entry`. Their
 only constructors are the checked decoders of `pkg` and `log`, so the
@@ -494,7 +494,7 @@ with its check:
 The release is `ReleaseRef { publisher: PublisherKey::from_bytes(*entry.author().as_bytes()), slug: body.slug, version: body.version }`.
 `mismatch` makes sure the unpacked mod has that slug and version, so the
 ref names this package. The plan entry gets this `release` and its
-publisher. Withdrawals and forks are checked by `dist` (step 4).
+publisher. Withdrawals and forks are checked by `dist`.
 
 ### 5.3 Import check
 
@@ -506,7 +506,7 @@ component against `mod.world()`. Allowed imports:
   `wasi:sockets` interfaces at `0.2.x`;
 - `wasi:http/*@0.2.x` is not linked; pkg refuses the import at `Mod::read`;
 - `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
-  `watane:host/manage@0.1.0` only if `world().manage` (step 10);
+  `watane:host/manage@0.1.0` only if `world().manage`;
   `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
@@ -516,7 +516,7 @@ component against `mod.world()`. Allowed imports:
   `result<list<T>, code>` (collect) in the async model (pkg 4.5, 4.7).
   Here `code` is `watane:host/refusal@0.2.0.code`; the host checks the
   compiled result shape and refusal code again at load, also when pkg
-  admitted the folder: pkg compares only the async flag (R1.3);
+  admitted the folder: pkg compares only the async flag;
 - an interface in `world().calls`;
 - for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
   provider export is `async`. A world with a `mods:*` Call import has no
@@ -529,7 +529,7 @@ component against `mod.world()`. Allowed imports:
   including a different named host resource, fails link computation with
   `no_function` (404); an unbound link remains `not_granted` at call time
   (6.6, 6.7);
-- step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
+- `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
   `world()` holds `Grant::ClaudeCode`, `claude-code-shell` only if it holds
@@ -582,8 +582,8 @@ Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can
 | `disable(local)` | reduction | `Host::disable` (4.4), after `Confirm::reduced` (12.1); a disabled mod stays disabled (ok), outside a preview install of its folder (4.3) | `no_mod` |
 | `withdraw(local, grant)` | reduction | `Host::revoke` (4.4), after `Confirm::reduced`; an ungranted grant stays ungranted (ok) | `no_mod`, `not_declared` |
 | `close-page(local)` | reduction | `Confirm::reduced` with `ClosePage`: the app closes the mod's window, if one is open; the host itself has nothing to close | `no_mod` |
-| `open-page(local)` | direct (Q31) | `Confirm::reduced` with `Reduction::OpenPage`: the app opens or focuses the window `mod-<local>`, and opens none while a consent request is open; the call gives no authority | `no_mod`, `bad_request` (the mod is off or has no page) |
-| `request-install(release, link)` | request | asks the app to install the release (`Ask::Install`); a `link` of a channel the home does not read gets a first consent to read it (Q30, app 17.3) | `bad_request`, `request_open`, `refused` |
+| `open-page(local)` | direct | `Confirm::reduced` with `Reduction::OpenPage`: the app opens or focuses the window `mod-<local>`, and opens none while a consent request is open; the call gives no authority | `no_mod`, `bad_request` (the mod is off or has no page) |
+| `request-install(release, link)` | request | asks the app to install the release (`Ask::Install`); a `link` of a channel the home does not read gets a first consent to read it (app 17.3) | `bad_request`, `request_open`, `refused` |
 | `request-update(local)` | request | asks the app to install the update that it offers for the mod (`Ask::Update`) | `no_mod`, `request_open`, `refused` |
 | `request-enable(local)` | request | asks to enable a disabled mod (`Ask::Enable`) | `no_mod`, `bad_request` (enabled), `request_open`, `refused` |
 | `request-grant(local, grant)` | request | asks to give a declared, ungranted grant (`Ask::Grant`); `picked-folder` is refused even when declared, because only native app details can reattach it | `no_mod`, `not_declared` (also `picked-folder` request), `bad_request` (granted), `request_open`, `refused` |

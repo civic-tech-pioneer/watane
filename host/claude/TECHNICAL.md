@@ -5,7 +5,7 @@ How the claude capability of `host` works today: running Claude Code for a mod: 
 citation anywhere in `host` resolves without naming this file; [the index](../TECHNICAL.md) maps each
 number to its capability.
 
-## 19.3 Claude Code (H2)
+## 19.3 Claude Code
 
 Realises: HOST-F-66, HOST-F-67, HOST-F-71, HOST-F-74
 
@@ -170,7 +170,7 @@ characters of the tool results (the diagnostics case: all of them), with
 `srt.<token>`, a proxy URL's user part and `Proxy-Authorization:` values
 replaced by `<redacted>`.
 The probe sees listener arrivals until it shuts down.
-Accepted risk (S244 review R1.2, deputy): each egress case first runs its
+Accepted risk (deputy): each egress case first runs its
 command unsandboxed and waits a fixed time for the listener to count an
 arrival; if the runner delays accepting or handling that connection past the
 wait, the control fails and the probe fails falsely (never passes falsely).
@@ -190,7 +190,7 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 
 S404 closes A3.2: install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
 
-**Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
+**Protected reads** (Q42 closed by S220, Q41: the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the
 stream reads whatever the agent prints; so the workspace refusals below do
 not keep a credential from a mod on their own. Three rules do:
@@ -311,9 +311,9 @@ not keep a credential from a mod on their own. Three rules do:
 |---|---|
 | `control_request` `can_use_tool` | `{"type":"ask","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
 | `control_request` `hook_callback` (PreToolUse) | `{"type":"check","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
-|  | (review r1 of S100) An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path` (S100's third adversary pass); an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (S100's fourth pass: `claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15; the H2 wire form, agreed by the deputy on PR #15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
+|  | An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path` (S100's third adversary pass); an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (S100's fourth pass: `claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15; the H2 wire form, agreed by the deputy on PR #15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
 |  | (S100's foreman) The host id is a decimal counter from `"1"` per stream, one count for asks and checks. An ask's `tool` and `input` are the request's `tool_name` and `input`; a check's are its `input.tool_name` and `input.tool_input`; `tool_use_id` is the request's `tool_use_id` for both. A `tool` that is not a string or an `input` that is not an object is answered deny at once and pushes nothing, as a missing `tool_use_id` is |
-| a line whose top-level `type` is a watane item type that can share the stream: `ask`, `check`, `ask-resolved`, `initialized`, `wrapped`, `consent-pending`, and the checked provider's `verdict` and `checking` | never passed through (Q36, option 1): the line goes on the stream as `{"type":"wrapped","line":"<the line as a JSON string>"}`, so that no `claude` line can pass as a host item |
+| a line whose top-level `type` is a watane item type that can share the stream: `ask`, `check`, `ask-resolved`, `initialized`, `wrapped`, `consent-pending`, and the checked provider's `verdict` and `checking` | never passed through (option 1): the line goes on the stream as `{"type":"wrapped","line":"<the line as a JSON string>"}`, so that no `claude` line can pass as a host item |
 | a line that is not UTF-8, is not one JSON object, or has a duplicate top-level key | `{"type":"wrapped","line":"<the line as a JSON string>"}`, the bytes decoded with U+FFFD for the invalid ones |
 | `control_cancel_request` | never pushed. When its `request_id` is that of an open ask or check, the host closes it with `ask-resolved {by: cancelled}`; any other cancel does nothing (S100's foreman) |
 | any other line | the line unchanged |
@@ -336,12 +336,12 @@ not keep a credential from a mod on their own. Three rules do:
    `cancelled` (`claude` sent a `control_cancel_request` for it, or the
    consumer's `interrupt` ended its turn, step 5). Each ask or
    check gets exactly one `ask-resolved`, and a later answer to it is
-   `unknown-ask` (Q36).
+   `unknown-ask`.
 5. Writes to stdin are only these; after `initialize`, none is written until the answer to it has passed step 2 (not until `system/init`), then they go in queue order, and none if step 2 fails:
 
 | Operation | Written | Rule |
 |---|---|---|
-| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
+| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone |
 | `compact` | a `user` message `/compact` | – |
 | `answer` to an ask | `control_response` `{behavior: allow, updatedInput}` or `{behavior: deny, message}` | `none` refused `not-allowed-here`; `allow(none)` sends the original input; a changed input only for `AskUserQuestion` and `ExitPlanMode`, else refused `not-allowed-here` |
 | `answer` to a check | `{}` for `none`; `{hookSpecificOutput: {hookEventName: PreToolUse, permissionDecision: deny, permissionDecisionReason}}` for `deny` | `allow` refused `not-allowed-here` |
@@ -353,7 +353,7 @@ not keep a credential from a mod on their own. Three rules do:
    {by: expired}` and nothing is written to stdin for it. A second
    answer, or an answer to an ask or check that is closed, is `unknown-ask`.
    No ask or check is opened before the `system/init` line has passed step 3
-   (review r1 of S100): a `can_use_tool` or `hook_callback` that comes before it is
+  : a `can_use_tool` or `hook_callback` that comes before it is
    answered deny at once and pushes nothing. Before the answer to `initialize` has
    passed step 2 nothing is written to stdin, so the deny for a request that comes
    then is queued and written first, before any other line, once step 2 passes; if
@@ -365,7 +365,7 @@ not keep a credential from a mod on their own. Three rules do:
    `control_cancel_request` or an `interrupt` that acts at or after an ask's or
    check's `expires-at` finds it expired first: the ask gets its single expiry deny
    and `ask-resolved {by: expired}`, never the interrupt's deny or `cancelled`
-   (review r2, F2.2). An
+  An
    `ask-resolved {by: answered}` is pushed only after its line was written to
    `claude`'s stdin; a write that fails (stdin closed) pushes no `answered`, and
    the stream ends as the process does. The end of a run is bounded (review r2,
@@ -376,7 +376,7 @@ not keep a credential from a mod on their own. Three rules do:
    room in short slices and gives up at that second bound, so a stray process that
    keeps the pipe open cannot hold the writer. The bound is checked before every
    write call, whatever the last one returned (a partial write, `EINTR`, the next
-   queued line), so no write starts after it (review r3, F3.1). If the host cannot
+   queued line), so no write starts after it. If the host cannot
    make its write end non-blocking, the start ends `failed("stdin")` before any line
    is written (fail closed). The `ask-resolved` items that close asks and checks are
    host items, few and small (one per ask or check), and wait on neither the stream
@@ -385,7 +385,7 @@ not keep a credential from a mod on their own. Three rules do:
    budgets when its ask or check opens, which is refused `full` when item and reserve
    do not fit; the close takes the reserve, and the stream's end frees what is left.
    So the end of a run never waits on a consumer that stopped reading or on a budget
-   (review r3, F3.2). The budget check, the enqueue and the reserve of an ask or
+  The budget check, the enqueue and the reserve of an ask or
    check are one step under one lock: a stream that ends meanwhile takes nothing
    from the budgets. While an ask or check is open, the input the host keeps of it
    counts against its origin client's and the host's byte budgets, beside its close
@@ -411,17 +411,17 @@ not keep a credential from a mod on their own. Three rules do:
    chain's log is held, the wake is owed, not dropped: the hub's own worker runs
    the check as soon as it can take the gate (holding no other lock first), so a
    drained stream's producer is woken within that wait, never only at the
-   holder chain's end (review r6, validator). A close and a chain's end
+   holder chain's end (validator). A close and a chain's end
    (commit or rollback) run that check for the waiting producers (review r5 and r6). The input an open ask or check keeps is held as the bytes of its JSON
    text, not as a parsed value, and counted by that length, so the count is what
-   the host holds; it is parsed again when needed (S100-CAP). When `claude` exits,
+   the host holds; it is parsed again when needed. When `claude` exits,
    the waiter kills what is left of its group while the exited process is not yet
    reaped (its pid still held), clears the recorded group, and only then reaps it;
    every other kill of the group (`stop()`, the end of the run) goes through that
    record under one lock, so no kill follows the reap and a pid reused since is
-   never killed (S100-CAP). The same holds for the version probe (`claude
+   never killed. The same holds for the version probe (`claude
    --version`): its group is killed, if at all, before its child is reaped, never
-   after (S100-CAP, item 5).
+   after (item 5).
    Every line the writer reported written
    has its `ask-resolved {by: answered}` pushed before `ended`; a write that did not
    complete (failed, or given up) pushes none, and none is pushed after the stream
@@ -471,7 +471,7 @@ sets `unsafe_code = "deny"`. `watane-log-windows-fs` allows its Windows FFI.
 The app crate has its own lint table without `unsafe_code`; review confines
 its `unsafe` to the test driver (spec/TECHNICAL 2; app/TECHNICAL 10). Host kills a group
 with `rustix::process::kill_process_group` (SIGKILL), only for a pgid above 1
-(review r3, F3.6). A line over 4 MiB
+A line over 4 MiB
 ends the stream `failed`. `claude-code-shell.start` requires a `sandbox` object
 with `enabled: true` and optionally `network.allowedDomains` (at most 64 plain
 domain names). It refuses unknown and host-owned settings. The host enables
@@ -514,7 +514,7 @@ checks of the table above are made at the call.
     new scratch folder and its row; if stopped, it deletes that one folder and that one row
     (never the owner's other rows) and the stream ends `gone`. A preview's home goes with
     the preview.
-  - **Picked folders** come with the workspace consent (stage A3, S103). A
+  - **Picked folders** come with the workspace consent. A
     `workspace` or `extra-workspaces` value that is not a scratch value is an
     absolute path. At the call the host resolves it (canonical, symlinks resolved,
     it must exist and be a folder) and checks it against the refusals of "Picked

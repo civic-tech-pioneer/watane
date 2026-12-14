@@ -40,7 +40,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 - **HOST-F-40** Before a plan with a package of another participant, the host must check the signature of its release, that the release names the hash of this package, and that slug and version agree. If a check fails, then the host must refuse and name the check. Traces: F-INST-6, F-QUAL-3, J3.
 - **HOST-F-41** The host must mark a mod of another participant with its publisher, and the mod of each release only once per identity. Traces: F-INST-1, F-APP-5.
-- **HOST-F-42** (step 4) The host must keep the release of each installed mod, so that `dist` and the app can compare it with updates and withdrawals. Traces: F-INST-7, F-INST-8.
+- **HOST-F-42** The host must keep the release of each installed mod, so that `dist` and the app can compare it with updates and withdrawals. Traces: F-INST-7, F-INST-8.
 
 ### 2.4 Installed mods (serves V1, V5)
 
@@ -51,7 +51,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ### 2.5 Binds (serves V2)
 
-- **HOST-F-43** (step 5) A link must name its provider by local name, so that a provider that the participant picks can be bound. Traces: F-BUILD-3.
+- **HOST-F-43** A link must name its provider by local name, so that a provider that the participant picks can be bound. Traces: F-BUILD-3.
 - **HOST-F-44** When the app plans with a bind, the host must link that consumer to the picked mod in place of the provider that `deps.json` names, only if the picked mod has the same slug and offers every interface that the consumer needs, must ask the participant for every new bind, and must keep the bind across updates of the consumer until the picked mod is removed, which deletes the bind. Traces: F-BUILD-3, J5.
 - **HOST-F-45** In a preview, the host must link a provider by slug and interface, whatever its publisher. Traces: F-BUILD-2, W27.
 
