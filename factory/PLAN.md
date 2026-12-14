@@ -62,13 +62,6 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S521: host guard (#763) and its delivery flake (#767)
-Guard slice, allowed while the main line waits on watane#742 ("guards still go in", 2026-12-05). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (fixes the code to the spec it already states).
-1. watane#763 holds: a mod that calls a provider's emit and then never returns (ignoring on-cancel) no longer stalls that provider's other emitting calls or starves its other subscribers, as spec/TECHNICAL.md states for delivery; the adversary's red test from S502 r2 (PR #761) passes, named for the issue.
-2. watane#767 is fixed at its cause or diagnosed: `s466::regress_s502_two_detached_loops_of_one_emitter_deliver_every_event` passes repeated runs on Linux, macOS and Windows CI; the cause is stated in the PR.
-- Touches: `host/src/runtime/call.rs` (Deliveries drain/finish) and the host tests that pin it; no WIT or API change.
-- Protects: *guard*. PR body: `Fixes #763`, `Fixes #767` (or `Refs` with what is open). No other upkeep items join it.
-
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 done (#525), S432 done (#547): done (2026-12-09).
 Part, verbatim: "the host surface for ST7a: a mod can be granted the host's environment variables under a stated prefix, never a variable the host itself uses (D22, F-VAULT-5); a calling mod can state a request scope for an interface it calls, which the participant sees and grants or withholds together with the call grant, and the provider reads, for each call, the scope approved for that caller, empty when none (D23, F-VAULT-4); each shown at install and in the manager, withdrawable; a preview gets fixture variables and a fixture scope. watane treats the scope as opaque and holds no vault semantics. Requirements: F-VAULT-4, F-VAULT-5"
