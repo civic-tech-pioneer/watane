@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 
+static DETACHED_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
@@ -60,6 +62,7 @@ async fn s466_async_subscriber_calls_provider_and_hears_commits() {
 
 #[tokio::test]
 async fn s502_detached_nested_write_does_not_stall_later_delivery() {
+    let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
@@ -118,6 +121,7 @@ async fn s502_detached_nested_write_does_not_stall_later_delivery() {
 
 #[tokio::test]
 async fn s502_detached_event_only_commit_delivers_without_later_emission() {
+    let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
@@ -176,6 +180,7 @@ async fn s502_detached_event_only_commit_delivers_without_later_emission() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn adv_s502_detached_commits_spawn_unbounded_threads() {
+    let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
@@ -239,6 +244,7 @@ async fn adv_s502_detached_commits_spawn_unbounded_threads() {
 
 #[tokio::test]
 async fn regress_s502_two_detached_loops_of_one_emitter_deliver_every_event() {
+    let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
@@ -290,6 +296,7 @@ async fn regress_s502_two_detached_loops_of_one_emitter_deliver_every_event() {
 
 #[tokio::test]
 async fn adv_s502_two_detached_jobs_on_one_emitter_both_drain() {
+    let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
