@@ -5,8 +5,12 @@ JSON results are the product: a coding agent reads them and acts alone.
 
 ## Read in this order
 
-1. `VISION.md` (short), then `FUNCTIONAL.md` (requirements, scenarios).
-2. `TECHNICAL.md`: how each part works today. `NOTES.md` is a record of how it was built.
+1. `VISION.md` (short), then `FUNCTIONAL.md` and `TECHNICAL.md`: the index. They map each
+   capability (`make`, `home`, `share`, `release`, `fakes`) to its folder, its code and its
+   section numbers, and hold what spans the capabilities.
+2. The capability folders a task touches: `VISION.md` (its charter), `FUNCTIONAL.md`
+   (requirements, scenarios), `TECHNICAL.md` (how it works today). A `TECHNICAL n.m` number
+   lives in exactly one of them. `NOTES.md` is a record of how dev was built.
 3. `../spec/` for the whole; `../pkg/`, `../host/`, `../app/` for the
    items of `TECHNICAL.md` section 14.
 
