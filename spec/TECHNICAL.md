@@ -351,7 +351,8 @@ the errors are in `host/TECHNICAL.md` 19.
   ends, the host closes each stream end it returned to that caller, so the callee's next
   write fails, and sets the call's cancellation signal (`caller.cancelled()`,
   `caller.on-cancel()`; host 6.6 step 7). A callee that honours the signal ends its turn; one that
-  ignores it runs until it returns, holding only its own instance (section 6, Not protected). A
+  ignores it runs until it returns, holding its own instance and, for a nested emit chain, the
+  provider delivery queues described in section 6, Not protected. A
   cancellation by another mod never traps the callee or drops its store (host 6.7, rule 3).
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
@@ -455,13 +456,14 @@ Not protected in the first version:
   and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
   step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51
   cannot close that end without fabricating a value or ending the whole instance. A mod that ignores the cancellation signal keeps its own task running until it returns or
-  the person disables it; it holds only its own instance. A cancellation by another mod never traps the
+  the person disables it; it holds its own instance and may hold a provider's delivery queue as described below. A cancellation by another mod never traps the
   callee (host 6.7, rule 3). A refused nested call may leave pending tasks in several mod instances,
   each until it returns or its mod is disabled. A3 builds what this entry describes.
+- A mod that holds a nested emit chain open also holds the delivery queue of each provider whose event it caused.
 - Host refusal with a WIT error (host 6.7, rule 1): a guest that receives the
   error can run on despite its caller's call having failed and its cancellation
-  signal being set. It holds only its own instance, as a callee that ignores
-  cancellation does. The host fences its later imports and drops its
+  signal being set. It holds its own instance, and a nested emit chain can also
+  hold provider delivery queues as above. The host fences its later imports and drops its
   uncommitted transaction, so the task cannot commit or deliver a successful
   result; the person can disable the mod to end its instance.
 - Parked nested refusal (host 6.2): a refused nested call holds its lifted arguments on the host until its task ends, so a hostile mod can hold about 48 host bytes per refused list byte many times over until the person disables it.
@@ -483,7 +485,7 @@ Not protected in the first version:
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
   is device use, which V5 leaves to quitting watane and removing the mod.
-- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or, through a link made before S466, answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
+- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A detached event drainer can stay parked while other emitters keep their queues nonempty; up to one thread per detached emitter then retains a Host reference until all emitter queues empty. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or, through a link made before S466, answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
 - P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. Displayed control and backslash escapes still leave lookalike escape sequences, combining marks, and Unicode normalization forms that can make different scopes look alike; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
 - P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
 - P22 consent races: a manager re-grant checks the displayed Call and scope before granting, but the check and grant are not atomic; an update can commit between them. A Call withdrawn while an update consent is open may be checked in that consent and granted again when the participant approves it.

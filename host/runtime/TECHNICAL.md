@@ -641,7 +641,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    A callee that honours the signal ends its turn, so dropping a caller's call ends the
    turn for every mod that honours it. The agentic-harness kernel must honour it; watane-dev's
    fakes and contract tests check that a mod's turn ends on the signal. A callee that
-   ignores it runs until it returns, holding only its own instance; the backstop is the
+   ignores it runs until it returns, holding its own instance and potentially a
+   nested emit chain's provider delivery queues (spec 6, Not protected); the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
    (spec 6, Not protected). The host never traps or drops a store for a cancellation
    (6.7, rule 3).
@@ -734,7 +735,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    stays pending. The host fails the task's call for its caller with the exact
    refusal code, applies the rollback, signal, close, abort and later-import
    fence of rule 1, and propagates that code through each nested caller.
-   The pending task holds only its own instance (spec 6, Not protected).
+   The pending task holds its own instance and, for a nested emit chain, can
+   hold its providers' delivery queues (spec 6, Not protected).
 3. No refusal and no cancellation traps the task or drops its store, whatever
    another mod does. The host still runs that mod for its other calls; the
    same instance serves its other tasks and a later
