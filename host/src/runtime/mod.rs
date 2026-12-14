@@ -47,8 +47,6 @@ pub(super) struct CallFrame {
     /// the guest rearms the same id and due millisecond before it returns.
     firing_consumed: bool,
     invocation: call::Invocation,
-    /// Marks a subscriber export complete before its actor sends the reply.
-    completion_token: Option<Arc<std::sync::atomic::AtomicBool>>,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,
     pub(super) refusal: Arc<Refusal>,

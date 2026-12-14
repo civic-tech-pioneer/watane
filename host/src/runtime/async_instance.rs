@@ -4,7 +4,6 @@ use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use wasmtime::Engine;
@@ -760,14 +759,10 @@ fn drive(
                             } else {
                                 Some(gate.lock().await)
                             };
-                            let completion_token = frame.completion_token.as_ref().map(Arc::clone);
                             let outcome = call_one(
                                 accessor, instance, function, params, *frame, finished, commit,
                             )
                             .await;
-                            if let Some(token) = completion_token {
-                                token.store(true, Ordering::Release);
-                            }
                             let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
                             let trap_message =
                                 outcome.as_ref().err().map(|(e, _)| e.message.clone());

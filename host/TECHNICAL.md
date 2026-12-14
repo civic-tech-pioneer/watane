@@ -222,9 +222,7 @@ pub struct ReadyMod { pub local: LocalName, pub page: Option<String> }
 Product callers pass `Limits::default()` to `Host::open`; tests lower one.
 
 `call_async` returns only after its worker releases every host reference,
-including those of the event deliveries it waits for. A later delivery accepted
-into a busy subscriber's lane (9.2) is not waited for; that queued work keeps
-a host reference until it runs or is dropped. Within the shutdown
+including those of the event deliveries it waits for. Within the shutdown
 bound of 12.2 (5 s in all: routers get 4 s, then connections, requests and
 blocking work get the rest), `Served::shutdown` waits for them to release
 their host references. If they finish within that bound, dropping the last
@@ -1489,7 +1487,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    A callee that honours the signal ends its turn, so dropping a caller's call ends the
    turn for every mod that honours it. The agentic-harness kernel must honour it; A5's
    fakes and contract tests check that a mod's turn ends on the signal. A callee that
-   ignores it runs until it returns, holding only its own instance; the backstop is the
+   ignores it runs until it returns, holding its own instance and potentially a
+   nested emit chain's provider delivery queues (spec 6, Not protected); the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
    (spec 6, Not protected). The host never traps or drops a store for a cancellation
    (6.7, rule 3). A3 builds the signal and proves it on 51.0.1.
@@ -1582,7 +1581,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    stays pending. The host fails the task's call for its caller with the exact
    refusal code, applies the rollback, signal, close, abort and later-import
    fence of rule 1, and propagates that code through each nested caller.
-   The pending task holds only its own instance (spec 6, Not protected).
+   The pending task holds its own instance and, for a nested emit chain, can
+   hold its providers' delivery queues (spec 6, Not protected).
 3. No refusal and no cancellation traps the task or drops its store, whatever
    another mod does. The host still runs that mod for its other calls; the
    same instance serves its other tasks and a later
@@ -2319,49 +2319,15 @@ compatible version: an older subscriber keeps its link and an event for a
 function it does not export is undelivered and logged. A disabled subscriber
 or one without a granted subscription still vetoes an incompatible provider
 update, as a call link does.
-The host awaits a subscriber's task for the first active delivery of a call.
-When a subscriber export has committed but its worker is still draining
-follow-on events, the first queued successor counts for its emitting call;
-the actor marks that completion before sending its worker reply. Later work
-behind that successor does not hold its emitting calls. Each subscriber has
-one worker and receives events in commit
-order; no order is promised across subscribers. The queue lock numbers event
-commits across emitters. At commit the host records each event's possible
-subscribers by local name and install generation, including disabled or
-ungranted links. A drainer selects the oldest ready emitter head whose possible
-subscribers do not overlap an earlier undelivered event for that subscriber.
-Queued events behind a skipped emitter head block only commits later than
-themselves. A later root can dispatch a ready foreign job's head before its
-own. It queues that head into
-subscriber lanes without waiting for a held foreign subscriber.
-Only one drainer dispatches a head to subscriber lanes at a time. An event
-from `state.commit` becomes ready after its state and effects locks release;
-an event at task return becomes ready after that invoke releases its locks.
-An unready head delays a later event only for subscribers that could hear
-both; disjoint subscribers progress. At dispatch, the host rechecks the
-current link, grant, enabled state and install generation. A subscriber linked
-after commit receives no older queued event. An update or reinstall changes
-the install generation, so the new version drops an event committed for the
-old version without a separate log line. This dispatch check does not revoke
-work already admitted to a held lane on its old snapshot. A held subscriber
-occupies only its own lane, so other subscribers and later emitting calls progress.
-Each lane holds at most 256 waiting deliveries, and the host runs at most 256
-subscriber workers. When a lane is full or no worker can start, the host drops
-that subscriber's later delivery and logs a `limit` failure; the event still
-reaches other subscribers. The per-call hop and delivery limits of 6.2 also
-apply. A nested call does not drain deliveries of its own events;
+The host awaits the subscriber's task before a delivery or collect counts as
+done. One emitter's deliveries run one at a time in commit order, without
+polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
 wait cycle (S434 2.2). S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter. A background drainer takes any ready queue head,
-regardless of emitter or job. If no head can dispatch yet, it waits for the
-readiness notification and tries again. It exits only
-after the event queues are empty; a later detached commit starts it again.
-A nested provider's or collect responder's committed events become ready when
-that invoke releases its locks, even if the calling subscriber remains
-active. Readiness is scoped to the invoke, so overlapping nested invokes do
-not release each other's events. Subscriber workers revisit ready events after
-each delivery. No delivery has a timeout.
+regardless of emitter or job, and waits when no head is ready or a subscriber
+does not return. It preserves commit order and has no delivery timeout.
 The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
 that fails to start leaves its queue waiting for a later detached commit; a host
 panic in a drainer can poison the pending lock or leave an emitter active, so
