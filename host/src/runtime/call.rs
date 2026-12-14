@@ -2176,9 +2176,11 @@ impl Deliveries {
     }
 
     fn drainer_failed(&self, local: &LocalName) {
-        if let Ok(mut pending) = self.pending.lock()
-            && let Some(emitter) = pending.emitters.get_mut(local)
-        {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(emitter) = pending.emitters.get_mut(local) {
             emitter.background_running = false;
         }
     }
