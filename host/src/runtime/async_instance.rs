@@ -1,6 +1,9 @@
 //! One long-lived component instance and task-group context per mod (TECHNICAL 6.5, 6.6).
 
-use super::{CallFrame, Compiled, Function, limits, linker};
+use super::{
+    CallFrame, Compiled, Function, limits, linker,
+    relay::{Relay, Wire},
+};
 use crate::{CallCode, CallError, CallInterrupt, Host};
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -29,6 +32,12 @@ impl Drop for CancelOnDrop {
 /// A returned value is passed on only after its task's writes have committed.
 pub(super) struct AsyncReturn {
     pub values: Vec<Val>,
+    pub timer_requested: bool,
+}
+
+/// A nested result that contains only store-independent wire values.
+pub(super) struct WireReturn {
+    pub values: Vec<Wire>,
     pub timer_requested: bool,
 }
 
@@ -328,6 +337,13 @@ enum Command {
         commit: Commit,
         reply: tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>,
     },
+    CallWire {
+        function: Function,
+        params: Vec<Wire>,
+        frame: Box<CallFrame>,
+        commit: Commit,
+        reply: tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>,
+    },
     Stream {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<ByteStream, CallError>>,
@@ -358,6 +374,7 @@ type PendingCalls =
 #[derive(Debug, Default)]
 pub(crate) struct AsyncInstances {
     actors: Mutex<HashMap<String, Actor>>,
+    relay: Arc<Mutex<Relay>>,
 }
 
 #[derive(Debug)]
@@ -379,6 +396,83 @@ impl Actor {
 impl AsyncInstances {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(super) fn relay(&self) -> &Arc<Mutex<Relay>> {
+        &self.relay
+    }
+
+    /// Only a caller that has already built a fenced nested CallFrame may use
+    /// this entry. Resource arguments are lowered by the maker actor.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the first call starts a mod's actor"
+    )]
+    pub(super) async fn invoke_wire(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: String,
+        interrupt: Arc<CallInterrupt>,
+        function: Function,
+        params: Vec<Wire>,
+        frame: CallFrame,
+        commit: Commit,
+    ) -> Result<WireReturn, CallError> {
+        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let (reply, result) = tokio::sync::oneshot::channel();
+        let sender = self.actor_sender(engine, compiled, limits, &identity, interrupt, host)?;
+        sender
+            .send(Command::CallWire {
+                function,
+                params,
+                frame: Box::new(frame),
+                commit,
+                reply,
+            })
+            .map_err(|_| Self::ended())?;
+        result.await.map_err(|_| Self::ended())?
+    }
+
+    fn actor_sender(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: &str,
+        interrupt: Arc<CallInterrupt>,
+        host: std::sync::Weak<Host>,
+    ) -> Result<tokio::sync::mpsc::UnboundedSender<Command>, CallError> {
+        let mut actors = self.actors.lock().expect("async actor map lock poisoned");
+        match actors.entry(identity.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.get().sender.clone()),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+                let actor_identity = identity.to_owned();
+                let actor_interrupt = Arc::clone(&interrupt);
+                std::thread::Builder::new()
+                    .name("watane-async-mod".into())
+                    .stack_size(16 << 20)
+                    .spawn(move || {
+                        drive(
+                            engine,
+                            compiled,
+                            limits,
+                            interrupt,
+                            host,
+                            actor_identity,
+                            receiver,
+                        )
+                    })
+                    .map_err(CallError::internal)?;
+                entry.insert(Actor {
+                    sender: sender.clone(),
+                    interrupt: actor_interrupt,
+                });
+                Ok(sender)
+            }
+        }
     }
 
     #[expect(
@@ -721,6 +815,9 @@ fn drive(
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
         let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
+        let pending_wire: Arc<
+            Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>,
+        > = Arc::new(Mutex::new(HashMap::new()));
         let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
@@ -734,6 +831,102 @@ fn drive(
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
             while let Some(command) = commands.recv().await {
                 match command {
+                    Command::CallWire {
+                        function,
+                        params,
+                        frame,
+                        commit,
+                        reply,
+                    } => {
+                        let call_id = next_call;
+                        next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        pending_wire
+                            .lock()
+                            .expect("pending wire lock poisoned")
+                            .insert(call_id, reply);
+                        let pending_call = Arc::clone(&pending_wire);
+                        let gate = Arc::clone(&sync_gate);
+                        let finished = Arc::clone(&finished);
+                        let host = host
+                            .upgrade()
+                            .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
+                        let relay = Arc::clone(host.async_instances.relay());
+                        let maker = identity.clone();
+                        let exports: Vec<_> = compiled
+                            .resource_exports
+                            .iter()
+                            .map(|(ty, resource)| {
+                                let payload = relay
+                                    .lock()
+                                    .expect("relay lock poisoned")
+                                    .payload(&maker, resource);
+                                (*ty, payload)
+                            })
+                            .collect();
+                        accessor.spawn(async move |accessor| {
+                            let _sync = if function.ty.async_() {
+                                None
+                            } else {
+                                Some(gate.lock().await)
+                            };
+                            let outcome = accessor.with(|mut store| {
+                                let mut relay = relay.lock().expect("relay lock poisoned");
+                                params
+                                    .into_iter()
+                                    .map(|value| relay.lower_value(&mut store, &maker, value))
+                                    .collect::<wasmtime::Result<Vec<_>>>()
+                            });
+                            let outcome = match outcome {
+                                Ok(params) => {
+                                    call_one(
+                                        accessor, instance, function, params, *frame, finished,
+                                        commit,
+                                    )
+                                    .await
+                                }
+                                Err(error) => Err((CallError::internal(error), false)),
+                            };
+                            let outcome = match outcome {
+                                Ok(returned) => accessor
+                                    .with(|mut store| {
+                                        let mut relay = relay.lock().expect("relay lock poisoned");
+                                        returned
+                                            .values
+                                            .into_iter()
+                                            .map(|value| {
+                                                relay
+                                                    .lift_value(&mut store, &maker, value, &exports)
+                                            })
+                                            .collect::<wasmtime::Result<Vec<_>>>()
+                                            .map(|values| WireReturn {
+                                                values,
+                                                timer_requested: returned.timer_requested,
+                                            })
+                                            .map_err(CallError::internal)
+                                    })
+                                    .map_err(|error| (error, false)),
+                                Err(error) => Err(error),
+                            };
+                            let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
+                            let message = outcome
+                                .as_ref()
+                                .err()
+                                .map(|(error, _)| error.message.clone());
+                            if let Some(reply) = pending_call
+                                .lock()
+                                .expect("pending wire lock poisoned")
+                                .remove(&call_id)
+                            {
+                                let _ = reply.send(outcome.map_err(|(error, _)| error));
+                            }
+                            if trapped {
+                                return Err(wasmtime::Error::msg(
+                                    message.unwrap_or_else(|| "guest trapped".into()),
+                                ));
+                            }
+                            Ok(())
+                        })?;
+                    }
                     Command::Stop => break,
                     Command::Call {
                         function,
@@ -843,6 +1036,13 @@ fn drive(
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
+            let _ = reply.send(Err(error.clone()));
+        }
+        for (_, reply) in pending_wire
+            .lock()
+            .expect("pending wire lock poisoned")
+            .drain()
+        {
             let _ = reply.send(Err(error.clone()));
         }
         close_owned_v2(&host, &identity);

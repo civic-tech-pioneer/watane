@@ -52,6 +52,8 @@ pub struct PlanEntry {
     pub slug: Slug,
     pub name: String,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_methods_without_gone: Vec<String>,
     pub version: Version,
     pub publisher: Option<PublisherKey>,
     pub package: PackageId,
@@ -1046,6 +1048,7 @@ impl Catalog {
                 slug: installed.slug.clone(),
                 name: installed.name.clone(),
                 summary: installed.summary.clone(),
+                object_methods_without_gone: m.object_methods_without_gone().to_vec(),
                 version: installed.version.clone(),
                 publisher: installed.publisher.clone(),
                 package: installed.package.clone(),
@@ -1115,6 +1118,11 @@ impl Catalog {
                     slug: m.slug.clone(),
                     name: m.name.clone(),
                     summary: m.summary.clone(),
+                    object_methods_without_gone: Mod::read(
+                        &mods_root(home)?.join(m.local.as_ref()),
+                    )
+                    .map(|source| source.object_methods_without_gone().to_vec())
+                    .unwrap_or_default(),
                     version: m.version.clone(),
                     publisher: m.publisher.clone(),
                     package: m.package.clone(),

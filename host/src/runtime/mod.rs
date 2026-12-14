@@ -7,6 +7,11 @@ pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
 pub(crate) mod reader_stream;
+#[allow(
+    dead_code,
+    reason = "S524 actor routing integrates this store-boundary module in the next slice"
+)]
+pub(crate) mod relay;
 use crate::{CallCode, CallError, HostError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -131,6 +136,8 @@ pub(crate) struct Compiled {
     pre: InstancePre<Ctx>,
     functions: BTreeMap<String, Function>,
     host_exports: Vec<String>,
+    /// Mod-defined resource types exported by this component, before any store is entered.
+    resource_exports: Vec<(wasmtime::component::ResourceType, String)>,
     /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
     /// per-call store until the clean-break release.
     async_model: bool,
@@ -138,8 +145,7 @@ pub(crate) struct Compiled {
 
 /// A resource imported from a host interface has a different abstract Wasmtime
 /// type in each compiled component. Match its defining interface and name when
-/// checking a caller's import against a provider's export. Guest-defined
-/// resources deliberately have no name here and remain incompatible.
+/// checking a caller's import against a provider's export.
 fn host_resource_name(
     component: &Component,
     resource: wasmtime::component::ResourceType,
@@ -174,6 +180,33 @@ fn host_resource_name(
             };
             if found {
                 return Some(format!("{defining_interface}.{name}"));
+            }
+        }
+    }
+    None
+}
+
+fn linked_resource_name(
+    component: &Component,
+    resource: wasmtime::component::ResourceType,
+) -> Option<String> {
+    if let Some(name) = host_resource_name(component, resource) {
+        return Some(name);
+    }
+    let engine = component.engine();
+    let ty = component.component_type();
+    for (interface_name, item) in ty.imports(engine).chain(ty.exports(engine)) {
+        if !interface_name.starts_with("mods:") {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(interface) = item.ty else {
+            continue;
+        };
+        for (name, item) in interface.exports(engine) {
+            if let ComponentItem::Resource(found) = item.ty
+                && found == resource
+            {
+                return Some(format!("{interface_name}.{name}"));
             }
         }
     }
@@ -269,8 +302,8 @@ fn linked_resource_shape_is_valid(
 
 fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Component) -> bool {
     let same_resource = |a, b| {
-        let left = host_resource_name(caller, a);
-        left.is_some() && left == host_resource_name(provider, b)
+        let left = linked_resource_name(caller, a);
+        left.is_some() && left == linked_resource_name(provider, b)
     };
     let same_optional = |a: Option<Type>, b: Option<Type>| match (a, b) {
         (Some(a), Some(b)) => linked_type_matches(&a, &b, caller, provider),
@@ -723,10 +756,32 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let pre = linker::linker(engine, &component, m, async_model)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
+    let resource_exports = component
+        .component_type()
+        .exports(engine)
+        .filter_map(|(interface_name, item)| match item.ty {
+            ComponentItem::ComponentInstance(interface) if interface_name.starts_with("mods:") => {
+                Some(
+                    interface
+                        .exports(engine)
+                        .filter_map(move |(name, item)| match item.ty {
+                            ComponentItem::Resource(ty) => {
+                                Some((ty, format!("{interface_name}.{name}")))
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
     Ok(Some(Arc::new(Compiled {
         pre,
         functions,
         host_exports,
+        resource_exports,
         async_model,
     })))
 }
@@ -1333,6 +1388,24 @@ mod tests {
             &declaration(&guest_defined),
             &a,
             &guest_defined
+        ));
+        let another_guest = wasmtime::component::Component::new(
+            &engine,
+            source.replace("(eq $session)))", "(sub resource)))"),
+        )
+        .unwrap();
+        let guest_param = param(&guest_defined);
+        assert!(super::linked_type_matches(
+            &guest_param,
+            &param(&another_guest),
+            &guest_defined,
+            &another_guest
+        ));
+        assert!(super::linked_resource_declaration_matches(
+            &declaration(&guest_defined),
+            &declaration(&another_guest),
+            &guest_defined,
+            &another_guest
         ));
         let link = "mods:resource/api@0.1.0";
         assert_eq!(
