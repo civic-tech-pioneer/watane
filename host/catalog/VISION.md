@@ -1,4 +1,4 @@
-# host catalog: charter
+# host catalog: vision
 
 The catalog is the one place that knows which mods a home holds and what
 each of them may do.
@@ -14,7 +14,7 @@ confirmation, so that a call never finds two answers to "may it?".
 
 Information holder; coordinator of a plan from approval to install.
 
-## Goals served (host vision)
+## Goals served
 
 | Goal | How the catalog serves it |
 |---|---|
@@ -37,10 +37,10 @@ How the catalog is stored and kept consistent over a crash; how a plan is ordere
 
 ## Never
 
-- Never runs a mod or holds a mod's state: the runtime does.
-- Never asks the participant itself: the edge carries the confirmation, the app answers it.
-- Never fetches or signs a package: the caller supplies it (host vision).
-- Never grants on a manager's word alone: only the participant's confirmation adds a grant.
+- **host:VB7** Never runs a mod or holds a mod's state: the runtime does.
+- **host:VB8** Never asks the participant itself: the edge carries the confirmation, the app answers it.
+- **host:VB9** Never fetches or signs a package: the caller supplies it (host vision).
+- **host:VB10** Never grants on a manager's word alone: only the participant's confirmation adds a grant.
 
 ## Collaborators
 

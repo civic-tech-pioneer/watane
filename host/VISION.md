@@ -1,89 +1,69 @@
 # host: vision
 
-`host` is the one place that runs the installed mods together and guards
+`host` is the one place that runs the installed mods together and decides
 every authority they use.
 
 ## Why
 
 Mods are useful only together, and safe only when one party guards every
-authority. `host` is that party. It is the one program that loads a mod.
-The same code runs a preview for a maker and the home of a participant.
-Every call between a page, an agent, a mod and the device crosses `host`,
-and `host` decides each crossing from the grants that the participant
-approved.
+authority. `host` is that party: its row in the project TECHNICAL says it
+runs the installed mods together and guards every authority. The same
+part runs a preview for a maker and the home of a participant. Every call
+between a page, an agent, a mod and the device crosses `host`, and `host`
+decides each crossing from the grants that the participant approved.
 
 ## Role
 
-Service provider and enforcer: it runs mods, and it decides every crossing
-between them and the world.
+Controller and service provider.
 
-## Goals served (spec/VISION.md)
+## Goals served
 
 | Goal | How `host` serves it |
 |---|---|
 | V1 Own environment | A home starts empty and holds only the mods that the participant installed. |
-| V2 Stigmergy | Mods of different makers run together, wired through their WIT interfaces and events. |
+| V2 Stigmergy | Mods of different makers run together, wired through their interfaces and events. |
 | V3 Cheap making | A preview runs a mod seconds after its build, with the grants it declares, and gives the coding agent a toolset. |
-| V5 Safe by default | Sandbox, linker, origin, broker and toolset boundaries; nothing installs or gets a grant without the confirmation of the participant. |
-| V6 Chosen trust | `host` checks the signature and the package hash of each release, and trusts no web host. |
+| V5 Safe by default | Every mod runs confined, and nothing installs or gets a grant without the confirmation of the participant. |
+| V6 Chosen trust | `host` checks the signature and the package of each release, and trusts no web host. |
 
 ## Responsibilities
 
-Each line is held by one capability; the index FUNCTIONAL names it.
-
-- knows the homes, the installed mods, and their links, grants and binds (catalog);
-- decides a plan and does its install, only on the participant's confirmation (catalog);
-- does every run of mod code: sandbox, limits, state, calls and events between mods (runtime);
-- does every crossing from outside the mods: pages, tools, the local API, the confirmation asked of the app (edge);
-- does the work of a mod that lasts beyond one call or reaches outside: streams, timers, consents, HTTPS and accounts (agent);
-- does the running of Claude Code for a mod that holds the grant (claude).
-
-## Where work goes
-
-- Work that one of the lines above covers goes into its capability, and its charter decides the
-  details.
-- Work that spans capabilities goes into the index documents, and only when no single capability
-  can own it.
-- Work that no line covers is either a new capability or it is not `host`'s. It is a new capability
-  only when it guards an authority or runs mod code; otherwise it belongs to the subsystem that
-  owns its object (`spec/TECHNICAL.md`).
-- A capability that keeps needing another's inside is wrongly split: merge them, or move the line.
+- knows the mods installed in each home, and their links, grants and binds;
+- decides which mods enter a home, and in which order, on the participant's confirmation;
+- does every run of a mod: confined, limited, with its state kept and its calls and events wired;
+- decides who each request from outside the mods comes from, and what it may reach;
+- does a mod's work that lasts beyond one call or reaches outside the device, within the participant's consent;
+- does a coding agent's session for a mod that holds the grant for it.
 
 ## Secrets
 
-The engine and how it isolates a mod; how the catalog is stored; the wire
-protocols; how limits are measured.
+How a mod is isolated and limited; how the installed mods are stored; how
+requests from outside reach a mod.
 
 ## Never
 
-- **Never a signer, never a fetcher.** `host` holds no key and reads no
-  channel or package from a network: `dist` does. The caller supplies every package.
-- **Never a compiler.** `host` loads only built components: the maker's
-  own toolchain builds them.
-- **Never a window.** `host` asks for a confirmation through a trait: `app`
-  answers it in its own process.
-- **Never a second authority.** No request to the local API, to `/call` or
-  to `/mcp` carries authority of its own. In a home, only the confirmation
-  of the participant adds a mod or a grant.
-- **Never a store of shared data.** Each mod has private state. Data moves
-  between mods only through calls and events that the participant granted.
-- **Never a peer.** `host` does not talk to other machines: `net` and `node` do.
+- **host:VB1** Never a signer, never a fetcher: `host` holds no key and reads no channel or package from a network; `dist` fetches, and the caller supplies every package.
+- **host:VB2** Never builds a mod: the maker's own tools do, and `host` loads only built mods.
+- **host:VB3** Never shows a window or asks the participant itself: `app` answers each confirmation.
+- **host:VB4** Never lets a request carry authority of its own: in a home, only the participant's confirmation adds a mod or a grant.
+- **host:VB5** Never keeps data that mods share: each mod has private state, and data moves only through calls and events that the participant granted.
+- **host:VB6** Never talks to another machine of the participant: `net` and `node` do.
 
 ## Collaborators
 
-Relies on `pkg` (what a mod is) and `log` (identities and signatures).
-Relied on by `dev` (the preview), `app` (the home and its approvals) and the
-mods themselves.
+Relies on the definer of what a mod is and on the maker of verifiable
+statements. Relied on by the maker's preview, the participant's window,
+and the mods themselves.
 
 ## Success
 
-- J1: a coding agent runs `watane-dev serve`. The preview serves the page,
-  and the agent calls the mod through MCP with the printed token.
+- J1: a coding agent starts a preview. The preview serves the page, and
+  the agent calls the mod with the token it was given.
 - J2: in the app, two mods install in one plan with the provider first, call
   each other, react to events, keep their state over a restart, and stop at
   a withdrawn grant.
 - J3: a release of another participant installs only when its signature and
-  package hash check out, and a changed byte gives a refusal that names the
+  package check out, and a changed byte gives a refusal that names the
   cause.
 - A hostile mod in any of these journeys cannot read another mod's state,
   reach the device, call an ungranted interface, or run without limit.

@@ -1,8 +1,8 @@
-# host agent: charter
+# host agent: vision
 
 The agent capability is the one place that lets a mod act over time and
-toward the outside world: streams, requests and timers, consents, HTTPS
-and accounts, and tools for agents.
+toward the outside world: streams, requests and timers, consents, web
+requests and accounts, and tools for agents.
 
 ## Why
 
@@ -15,7 +15,7 @@ checked in one place, never spread over the mods.
 
 Service provider; keeper of consents.
 
-## Goals served (host vision)
+## Goals served
 
 | Goal | How the agent capability serves it |
 |---|---|
@@ -28,7 +28,7 @@ Service provider; keeper of consents.
 - does streams between producers and consumers, in order and bounded;
 - does requests and timers that outlive one call;
 - knows the consents of each origin client, and decides each crossing that needs one;
-- does HTTPS and account use on a mod's behalf, within its consent;
+- does web requests and account use on a mod's behalf, within its consent;
 - knows the tools a mod offers to an agent.
 
 ## Secrets
@@ -37,10 +37,10 @@ How streams are buffered, how timers persist, and where account secrets are kept
 
 ## Never
 
-- Never runs an agent program on the device: the claude capability does.
-- Never decides an install or a grant: the catalog does.
-- Never runs mod code outside the runtime's sandbox.
-- Never lets a mod read an account secret: it uses the account, it never holds it.
+- **host:VB19** Never runs an agent program on the device: the claude capability does.
+- **host:VB20** Never decides an install or a grant: the catalog does.
+- **host:VB21** Never runs mod code outside the runtime's sandbox.
+- **host:VB22** Never lets a mod read an account secret: it uses the account, it never holds it.
 
 ## Collaborators
 

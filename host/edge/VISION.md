@@ -1,4 +1,4 @@
-# host edge: charter
+# host edge: vision
 
 The edge is the one place where anything outside the mods reaches `host`:
 pages, tools, the local API, the app's confirmation and the program that
@@ -14,7 +14,7 @@ on as a call keeps that rule checkable in one place.
 
 Interfacer.
 
-## Goals served (host vision)
+## Goals served
 
 | Goal | How the edge serves it |
 |---|---|
@@ -32,14 +32,14 @@ Interfacer.
 
 ## Secrets
 
-The protocols and routes on the wire, and how tokens are made.
+How requests reach `host`, and how tokens are made.
 
 ## Never
 
-- Never decides a grant: the catalog does, on the participant's answer.
-- Never runs mod code itself: the runtime does.
-- Never draws a window: the app answers each confirmation in its own process.
-- Never trusts a web host for authority: a request is only what its origin and token prove.
+- **host:VB15** Never decides a grant: the catalog does, on the participant's answer.
+- **host:VB16** Never runs mod code itself: the runtime does.
+- **host:VB17** Never draws a window: the app answers each confirmation in its own process.
+- **host:VB18** Never trusts a web host for authority: a request is only what its origin and token prove.
 
 ## Collaborators
 

@@ -1,6 +1,6 @@
-# host claude: charter
+# host claude: vision
 
-The claude capability is the one place that runs Claude Code for a mod.
+The claude capability is the one place that runs the participant's coding agent for a mod, as a program on the device.
 
 ## Why
 
@@ -13,11 +13,11 @@ reach, and refuses everything else.
 
 Controller of one external process.
 
-## Goals served (host vision)
+## Goals served
 
 | Goal | How the claude capability serves it |
 |---|---|
-| V3 Cheap making | A mod offers its participant a Claude Code session in a workspace. |
+| V3 Cheap making | A mod offers its participant a coding agent session in a workspace. |
 | V5 Safe by default | Only a granted mod launches it, from a closed set of choices, and the participant's credentials stay out of its reach. |
 
 ## Responsibilities
@@ -33,17 +33,17 @@ The exact launch arguments and the format of the session's input and output.
 
 ## Never
 
-- Never launches any program but Claude Code: another agent program is a new decision under the host vision.
-- Never holds consents or streams of its own: the agent capability does.
-- Never widens a launch from a mod's input beyond the grammar.
+- **host:VB23** Never launches any other program on the device: another agent program is a new decision under the host vision.
+- **host:VB24** Never holds consents or streams of its own: the agent capability does.
+- **host:VB25** Never widens a launch from a mod's input beyond the grammar.
 
 ## Collaborators
 
 Relies on the agent capability (streams, consents) and the catalog
-(grants). Relied on by mods that hold the Claude Code grant.
+(grants). Relied on by mods that hold the grant for a coding agent.
 
 ## Success
 
 - A mod without the grant, or with a launch outside the grammar, is refused with the field named.
 - A session never reads or changes the participant's credentials or the home's catalog.
-- In a preview, the participant's own Claude Code never runs.
+- In a preview, the participant's own coding agent never runs.

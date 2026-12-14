@@ -1,4 +1,4 @@
-# host runtime: charter
+# host runtime: vision
 
 The runtime is the one place that runs a mod: it turns a granted call into
 sandboxed work with a limit, a caller and committed state.
@@ -14,7 +14,7 @@ wiring between mods.
 
 Service provider; the enforcer of the sandbox.
 
-## Goals served (host vision)
+## Goals served
 
 | Goal | How the runtime serves it |
 |---|---|
@@ -33,14 +33,14 @@ Service provider; the enforcer of the sandbox.
 
 ## Secrets
 
-The engine, how instances live and end, and how limits are measured.
+How a mod is confined, how its instances live and end, and how limits are measured.
 
 ## Never
 
-- Never decides what is installed or granted: the catalog does.
-- Never listens on a network or serves a page: the edge does.
-- Never runs a long-lived agent stream, timer or account on its own: the agent capability does.
-- Never shares state between mods: data moves only through granted calls and events.
+- **host:VB11** Never decides what is installed or granted: the catalog does.
+- **host:VB12** Never listens on a network or serves a page: the edge does.
+- **host:VB13** Never runs a long-lived agent stream, timer or account on its own: the agent capability does.
+- **host:VB14** Never shares state between mods: data moves only through granted calls and events.
 
 ## Collaborators
 
