@@ -2,6 +2,15 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-14: log VISION in charter form (proposal)
+
+Proposed for Merlijn's approval with the rollout PR.
+
+- proposed for VISION: the statement, Role, Responsibilities (6 lines), Secrets and Collaborators, new; Why keeps its words and adds its row in the project TECHNICAL.
+- proposed for VISION: "Boundaries" becomes Never lines log:VB1 to log:VB5, each with its owner, without the dated choice, slice id or requirement ids; "never a general signing oracle" became the responsibility "signs no other bytes" and log:VB3; "never more than one identity per directory, no key server or escrow" became the first responsibility.
+- proposed for VISION: Success without file names or step numbers ("the entry and backup formats do not change after step 3" is "a statement or backup made today verifies in every later version").
+- Reviewed by a fresh reviewer against the template; its one departure (a Never line without an owner) and one borderline owner are fixed.
+
 ## 2026-12-14: log documents state what holds today
 
 Form, by the rollout of the spec structure. No rule changes meaning.
