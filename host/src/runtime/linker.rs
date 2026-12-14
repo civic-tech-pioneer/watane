@@ -1103,7 +1103,9 @@ pub(super) fn linker(
         };
         let mut interface = linker.instance(&import.to_string())?;
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::Resource(resource) = item.ty {
+            if let ComponentItem::Resource(resource) = item.ty
+                && super::host_resource_name(component, resource).is_none()
+            {
                 let defining = super::linked_resource_name(component, resource)
                     .and_then(|identity| {
                         identity
@@ -1169,13 +1171,14 @@ pub(super) fn linker(
                     continue;
                 }
                 if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)) {
-                    let component = component.clone();
+                    let object_link = import.namespace() == "mods"
+                        && (func.params().any(|(_, ty)| has_mod_object(&ty, component))
+                            || func.results().any(|ty| has_mod_object(&ty, component)));
                     interface.func_new_concurrent(
                         name,
                         move |accessor, _ty, values, results| {
                             let import = import.clone();
                             let name = name_owned.clone();
-                            let component = component.clone();
                             Box::pin(async move {
                                 let refusal = accessor.with(|mut store| {
                                     Arc::clone(&store.data_mut().frame().refusal)
@@ -1251,10 +1254,7 @@ pub(super) fn linker(
                                         == "watane:workflow/workflow@0.1.0"
                                         && name == "start";
                                     let params = values.to_vec();
-                                    if import.namespace() == "mods"
-                                        && (_ty.params().any(|(_, ty)| has_mod_object(&ty, &component))
-                                            || _ty.results().any(|ty| has_mod_object(&ty, &component)))
-                                    {
+                                    if object_link {
                                         let is_object_method = name.starts_with("[method]");
                                         let wire_result: Result<Vec<Val>, CallError> = async {
                                             let mut method_wire = if name.starts_with("[method]") {
@@ -1313,10 +1313,13 @@ pub(super) fn linker(
                                                 let compiled = Arc::clone(inv.chain.snapshot.components.get(&maker.local)
                                                     .ok_or_else(|| CallError::new(crate::CallCode::NoFunction, "maker has no component"))?);
                                                 let function = compiled.find(&format!("{}.{}", linked_interface, name), false)?.clone();
-                                                let flight = method_wire.as_ref().map(|receiver|
+                                                let flight = if let Some(receiver) = method_wire.as_ref() {
                                                     host.async_instances.relay().lock().expect("relay lock poisoned")
-                                                        .admit_method(receiver).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))
-                                                ).transpose()?;
+                                                        .admit_method(receiver).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))?
+                                                } else {
+                                                    host.async_instances.relay().lock().expect("relay lock poisoned")
+                                                        .admit_call((inv.identity.clone(), import.clone()), maker.identity.clone())
+                                                };
                                                 (maker.local.clone(), compiled, function, flight)
                                             };
                                             let depth = inv.depth.saturating_add(1);

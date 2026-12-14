@@ -17,6 +17,7 @@ pub(crate) enum Wire {
         entry: u64,
         generation: u64,
         own: bool,
+        borrowed_hand: Option<u32>,
     },
     List(Vec<Self>),
     Tuple(Vec<Self>),
@@ -85,6 +86,7 @@ struct Hand {
 #[derive(Debug, Default)]
 pub(crate) struct Relay {
     entries: HashMap<u64, Entry>,
+    call_flights: HashMap<(ObjectOrigin, String), Arc<Flights>>,
     hands: HashMap<u32, Hand>,
     next_entry: u64,
     next_hand: u32,
@@ -92,6 +94,12 @@ pub(crate) struct Relay {
 }
 
 impl Relay {
+    /// Admission is serialized with grant changes by the caller's catalog lock.
+    pub(crate) fn admit_call(&mut self, origin: ObjectOrigin, maker: String) -> MethodFlight {
+        let flights = self.call_flights.entry((origin, maker)).or_default();
+        *flights.count.lock().expect("relay flight lock poisoned") += 1;
+        MethodFlight(Arc::clone(flights))
+    }
     pub(crate) fn maker_epoch(&self, maker: &str) -> u64 {
         *self.maker_epochs.get(maker).unwrap_or(&0)
     }
@@ -154,12 +162,28 @@ impl Relay {
                 flights.push(Arc::clone(&entry.flights));
             }
         }
+        self.call_flights.retain(|(origin, _), in_flight| {
+            if origin.0 == identity && &origin.1 == interface {
+                flights.push(Arc::clone(in_flight));
+                false
+            } else {
+                true
+            }
+        });
         Drain(flights)
     }
     /// Fence every object made by this identity while admission is excluded by
     /// the catalog lock. The caller waits on the returned drain after unlocking.
     pub(crate) fn withdraw_maker(&mut self, maker: &str) -> Drain {
         let mut flights = Vec::new();
+        self.call_flights.retain(|(_, target), in_flight| {
+            if target == maker {
+                flights.push(Arc::clone(in_flight));
+                false
+            } else {
+                true
+            }
+        });
         for entry in self
             .entries
             .values_mut()
@@ -266,6 +290,7 @@ impl Relay {
                 entry,
                 generation: 0,
                 own: true,
+                borrowed_hand: None,
             });
         }
         let dynamic =
@@ -287,6 +312,7 @@ impl Relay {
             entry: hand.entry,
             generation: hand.generation,
             own: dynamic.owned(),
+            borrowed_hand: (!dynamic.owned()).then_some(rep),
         })
     }
 
@@ -367,6 +393,7 @@ impl Relay {
                 entry,
                 generation,
                 own,
+                borrowed_hand,
             } => {
                 let saved = self
                     .entries
@@ -382,16 +409,20 @@ impl Relay {
                     }
                     Val::Resource(handle)
                 } else {
-                    if !own {
-                        wasmtime::bail!("cannot lend a stand-in to a third mod");
-                    }
                     let payload = saved.payload;
-                    self.next_hand = self.next_hand.checked_add(1).expect("relay hand overflow");
-                    let rep = self.next_hand;
-                    self.hands.insert(rep, Hand { entry, generation });
-                    Val::Resource(
-                        ResourceDynamic::new_own(rep, payload).try_into_resource_any(&mut store)?,
-                    )
+                    let dynamic = if own {
+                        self.next_hand =
+                            self.next_hand.checked_add(1).expect("relay hand overflow");
+                        let rep = self.next_hand;
+                        self.hands.insert(rep, Hand { entry, generation });
+                        ResourceDynamic::new_own(rep, payload)
+                    } else {
+                        let rep = borrowed_hand.ok_or_else(|| {
+                            wasmtime::Error::msg("borrowed relay object lacks a source hand")
+                        })?;
+                        ResourceDynamic::new_borrow(rep, payload)
+                    };
+                    Val::Resource(dynamic.try_into_resource_any(&mut store)?)
                 }
             }
             Wire::List(values) => Val::List(
@@ -505,6 +536,77 @@ mod tests {
         );
         assert!(relay.entries.is_empty());
         assert!(relay.hands.is_empty());
+    }
+
+    #[test]
+    fn s524_holder_lends_object_to_third_mod_for_one_call() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let mut third = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(owned) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in")
+        };
+        let rep = ResourceDynamic::try_from_resource_any(owned, &mut holder)
+            .unwrap()
+            .rep();
+        let borrowed = ResourceDynamic::new_borrow(rep, payload)
+            .try_into_resource_any(&mut holder)
+            .unwrap();
+        let wire = relay
+            .lift_value(&mut holder, "holder", Val::Resource(borrowed), &[])
+            .unwrap();
+        let Val::Resource(lent) = relay.lower_value(&mut third, "third", wire).unwrap() else {
+            panic!("borrowed stand-in")
+        };
+        let dynamic = ResourceDynamic::try_from_resource_any(lent, &mut third).unwrap();
+        assert!(!dynamic.owned());
+        assert_eq!(dynamic.rep(), rep);
+        assert_eq!(relay.hands.len(), 1);
+        assert_eq!(relay.entries.len(), 1);
+    }
+
+    #[test]
+    fn s524_withdraw_drains_admitted_object_creation() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let interface: watane_pkg::InterfaceName = "mods:counter/api@0.1.0".parse().unwrap();
+        let origin = (String::from("holder"), interface.clone());
+        let flight = relay.admit_call(origin.clone(), String::from("maker"));
+        let drain = relay.withdraw_origin(&origin.0, &interface);
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(20)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+        let next_flight = relay.admit_call(origin, String::from("maker"));
+        let maker_drain = relay.withdraw_maker("maker");
+        let (maker_tx, maker_rx) = mpsc::channel();
+        let maker_waiter = std::thread::spawn(move || {
+            maker_drain.wait();
+            maker_tx.send(()).unwrap();
+        });
+        assert!(maker_rx.recv_timeout(Duration::from_millis(20)).is_err());
+        drop(next_flight);
+        maker_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        maker_waiter.join().unwrap();
     }
 
     #[test]
