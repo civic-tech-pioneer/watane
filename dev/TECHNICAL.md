@@ -33,16 +33,16 @@ dev/
   src/json_eq.rs        equality of two JSON values for tests
   src/deps.rs           `add <mod folder>`; .watane-dev.json; local and released providers in order
   src/pins.rs           `watane.lock`, the keyless helper, the stage of a managed project, `deps sync` (10.3.1)
-  src/build_on.rs       step 5: `new --from`, `add --release`, released providers in the cache (10.1)
-  src/share.rs          step 6: git and gh child processes; `publish --push`; the fork of `new --from` (10.4)
+  src/build_on.rs       `new --from`, `add --release`, released providers in the cache (10.1)
+  src/share.rs          git and gh child processes; `publish --push`; the fork of `new --from` (10.4)
   src/api.rs            the local API client; find a running host
   src/preview.rs        `serve`; find the program `watane`
   src/bin/fake-watane.rs  a fake host for tests (feature `fake-host`)
-  src/bin/fake-gh.rs    step 6: a fake `gh` for tests (feature `fake-host`, 15.4)
-  src/bin/fake-claude.rs  step 11: a fake `claude` (feature `fake-claude`, 18.2)
-  src/bin/scripted-responses.rs  step 11: `ScriptedResponses` as a program (feature `fake-claude`, 18.3)
-  src/scripted_format.rs  step 11: script file types used by serve and the scripted program (18.3)
-  src/scripted.rs       step 11: `ScriptedResponses`, the Responses server and its judge origin (feature `fake-claude`, 18.3)
+  src/bin/fake-gh.rs    a fake `gh` for tests (feature `fake-host`, 15.4)
+  src/bin/fake-claude.rs  a fake `claude` (feature `fake-claude`, 18.2)
+  src/bin/scripted-responses.rs  `ScriptedResponses` as a program (feature `fake-claude`, 18.3)
+  src/scripted_format.rs  script file types used by serve and the scripted program (18.3)
+  src/scripted.rs       `ScriptedResponses`, the Responses server and its judge origin (feature `fake-claude`, 18.3)
 template/               the files of a new mod (section 4)
 allowlist/Cargo.toml    the allowlist: direct crates, exact versions
 allowlist/Cargo.lock    the allowlist: the full closure, with checksums
@@ -129,7 +129,7 @@ required-features = ["fake-claude"]
 workspace = true
 ```
 
-Step 11 adds the feature `fake-claude` (18.1), on by default. Unlike
+The feature `fake-claude` (18.1) is on by default. Unlike
 `fake-host`, it stays in the distribution build: the programs
 `fake-claude` and `scripted-responses` ship in the release (18.1).
 `[dev-dependencies]` also gain a TLS client (`reqwest` with rustls, and
@@ -345,7 +345,7 @@ error with a prose fix) ends its fix and `next` the same way, with its own rerun
 `next` keep the `--dir` they were given; the `next` of `search` keeps a filter
 value that starts with `-` as `--publisher=-x` (the `=` form), so it parses back.
 
-In step 6, `<rerun>` is the canonical publish rerun of 9.7 with `--push`.
+For `publish --push`, `<rerun>` is the canonical publish rerun of 9.7 with `--push`.
 A `mod.invalid` from a pkg `mod-toml` violation whose message starts with
 `` `repository` `` (pkg 4.2) gets the fix `Set repository in mod.toml to the
 https URL of the mod's git repository (for example
@@ -359,8 +359,8 @@ mod's interface (watane-dev add)` (D005 as narrowed). A valid `judge = true` is 
 `check`, `test`, `serve`, `install` and `publish` with no problem, and dev
 keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 
-Warning codes (step 5 first; step 6 adds `new.fork_unavailable`,
-`new.fork_differs` and `publish.fork_unavailable`, 10.4.2): `new.prebuilt_renamed` (a renamed derivative
+Warning codes (`new.fork_unavailable`,
+`new.fork_differs` and `publish.fork_unavailable` are those of 10.4.2): `new.prebuilt_renamed` (a renamed derivative
 keeps prebuilt logic without `logic/Cargo.toml`; message and fix in 10.2),
 `publish.provider_unlisted` (the app's
 publish answer has `listed: false` for a provider; message `<key>/<slug> is
@@ -773,8 +773,8 @@ The cache folder (dev creates and canonicalizes it):
   build/<slug>/          the copy of the mod sources for one build
   build/<slug>.lock      a file lock for the duration of a build of that slug
   target/                the shared cargo target folder of all mods
-  packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
-  providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
+  packages/<id>          verified released packages; <id> = PackageId::of(bytes), computed by dev
+  providers/<id>/        Package::unpack of packages/<id>, for previews
   release-inputs/        keyless helper store owned by dist 5.7.1
   stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it; `stages/<h16>.providers/<id>/` are its unpacked providers, rebuilt on every preparation (10.3.1)
   host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff
@@ -1848,7 +1848,7 @@ and the command's `next` are
    remove `P/profile-answers.json`, `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, `P/env-fixture.json`, and `P/caller-scope-fixture.json`.
    `P/profile-answers.json` records the answers;
    `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, `P/env-fixture.json`, and `P/caller-scope-fixture.json` record each fixture path and hash.
-   Step 11: find `fake-claude` (9.1). If found, link it as
+   Find `fake-claude` (9.1). If found, link it as
    `<P>/claude/fake-claude` (a symbolic link, replaced at each `serve`) and, if
    `<P>/claude/fake-claude.json` does not exist, write the default script of
    18.4; the maker's own script is never overwritten. If not found, add the
@@ -2009,7 +2009,7 @@ A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage 
    publication, count every published provider as potentially foreign, giving
    enough time for every listing. `dist` signs and writes the site folder. dev reports only
    `home`, the answer's `release`, `site`, `link`, `package` (`Package::id()`)
-   and `source` (`Package::has_source()`), as in 2.4, and step 5's `providers`.
+   and `source` (`Package::has_source()`), as in 2.4, and the `providers` of 10.1.
 
 A `refused` answer is `host.declined`: `The person declined publishing
 <slug> from their watane app`, with 2.2's fix `The person declined in the
@@ -2448,7 +2448,7 @@ build of an unchanged lock uses the version in the lock and runs
 
 ### 10.4 Share on GitHub (W29, W30)
 
-dev itself still opens no connection except HTTP to `localhost`. Step 6
+dev itself opens no connection except HTTP to `localhost`. `publish --push`
 runs the maker's own `git` and `gh` as child processes (`src/share.rs`),
 found on `PATH`, with the maker's own login. dev holds no token and
 reads none.
@@ -2804,9 +2804,9 @@ pub enum Code { UsageArgs, UsageNotAMod, UsageSlug, UsageExists, UsageProvider,
     HostNoAnswer, Internal, UiExternal, UiInlineScript, TestUncovered, PreviewPrevious, PreviewFakeClaudeMissing,
     PreviewScriptedOpenaiMissing, PreviewJudgeGrantMissing,
     EnvGitMissing, EnvGhMissing, EnvGhAuth, EnvGitIdentity, PublishOriginDiffers,
-    PublishRepositoryExists, PublishPushFailed,   // step 6
+    PublishRepositoryExists, PublishPushFailed,   // publish --push
     NewPrebuiltRenamed, // renamed prebuilt logic warning
-    NewForkUnavailable, NewForkDiffers }   // step 6 warnings
+    NewForkUnavailable, NewForkDiffers }   // publish --push and new --from warnings
 impl Code { pub fn as_str(self) -> &'static str; pub fn class(self) -> Class; }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class { Warning = 0, Mod = 1, Usage = 2, Env = 3, Refused = 4, Internal = 5 }
@@ -2947,7 +2947,7 @@ pub fn serve(dir: &Path, env: &Env) -> Result<serde_json::Value, Vec<Problem>>;
 pub fn stop(dir: &Path, env: &Env) -> Result<serde_json::Value, Vec<Problem>>;
 ```
 
-Step 11 adds the module `scripted` (18.3): `ScriptedResponses`, `Reply`,
+The module `scripted` (18.3) holds `ScriptedResponses`, `Reply`,
 `SseEvent`, `Judge`, `Play` and `Recorded`, behind the feature `fake-claude`.
 Their signatures are those of 18.3. Only dev's own tests and repositories
 outside watane use this API (13).
@@ -2963,7 +2963,7 @@ Realises: – (what dev offers the other subsystems)
   fixture mods (app `TECHNICAL.md` section 15).
 - The template and the contract test form (sections 4 and 8), for makers.
 - The file `.watane-dev.json` belongs to dev; no other subsystem reads it.
-- Step 11 (18): two programs, `fake-claude` and `scripted-responses` (spawned by `host` tests, `app` tests, the preview and the repositories of the agent layer, as they spawn `watane-dev`), and the Rust API `ScriptedResponses` of the module `scripted` for dev's own tests and for repositories outside watane. No watane subsystem links the crate (spec §2). Both programs ship in the release (18.1).
+- The agent layer fakes (18): two programs, `fake-claude` and `scripted-responses` (spawned by `host` tests, `app` tests, the preview and the repositories of the agent layer, as they spawn `watane-dev`), and the Rust API `ScriptedResponses` of the module `scripted` for dev's own tests and for repositories outside watane. No watane subsystem links the crate (spec §2). Both programs ship in the release (18.1).
 - Otherwise no library API: no sibling may depend on the crate `watane-dev`, and the Rust API above is no exception for them.
 
 ## 14. Needs from other subsystems
@@ -3379,7 +3379,7 @@ The test environment of each step-6 command, dev's and the app tests'
 build fake-gh with `cargo build -p watane-dev --features fake-host --bin
 fake-gh` beside `watane-dev`.
 
-`fake-watane` (15.3) in step 6: an approved publish also writes
+`fake-watane` (15.3) for `publish --push`: an approved publish also writes
 `<dir>/site/packages/<id>` (the posted bytes) and `<dir>/site/head` (the
 release text and a newline), so the site folder changes with each publish
 as dist's does.
