@@ -495,9 +495,12 @@ A function of an interface that a page may call, with a future or stream paramet
 code is not in its world and is not checked.
 A resource that a mod defines may cross a linked interface inside a parameter or result, including
 records, variants, lists, options and results. Its methods without a top-level `result<_, E>`
-whose enum or variant `E` has a `gone` case are listed by
-`Mod::object_methods_without_gone() -> &[String]` as `<interface>.<method>` in sorted order.
-This list includes imported and exported linked interfaces. The host excludes functions that
+whose enum or variant `E` has a payload-free `gone` case are listed by
+`Mod::object_methods_without_gone() -> &[String]` as `<interface>.<resource>.<method>` in sorted order.
+This list includes imported and exported linked interfaces. A linked function that carries a
+mod-defined object anywhere in its signature carries no future or stream; pkg refuses it with
+`<interface>.<function>: an object link holds no future or stream`.
+The host excludes functions that
 carry resources from its page-callable list (host 6.9). A host resource may cross a mod link only as the owned `session`
 in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
 import. Type aliases of that session, including a re-export through `claude-code`, keep the
@@ -1101,6 +1104,7 @@ impl Mod {
     pub fn http_hosts(&self) -> &[HttpHost];       // sorted
     pub fn origin(&self) -> Option<&ReleaseRef>;
     pub fn optional_grants(&self) -> &[String]; // 4.2
+    pub fn object_methods_without_gone(&self) -> &[String]; // 4.7, sorted display names
     pub fn repository(&self) -> Option<&str>;        // step 6, 4.2
     pub fn main(&self) -> bool;                      // W36, 4.2
     pub fn judge(&self) -> bool;                     // S241, 4.2

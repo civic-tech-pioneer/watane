@@ -464,7 +464,10 @@ fn gone_error(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     match &resolve.types[id].kind {
         TypeDefKind::Type(inner) => gone_error(resolve, *inner, depth + 1),
         TypeDefKind::Enum(e) => e.cases.iter().any(|case| case.name == "gone"),
-        TypeDefKind::Variant(v) => v.cases.iter().any(|case| case.name == "gone"),
+        TypeDefKind::Variant(v) => v
+            .cases
+            .iter()
+            .any(|case| case.name == "gone" && case.ty.is_none()),
         _ => false,
     }
 }
@@ -623,6 +626,15 @@ fn validate_mod_interface(
                 );
                 continue;
             }
+        }
+        if shape.guest_resource && shape.async_value {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: an object link holds no future or stream"),
+            );
+            continue;
         }
         if plain_payload.is_some()
             && (shape.async_value || shape.host_resource || shape.guest_resource)
@@ -1422,7 +1434,10 @@ pub(crate) fn read(
                 .result
                 .is_some_and(|result| method_reports_gone(&resolve, result, 0))
             {
-                object_methods_without_gone.insert(format!("{name}.{method}"));
+                let display = method
+                    .strip_prefix("[method]")
+                    .expect("method prefix checked");
+                object_methods_without_gone.insert(format!("{name}.{display}"));
             }
         }
     }

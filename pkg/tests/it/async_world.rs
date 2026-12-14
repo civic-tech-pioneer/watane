@@ -1076,6 +1076,65 @@ world asyncmod { export api; }";
     let m = read(main, false, None).unwrap();
     assert_eq!(
         m.object_methods_without_gone(),
-        &["mods:asyncmod/api@0.1.0.[method]private.plain".to_owned()]
+        &["mods:asyncmod/api@0.1.0.private.plain".to_owned()]
+    );
+}
+
+#[test]
+fn s524_gone_with_payload_still_warns() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  variant failure { gone(string), other }
+  resource private { checked: func() -> result<u32, failure>; }
+  give: func() -> private;
+}
+world asyncmod { export api; }";
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &["mods:asyncmod/api@0.1.0.private.checked".to_owned()]
+    );
+}
+
+#[test]
+fn s524_object_shapes_and_sorted_gone_list() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  enum gone-error { gone, other }
+  type alias-error = gone-error;
+  resource private {
+    z-last: func() -> u32;
+    a-checked: func() -> result<u32, alias-error>;
+    b-first: func() -> u32;
+  }
+  record bundle { item: private }
+  variant choice { item(bundle), empty }
+  pass: func(item: borrow<private>) -> option<list<choice>>;
+}
+world asyncmod { export api; }";
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &[
+            "mods:asyncmod/api@0.1.0.private.b-first".to_owned(),
+            "mods:asyncmod/api@0.1.0.private.z-last".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn s524_object_signature_refuses_stream_even_when_top_level() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  resource private { get: func() -> u32; }
+  pipe: func(item: private) -> stream<u8>;
+}
+world asyncmod { export api; }";
+    refused(
+        main,
+        false,
+        None,
+        Rule::Export,
+        "api.pipe: an object link holds no future or stream",
     );
 }
