@@ -1,8 +1,8 @@
 # dev home: vision
 
 Home is the one place in `dev` that talks to a running watane: it runs a
-mod in a preview home of its own, and hands a mod to the participant's
-home, to install, publish, or build on a release.
+mod in a preview home of its own, hands a mod to the participant's home to
+install or publish, and gets the releases a maker builds on.
 
 ## Why
 
@@ -28,7 +28,7 @@ Interfacer.
 - does the preview: its own home, the mod and its local providers in it, and its addresses;
 - knows the local providers of a mod and the order in which they go;
 - does handing a mod to the participant's running home, to install or publish, and reports the answer;
-- does searching and getting releases through the participant's running app, and building on them.
+- does searching and getting releases through the participant's running app, as a provider or a starting point.
 
 ## Secrets
 
@@ -43,8 +43,9 @@ reused.
 
 ## Collaborators
 
-Relies on the make capability for the test pipeline, on the runner of
-mods for previews, and on the participant's window for approvals and
+Relies on the make capability for the test pipeline, on the fakes
+capability for the stand-ins a preview offers, on the runner of mods for
+previews, and on the participant's window for approvals and
 releases. Relied on by the share capability for a publish and a verified
 release, and by the release capability for its commands on a stage.
 

@@ -25,7 +25,7 @@ Information holder.
 - knows the participant's sign-in with their agent provider, and keeps it current;
 - knows the judge keys, each for one provider and one origin;
 - knows the coding tool program the participant chose;
-- does the words of each agent consent.
+- does ending what depends on a sign-in or a key when the participant removes it.
 
 ## Secrets
 
@@ -34,7 +34,7 @@ version is read.
 
 ## Never
 
-- **app:VB17** Never shows a credential to a mod or a local program: the runner of mods receives it in process only.
+- **app:VB17** Never shows a credential to a mod or a local program: `host` receives it in process only.
 - **app:VB18** Never runs an agent: mods do, through `host`.
 
 ## Collaborators
@@ -44,5 +44,5 @@ the runner of mods for each account-bound request.
 
 ## Success
 
-- A sign-in, a key or a program path never reaches a mod.
+- A mod page that tries to read a sign-in, a key or the program path gets nothing.
 - A withdrawn consent ends what depends on it.

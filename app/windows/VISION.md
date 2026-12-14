@@ -29,19 +29,21 @@ Interfacer.
 
 ## Secrets
 
-How windows are built and isolated; the design tokens of the manager; how
+How windows are built and isolated; the colours and type of the manager; how
 the main mod is kept.
 
 ## Never
 
-- **app:VB9** Never asks for an approval itself: the consent capability does.
+- **app:VB9** Never asks for the approval of an install, a grant or a signature: the consent capability does.
 - **app:VB10** Never decides what a mod may reach: `host` does, from its grants.
 - **app:VB11** Never reaches a channel or a release: the channels capability does.
 
 ## Collaborators
 
-Relies on the consent capability for each approval and on the runner of
-mods for each mod's page. Relied on by the participant.
+Relies on the consent capability for each approval, on the channels
+capability for what it shows of releases and channels, on the machines
+capability for the own machines in the settings, and on the runner of mods
+for each mod's page. Relied on by the participant.
 
 ## Success
 

@@ -25,7 +25,7 @@ Service provider.
 ## Responsibilities
 
 - knows the template of a new mod and the guide it gives the coding agent;
-- decides whether a mod folder is acceptable to build: its files, its manifest and its crates;
+- decides whether a mod folder is acceptable to build: its files, its manifest and its dependencies;
 - does the build: offline, isolated, the same bytes on every device;
 - does the unit tests and the contract tests, with fakes for every other mod.
 
@@ -43,7 +43,7 @@ how a fake answers.
 ## Collaborators
 
 Relies on the definer of what a mod is and on the runner of mods for its
-contract tests. Relied on by every other capability of `dev`, which runs
+contract tests. Relied on by the home and release capabilities, which run
 its test pipeline first.
 
 ## Success

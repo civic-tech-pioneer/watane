@@ -30,7 +30,7 @@ Coordinator and interfacer.
 
 ## Responsibilities
 
-- does the join: it gives `net` a holder over a home's `dist`, and opens both on one home;
+- does the join: it gives `net` access to a home's verified channels, and opens both on one home;
 - decides whether a home opens with the participant's identity or without one;
 - does telling: it tells `net` when a head moved here;
 - does asking: it asks `net` for what a light machine lacks before `dist` reads;
@@ -48,7 +48,7 @@ machines are matched with what this home verified.
 - **node:VB1** Never a rulebook: verification, storage and the statement rules stay in `dist` and `log`; classes, the wire and limits stay in `net`. `node` only calls them in the right order.
 - **node:VB2** Never a signer: `node` never asks `dist` to sign on its own; own statements are signed only through the consent that `app` asks.
 - **node:VB3** Never a cache of its own: `node` keeps no copy of channels or packages; `dist` holds them.
-- **node:VB4** Never a second network: `node` opens no socket. Every byte between machines goes through `net`; every byte from a web host through `dist`.
+- **node:VB4** Never a second network: `node` opens no connection of its own. Every byte between machines goes through `net`; every byte from a web host through `dist`.
 - **node:VB5** Never a requirement: with `net` off, `node` is a thin pass-through and every function of the home works as before; `dist` alone does the work.
 
 ## Collaborators

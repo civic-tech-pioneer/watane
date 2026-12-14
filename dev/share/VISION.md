@@ -45,5 +45,5 @@ the maker's own code host tools. Relied on by makers who share their mods.
 
 ## Success
 
-- A first push creates the maker's repositories; a later one fast-forwards them and adds the release's tag.
+- A first push creates the maker's repositories; a later one adds to them without rewriting anything and marks the release.
 - A failed push reports what was pushed and the commands that finish it.

@@ -71,7 +71,9 @@ pub fn app_spec(name: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     ["", "consent", "windows", "channels", "machines", "agents"]
         .iter()
-        .map(|cap| std::fs::read_to_string(root.join(cap).join(name)).unwrap())
+        .map(|cap| {
+            std::fs::read_to_string(root.join(cap).join(name)).expect("read an app spec document")
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

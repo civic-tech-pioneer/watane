@@ -38,12 +38,13 @@ is made.
 
 - **app:VB6** Never decides whether a plan, a grant or a signature is valid: `host`, `pkg` and `dist` do.
 - **app:VB7** Never shows a mod's own content: the windows capability does.
-- **app:VB8** Never takes an answer from outside the app's process: the participant answers here only.
+- **app:VB8** Never takes an answer from outside the app's process: the local API of `host` carries no answer.
 
 ## Collaborators
 
-Relies on the runner of mods and the publisher of the home, which ask.
-Relied on by every other capability of `app` that needs a yes.
+Relies on the participant's answer alone. Relied on by the runner of mods
+and the publisher of the home, which ask, and by every other capability of
+`app` that needs a yes.
 
 ## Success
 

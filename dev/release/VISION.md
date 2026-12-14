@@ -27,7 +27,7 @@ Information holder and coordinator.
 - knows the pinned providers and the watane version of a project;
 - does preparing a stage of verified inputs on which the other commands run;
 - does updating a pin only when the maker asks, and reporting what changed;
-- does asking the participant-authorized workflow for a release, and following it to its result.
+- does asking the participant-authorized workflow for a release through the maker's own tools, and following it to its result.
 
 ## Secrets
 
@@ -36,7 +36,7 @@ How the pins are stored and verified; how the stage is made.
 ## Never
 
 - **dev:VB16** Never signs: the participant-authorized release workflow does, with its release-only signer.
-- **dev:VB17** Never reads a network source itself: the keyless helper of `dist` does.
+- **dev:VB17** Never reads a network source itself: the keyless verifier of `dist` does.
 - **dev:VB18** Never chooses a pin: the maker selects each one.
 
 ## Collaborators
@@ -47,5 +47,5 @@ workflow. Relied on by makers of release-managed projects.
 
 ## Success
 
-- A project with a lock prepares, builds and tests offline once its inputs are verified.
+- A project with pinned inputs prepares, builds and tests offline once its inputs are verified.
 - A release request reports its stage and its public result, and can resume.

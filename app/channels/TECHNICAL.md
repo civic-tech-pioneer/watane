@@ -7,7 +7,7 @@ number to its capability.
 
 ## 8. Local API routes that need dist
 
-Realises: APP-F-13, APP-F-32, APP-F-47, APP-F-48, APP-F-61
+Realises: F-PUB-9, APP-F-13, APP-F-32, APP-F-47, APP-F-48, APP-F-61
 
 The host owns the local API, its guards (host 8.1: the API host names
 only; no `Origin` header) and its discovery by `watane-dev` (`run.json`).
@@ -278,7 +278,7 @@ use it (dev 10). The route never answers a confirmation.
 
 ## 9. Identity, publish and follow
 
-Realises: F-INST-4, F-INST-7, F-INST-12, APP-F-28, APP-F-29, APP-F-30, APP-F-31, APP-F-34, APP-F-35, APP-F-36, APP-F-37, APP-F-38, APP-F-39, APP-F-40, APP-F-41, APP-F-42, APP-F-43, APP-F-44, APP-F-45, APP-F-46, APP-F-49, APP-F-89
+Realises: F-CONF-2, F-INST-4, F-INST-7, F-INST-8, F-INST-12, F-INST-15, APP-F-28, APP-F-29, APP-F-30, APP-F-31, APP-F-34, APP-F-35, APP-F-36, APP-F-37, APP-F-38, APP-F-39, APP-F-40, APP-F-41, APP-F-42, APP-F-43, APP-F-44, APP-F-45, APP-F-46, APP-F-49, APP-F-89
 
 ### 9.1 Identity and site
 

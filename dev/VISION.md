@@ -23,7 +23,7 @@ Service provider and interfacer.
 | V3 Cheap making | A template that passes its tests at once, results that name the fix, and a preview in the same session. |
 | V5 Safe by default | A build that runs no code of the mod on the device, outside a sandbox. A mod is installed or published only through the home host, which asks the participant. |
 | V2 Stigmergy | Contract tests with fakes let a maker build on the interface of another mod, and a maker can start from another participant's release. |
-| V4 No center | No account, no key, no server. The build is offline. |
+| V4 No center | No watane account, no key, no server. The build is offline. |
 
 ## Responsibilities
 
@@ -43,17 +43,18 @@ the folders of local providers; how it finds a running host.
 
 ## Never
 
-- **dev:VB1** Never holds a key, signs, or approves anything: `dist` signs, and the participant approves in `app`.
+- **dev:VB1** Never holds a key, signs, or approves anything: `dist` signs, a participant-authorized release workflow signs the releases of a release-managed project, and the participant approves in `app`.
 - **dev:VB2** Never runs a mod for use, or installs a mod in a home other than its own preview home: `host` runs mods, on the participant's confirmation.
-- **dev:VB3** Never opens a network connection, except HTTP to a loopback address of a host: `dist` reads public channels, and the maker's own tools reach the code host.
-- **dev:VB4** Never installs a toolchain or fetches a crate: `install` puts the tools on the machine, and the maker adds a missing target.
+- **dev:VB3** Never opens a network connection, except to a running home on the same device: `dist` reads public channels, and the maker's own tools reach the code host.
+- **dev:VB4** Never installs build tools or fetches dependencies: `install` puts the tools on the machine.
 - **dev:VB5** Never runs code of the mod, or of its tests, natively on the device: the host's runtime runs them confined.
 - **dev:VB6** Never writes the code of a mod: the coding agent does.
 
 ## Collaborators
 
-Relies on the definer of what a mod is, on the runner of mods, and on the
-participant's window for every approval. Relied on by makers and their
+Relies on the definer of what a mod is, on the runner of mods, on the
+publisher's keyless verifier for pinned inputs, and on the participant's
+window for every approval. Relied on by makers and their
 coding agents, and by the tests of the other subsystems for the agent
 layer's stand-ins.
 
@@ -64,7 +65,7 @@ layer's stand-ins.
   a person.
 - Each failure names a code, a file and line where it has one, and a fix.
   The agent fixes the cause in the next try.
-- A preview gives a page address and a toolset token in seconds after the
+- A preview gives a page address and a token for agents in seconds after the
   first build. A second preview shows the change and keeps the preview
   data.
 - An install or a publish returns when the participant answers in the app,

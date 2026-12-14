@@ -1,13 +1,13 @@
 # app machines: vision
 
-Machines is the one place in `app` that joins this home to the
-participant's own machines and shows them.
+Machines is the one place in `app` where the participant turns on, pairs
+and sees their own machines.
 
 ## Why
 
 A participant may run one identity on several machines (app vision). One
-capability holds that view and every call with a network side, so no other
-path turns machines on, pairs or reaches out.
+capability holds that view and every call that reaches own machines, so
+no other path turns machines on, pairs or reaches out.
 
 ## Role
 
@@ -22,24 +22,25 @@ Interfacer.
 
 ## Responsibilities
 
-- does turning own machines on and off, pairing and removing machines;
+- does the participant's controls for own machines: turning them on and off, asking for a pairing code, removing a machine;
 - knows which machines this home knows, their roles, and whether this home holds the identity;
-- does the relays and the public lookup of machines, after the participant's yes;
-- does showing each refusal and each machine that cannot be reached.
+- decides when to ask the participant before a relay or a public lookup is used;
+- knows each refusal of a machine and each machine that cannot be reached.
 
 ## Secrets
 
-How the machines view is kept current; how a replica home is opened.
+How the machines view is kept current.
 
 ## Never
 
-- **app:VB15** Never lets a mod or a local program reach own machines: only the participant turns them on, pairs and removes them, in the settings.
-- **app:VB16** Never decides whether a machine is trusted: `net` and `node` do.
+- **app:VB15** Never lets a mod or a local program reach own machines: the settings of the windows capability are the only way in.
+- **app:VB16** Never changes a machine's class without an act of the participant: `net` keeps each class as the participant set it.
 
 ## Collaborators
 
-Relies on the holder of own machines and on the consent capability.
-Relied on by the channels capability, which reads through it.
+Relies on the joiner of holder and network and on the consent capability.
+Relied on by the windows capability, whose settings show own machines, and
+by the channels capability, which reads through them.
 
 ## Success
 

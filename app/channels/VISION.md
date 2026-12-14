@@ -38,16 +38,17 @@ saved configuration is checked.
 ## Never
 
 - **app:VB12** Never signs or verifies a statement: `dist` and `log` do.
-- **app:VB13** Never ranks or recommends results: the project non-goal VB1 forbids it.
+- **app:VB13** Never keeps a mod's data or runs a mod: `host` does.
 - **app:VB14** Never reaches the network of own machines: the machines capability does.
 
 ## Collaborators
 
-Relies on the publisher of the home and on the consent capability.
-Relied on by the windows capability, by local programs over the local API,
-and by the machines capability for the home it opens.
+Relies on the publisher of the home, on the consent capability, and on
+the machines capability, through which a light machine reads. Relied on by
+the windows capability and by local programs that publish, search or
+fetch.
 
 ## Success
 
-- The third journey passes on two real apps.
-- A tampered file installs nothing and names its cause.
+- The journey "publish and install from a link" passes on two real apps.
+- A tampered file installs nothing, and the participant sees the cause that `dist` names.

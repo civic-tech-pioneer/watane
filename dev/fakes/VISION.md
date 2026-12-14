@@ -1,6 +1,6 @@
 # dev fakes: vision
 
-Fakes is the one place in watane that stands in for the agent layer's
+Fakes is the one place in `dev` that stands in for the agent layer's
 outside parties, for tests and for a maker's preview.
 
 ## Why
@@ -25,7 +25,7 @@ Service provider.
 
 - does a stand-in for the coding agent program, from a script, recording what it was sent;
 - does a scripted server for the agent's model endpoint and its judge, recording every request;
-- does offering the stand-ins to a preview in place of the real ones.
+- knows the default reply a stand-in gives when no script is set.
 
 ## Secrets
 
