@@ -3,178 +3,180 @@
 What `dist` does, free of implementation. "dist" in a requirement is the
 subsystem. "The participant" is the person who owns the home. "The app"
 is the product that answers each confirmation. Ids of `spec/` are cited in
-`Traces:` lines only.
+`Traces:` lines only. The terms of `spec/` and of `log` (such as
+compromised) hold here.
 
 ## 1. Terms of this subsystem
 
 | Term | Meaning |
 |---|---|
-| statement | One signed entry of a channel, of kind `profile`, `release` or `withdraw`, and from step 4 `list`, `include` or `unlist` (W15). |
-| listing | A `list` statement (one mod of a channel) or an `include` statement (another index) that no `unlist` ended. (step 4) |
-| chosen index | A channel whose listings the participant chose to search. The own channel is always one. (step 4) |
-| read set | The channels that dist reads for one chosen index: the index, the channels it lists or includes, and the channels that an included index lists. (step 4) |
+| statement | One signed entry of a channel, of kind `profile`, `release`, `withdraw`, `list`, `include` or `unlist` (W15). |
+| listing | A `list` statement (one mod of a channel) or an `include` statement (another index) that no `unlist` ended. |
+| chosen index | A channel whose listings the participant chose to search. The own channel is always one. |
+| read set | The channels that dist reads for one chosen index: the index, the channels it lists or includes, and the channels that an included index lists. |
 | site folder | The folder of plain files that holds the own channel and its packages, ready for a static host. |
 | site URL | The address where the maker serves the site folder. |
 | link | Text that names a channel by its key and its site URL, and optionally one mod in it by slug. |
 | followed channel | A channel of another participant that dist reads and keeps up to date. |
 | refresh | One read of the followed channels from their web hosts. |
-| compromised | The state of a channel in which two valid statements contradict each other. |
 
 ## 2. Requirements
 
-### 2.1 Identity (step 3)
+### 2.1 Identity (serves V4, V5)
 
-- **DIST-F-1** When dist opens a home with no identity, dist shall create the identity on the device, with no network contact.
+- **DIST-F-1** When dist opens a home with no identity, dist must create the identity on the device, with no network contact.
   Traces: F-APP-2, J3.
-- **DIST-F-2** When the participant asks for a backup, dist shall give the identity as a file protected by a passphrase.
+- **DIST-F-2** When the participant asks for a backup, dist must give the identity as a file protected by a passphrase.
   Traces: F-APP-6.
-- **DIST-F-3** When the participant restores a backup while the own channel has no statement, dist shall replace the identity, and shall sign nothing until the own channel is confirmed: read and verified from its link, or stated by the participant as never published.
+- **DIST-F-3** When the participant restores a backup while the own channel has no statement, dist must replace the identity, and must sign nothing until the own channel is confirmed: read and verified from its link, or stated by the participant as never published.
   Traces: F-APP-6, F-PUB-7.
-- **DIST-F-4** If the link given to confirm the own channel names another key, or its channel cannot be read and verified, then dist shall keep the own channel unconfirmed and name the cause.
+- **DIST-F-4** If the link given to confirm the own channel names another key, or its channel cannot be read and verified, then dist must keep the own channel unconfirmed and name the cause.
   Traces: F-APP-6, F-QUAL-3.
 
-### 2.2 Statements and the confirmation floor (step 3)
+### 2.2 Statements and the confirmation floor (serves V5)
 
-- **DIST-F-5** dist shall sign exactly the statement approved in the app, or append the exact reserved release through the participant-authorized unattended release signer on the participant's own channel (F-PUB-10).
+- **DIST-F-5** dist must sign exactly the statement approved in the app, or append the exact reserved release through the participant-authorized unattended release signer on the participant's own channel (F-PUB-10).
   Traces: F-AGENT-4, J3.
-- **DIST-F-6** If the app refuses a statement, then dist shall sign nothing and change no file.
+- **DIST-F-6** If the app refuses a statement, then dist must sign nothing and change no file.
   Traces: F-AGENT-4.
-- **DIST-F-7** When dist asks for a confirmation, dist shall show the kind of the statement, the key of the own channel, and every field of the body that it will sign. For a release, this includes the size of the package and whether it includes the source.
+- **DIST-F-7** When dist asks for a confirmation, dist must show the kind of the statement, the key of the own channel, and every field of the body that it will sign. For a release, this includes the size of the package and whether it includes the source.
   Traces: F-AGENT-4, F-APP-4, F-PUB-4.
-- **DIST-F-8** When the participant sets a name, dist shall append a `profile` statement with that name.
+- **DIST-F-8** When the participant sets a name, dist must append a `profile` statement with that name.
   Traces: F-APP-3, F-INST-1.
-- **DIST-F-9** If a name or a reason is empty, too long, or holds a control or direction character, then dist shall refuse it before it asks for a confirmation.
+- **DIST-F-9** If a name or a reason is empty, too long, or holds a control or direction character, then dist must refuse it before it asks for a confirmation.
   Traces: F-APP-4, F-QUAL-3.
-- **DIST-F-10** If the own channel is compromised or not confirmed after a restore, then dist shall refuse every new statement before it asks for a confirmation.
+- **DIST-F-10** If the own channel is compromised or not confirmed after a restore, then dist must refuse every new statement before it asks for a confirmation.
   Traces: F-PUB-7, F-APP-6.
 
-### 2.3 Publish (step 3)
+### 2.3 Publish (serves V2, V4)
 
-- **DIST-F-11** When the participant publishes a package, dist shall append a `release` statement with the release body of that package, which holds its name, version and package id.
+- **DIST-F-11** When the participant publishes a package, dist must append a `release` statement with the release body of that package, which holds its name, version and package id.
   Traces: F-PUB-1, F-PUB-2, J3.
-- **DIST-F-12** If the own channel already holds a release with the same slug and version, then dist shall refuse the publish, also when that release is withdrawn.
+- **DIST-F-12** If the own channel already holds a release with the same slug and version, then dist must refuse the publish, also when that release is withdrawn.
   Traces: F-PUB-2.
-- **DIST-F-13** If a provider of the package has no release, then dist shall refuse the publish and name the provider.
+- **DIST-F-13** If a provider of the package has no release, then dist must refuse the publish and name the provider.
   Traces: F-PUB-2, F-INST-4.
-- **DIST-F-14** If a package is larger than 64 MiB, then dist shall refuse the publish.
+- **DIST-F-14** If a package is larger than 64 MiB, then dist must refuse the publish.
   Traces: F-PUB-2, F-RUN-3.
-- **DIST-F-15** When the participant withdraws a version of the own channel with a reason, dist shall append a `withdraw` statement that names that release and the reason.
+- **DIST-F-15** When the participant withdraws a version of the own channel with a reason, dist must append a `withdraw` statement that names that release and the reason.
   Traces: F-PUB-5, J4.
-- **DIST-F-16** If the named release is not a release of the own channel, or is already withdrawn, then dist shall refuse the withdrawal.
+- **DIST-F-16** If the named release is not a release of the own channel, or is already withdrawn, then dist must refuse the withdrawal.
   Traces: F-PUB-5.
 
-### 2.4 Site folder and link (step 3)
+### 2.4 Site folder and link (serves V2, V4)
 
-- **DIST-F-17** When dist appends a statement to the own channel, dist shall write the own channel and its packages as plain files into the site folder.
+- **DIST-F-17** When dist appends a statement to the own channel, dist must write the own channel and its packages as plain files into the site folder.
   Traces: F-PUB-3, J3.
-- **DIST-F-18** When the participant names another folder, dist shall write the same files into it and leave every other file in it unchanged.
+- **DIST-F-18** When the participant names another folder, dist must write the same files into it and leave every other file in it unchanged.
   Traces: F-PUB-3.
-- **DIST-F-19** The site folder shall hold only the statements of the own channel and the packages of its releases that are not withdrawn.
+- **DIST-F-19** The site folder must hold only the statements of the own channel and the packages of its releases that are not withdrawn.
   Traces: F-PUB-3, F-PUB-5, F-RUN-2.
-- **DIST-F-20** If a folder already holds a channel of another key, or another statement at a position of the own channel, then dist shall refuse to write and name the file.
+- **DIST-F-20** If a folder already holds a channel of another key, or another statement at a position of the own channel, then dist must refuse to write and name the file.
   Traces: F-PUB-7, F-QUAL-3.
-- **DIST-F-21** When the participant has set the site URL, dist shall give a link to the own channel, and a link to one mod of it.
+- **DIST-F-21** When the participant has set the site URL, dist must give a link to the own channel, and a link to one mod of it.
   Traces: F-PUB-6, J3.
 
-### 2.5 Follow and refresh (step 3)
+### 2.5 Follow and refresh (serves V2, V5, V6)
 
-- **DIST-F-22** When the participant follows a link, dist shall read the channel from its web host, verify each statement against the key in the link, keep the verified statements, and add the channel to the followed channels.
+- **DIST-F-22** When the participant follows a link, dist must read the channel from its web host, verify each statement against the key in the link, keep the verified statements, and add the channel to the followed channels.
   Traces: F-PUB-6, J3.
-- **DIST-F-23** If the first read of a followed link fails, then dist shall not add the channel, and shall name the cause.
+- **DIST-F-23** If the first read of a followed link fails, then dist must not add the channel, and must name the cause.
   Traces: F-PUB-6, F-QUAL-3.
-- **DIST-F-24** If a file from a web host fails verification, belongs to another key, or holds another position than its name, then dist shall keep nothing of that file and name the cause.
+- **DIST-F-24** If a file from a web host fails verification, belongs to another key, or holds another position than its name, then dist must keep nothing of that file and name the cause.
   Traces: F-INST-6, F-QUAL-3, J3.
-- **DIST-F-25** When the participant asks for a refresh, dist shall read each followed channel that is not compromised, and report for each channel its new names, new releases, new withdrawals, unreadable statements and failures.
+- **DIST-F-25** When the participant asks for a refresh, dist must read each followed channel that is not compromised, and report for each channel its new names, new releases, new withdrawals, unreadable statements and failures.
   Traces: F-PUB-6, F-INST-7, F-INST-8, J4.
-- **DIST-F-26** If two valid statements claim one position of a channel, or a statement does not follow the one before it, then dist shall mark the channel compromised, keep both statements, report it, and read and fetch nothing more from that channel.
+- **DIST-F-26** If two valid statements claim one position of a channel, or a statement does not follow the one before it, then dist must mark the channel compromised, keep both statements, report it, and read and fetch nothing more from that channel.
   Traces: F-PUB-7, J4.
-- **DIST-F-27** If a web host serves an older state of a channel than dist holds, then dist shall keep what it holds and report the channel as behind.
+- **DIST-F-27** If a web host serves an older state of a channel than dist holds, then dist must keep what it holds and report the channel as behind.
   Traces: F-PUB-6, F-QUAL-3.
-- **DIST-F-28** dist shall record, for each followed channel, the time of the last read that succeeded.
+- **DIST-F-28** dist must record, for each followed channel, the time of the last read that succeeded.
   Traces: F-FIND-4, F-INST-8.
-- **DIST-F-29** When the participant unfollows a channel, dist shall stop reading it.
+- **DIST-F-29** When the participant unfollows a channel, dist must stop reading it.
   Traces: F-PUB-6.
-- **DIST-F-30** If a link names the own channel, then dist shall refuse to follow it.
+- **DIST-F-30** If a link names the own channel, then dist must refuse to follow it.
   Traces: F-PUB-1.
-- **DIST-F-61** If a web host answers a read with a server error (HTTP 5xx), then dist shall try that read twice more with a short wait, all within the time allowed for the read, and if the host keeps failing, fail within that time and name the URL and the status.
+- **DIST-F-61** If a web host answers a read with a server error (HTTP 5xx), then dist must try that read twice more with a short wait, all within the time allowed for the read, and if the host keeps failing, fail within that time and name the URL and the status.
   Traces: F-INST-6, F-QUAL-3, J3.
-- **DIST-F-62** When the participant opens, follows or chooses a link that names a new base for a channel dist already knows, dist shall keep the new base beside the old ones, and every later read of the channel shall check every base.
+- **DIST-F-62** When the participant opens, follows or chooses a link that names a new base for a channel dist already knows, dist must keep the new base beside the old ones, and every later read of the channel must check every base.
   Traces: F-PUB-6, F-INST-8.
 
-### 2.6 Fetch (step 3)
+### 2.6 Fetch (serves V5)
 
-- **DIST-F-31** When the caller asks for the package of a release, dist shall give it only after it verified that the release is a statement of a channel that is not compromised, that the release is not withdrawn, and that the BLAKE3 hash of the bytes equals the package id of the release.
+- **DIST-F-31** When the caller asks for the package of a release, dist must give it only after it verified that the release is a statement of a channel that is not compromised, that the release is not withdrawn, and that the BLAKE3 hash of the bytes equals the package id of the release.
   Traces: F-INST-6, J3.
-- **DIST-F-32** If the hash of a package differs from the release, or its slug or version differs from the release, then dist shall refuse it, keep none of its bytes, and name the cause.
+- **DIST-F-32** If the hash of a package differs from the release, or its slug or version differs from the release, then dist must refuse it, keep none of its bytes, and name the cause.
   Traces: F-INST-6, F-QUAL-3, J3.
-- **DIST-F-33** When the participant opens a link that names a mod, dist shall follow the channel, refresh it, and fetch the newest release of that mod that is not withdrawn.
+- **DIST-F-33** When the participant opens a link that names a mod, dist must follow the channel, refresh it, and fetch the newest release of that mod that is not withdrawn.
   Traces: F-INST-1, F-PUB-6, J3.
-- **DIST-F-34** dist shall keep each verified package on the device, so that a later fetch of the same release needs no network.
+- **DIST-F-34** dist must keep each verified package on the device, so that a later fetch of the same release needs no network.
   Traces: F-QUAL-1.
 
-### 2.7 Limits and failures (step 3)
+### 2.7 Limits and failures (serves V5)
 
-- **DIST-F-35** dist shall limit the size and the time of each read from a web host, and stop a read that exceeds a limit.
+- **DIST-F-35** dist must limit the size and the time of each read from a web host, and stop a read that exceeds a limit.
   Traces: F-RUN-3, F-QUAL-3.
-- **DIST-F-36** dist shall do every function except a read from a web host with no network.
+- **DIST-F-36** dist must do every function except a read from a web host with no network.
   Traces: F-QUAL-1.
-- **DIST-F-37** When dist refuses or fails, dist shall name the cause, the file or address involved, and the statement involved.
+- **DIST-F-37** When dist refuses or fails, dist must name the cause, the file or address involved, and the statement involved.
   Traces: F-QUAL-3.
 
-### 2.8 Find (step 4)
+### 2.8 Find (serves V2, V6)
 
-- **DIST-F-40** When the participant chooses an index from a link, dist shall read it as a channel with the same verification, and then read every channel of its read set.
+- **DIST-F-40** When the participant chooses an index from a link, dist must read it as a channel with the same verification, and then read every channel of its read set.
   Traces: F-FIND-1, F-FIND-2, J4.
-- **DIST-F-41** When the participant searches, dist shall search the releases of the own channel, the followed channels and the read sets of the chosen indexes by text, publisher and interface, and give a release of another participant only from the verified channel of its publisher.
+- **DIST-F-41** When the participant searches, dist must search the releases of the own channel, the followed channels and the read sets of the chosen indexes by text, publisher and interface, and give a release of another participant only from the verified channel of its publisher.
   Traces: F-FIND-3, F-FIND-4, J4.
-- **DIST-F-42** dist shall give, for each mod, only its newest version that is not withdrawn, and shall mark a result whose channel it could not read since the time of the last read that succeeded.
+- **DIST-F-42** dist must give, for each mod, only its newest version that is not withdrawn, and must mark a result whose channel it could not read since the time of the last read that succeeded.
   Traces: F-FIND-4, F-INST-8.
-- **DIST-F-43** dist shall read includes one level deep: the listings of an included index count, its own includes do not.
+- **DIST-F-43** dist must read includes one level deep: the listings of an included index count, its own includes do not.
   Traces: F-FIND-1.
-- **DIST-F-44** dist shall read at most a fixed number of channels because of listings, in all and for each chosen index, and report how many it left out.
+- **DIST-F-44** dist must read at most a fixed number of channels because of listings, in all and for each chosen index, and report how many it left out.
   Traces: F-RUN-3, F-QUAL-3.
-- **DIST-F-45** dist shall search with no network, over what it read before.
+- **DIST-F-45** dist must search with no network, over what it read before.
   Traces: F-QUAL-1.
-- **DIST-F-46** When the participant lists a mod or includes an index, dist shall append a `list` or `include` statement with its link and a note; when the participant ends a listing, an `unlist` statement. Each asks for a confirmation (DIST-F-5).
+- **DIST-F-46** When the participant lists a mod or includes an index, dist must append a `list` or `include` statement with its link and a note; when the participant ends a listing, an `unlist` statement. Each asks for a confirmation (DIST-F-5).
   Traces: F-FIND-1, F-AGENT-4.
-- **DIST-F-47** If a listing names the own channel, names a mod with no release that is not withdrawn, repeats a live listing, or its note breaks the text rules, then dist shall refuse it before it asks for a confirmation.
+- **DIST-F-47** If a listing names the own channel, names a mod with no release that is not withdrawn, repeats a live listing, or its note breaks the text rules, then dist must refuse it before it asks for a confirmation.
   Traces: F-FIND-1, F-QUAL-3.
-- **DIST-F-48** A listing shall never decide the version, the bytes or the withdrawals of a mod: they come only from the channel of its publisher.
+- **DIST-F-48** A listing must never decide the version, the bytes or the withdrawals of a mod: they come only from the channel of its publisher.
   Traces: F-FIND-4, F-INST-6.
-- **DIST-F-49** dist shall read a listed channel from every base that listings give on each refresh, within the base and channel limits, and shall not read a listed base on the participant's own device or local network.
+- **DIST-F-49** dist must read a listed channel from every base that listings give on each refresh, within the base and channel limits, and must not read a listed base on the participant's own device or local network.
   Traces: F-FIND-4, V5.
 
-### 2.9 Build on (step 5)
+### 2.9 Build on (serves V2, V3)
 
-- **DIST-F-50** When the caller fetches a release of a channel that has no record, dist shall read that channel from the bases that live `list` and `include` statements name for its key, in the own channel, the channel of the release that needs it, and the followed, chosen and listed channels, in that order, with the limits and the local-address rule of a listed channel, and verify it against that key. When the stored channel already holds the release, a failed read shall not stop the fetch.
-- **DIST-F-51** If no such base gives the channel, then dist shall refuse the fetch and say that nothing names where that key publishes.
-- **DIST-F-52** dist shall give, with each fetched release, the link of its publisher's channel that it was read from.
-- **DIST-F-54** When a local program asks for a release by its link, dist shall read the channel without following it or keeping a record. Traces: F-AGENT-4.
-- **DIST-F-53** When the caller searches by origin, dist shall give the mods whose newest live release names a release of that publisher and slug as its origin.
+- **DIST-F-50** When the caller fetches a release of a channel that has no record, dist must read that channel from the bases that live `list` and `include` statements name for its key, in the own channel, the channel of the release that needs it, and the followed, chosen and listed channels, in that order, with the limits and the local-address rule of a listed channel, and verify it against that key. When the stored channel already holds the release, a failed read must not stop the fetch.
+- **DIST-F-51** If no such base gives the channel, then dist must refuse the fetch and say that nothing names where that key publishes.
+- **DIST-F-52** dist must give, with each fetched release, the link of its publisher's channel that it was read from.
+- **DIST-F-54** When a local program asks for a release by its link, dist must read the channel without following it or keeping a record. Traces: F-AGENT-4.
+- **DIST-F-53** When the caller searches by origin, dist must give the mods whose newest live release names a release of that publisher and slug as its origin.
 
-### 2.10 Own machines (step 8)
+### 2.10 Own machines (serves V1, V4)
 
-- **DIST-F-55** When the caller opens a home with no identity, dist shall create none, and shall read, verify, store and search channels as on a home with one; every signature shall then fail and name the cause.
+- **DIST-F-55** When the caller opens a home with no identity, dist must create none, and must read, verify, store and search channels as on a home with one; every signature must then fail and name the cause.
   Traces: F-OWN-3, W33.
-- **DIST-F-56** dist shall give, from what it stored and with no request, the heads, the entries as their original bytes, the fork proofs and the package files of the channels it holds, and the packages of their live releases that it lacks.
+- **DIST-F-56** dist must give, from what it stored and with no request, the heads, the entries as their original bytes, the fork proofs and the package files of the channels it holds, and the packages of their live releases that it lacks.
   Traces: F-OWN-4, PG-3.
-- **DIST-F-57** When the caller hands it entries or a package from an own machine, dist shall verify them as it verifies a web host's, store only what verifies, and keep a channel handed as a full machine's copy, so that a refresh does not drop it.
+- **DIST-F-57** When the caller hands it entries or a package from an own machine, dist must verify them as it verifies a web host's, store only what verifies, and keep a channel handed as a full machine's copy, so that a refresh does not drop it.
   Traces: F-OWN-3, F-OWN-4, V5.
-- **DIST-F-58** No answer of DIST-F-56 or DIST-F-57 shall wait for a read from a web host.
+- **DIST-F-58** No answer of DIST-F-56 or DIST-F-57 must wait for a read from a web host.
   Traces: F-OWN-4.
-- **DIST-F-59** After a restore, dist shall confirm the own head from own machines only when it stored and verified exactly the head that the participant picked.
+- **DIST-F-59** After a restore, dist must confirm the own head from own machines only when it stored and verified exactly the head that the participant picked.
   Traces: F-APP-6, W18.
-- **DIST-F-60** dist shall delete an identity only when it signed no statement.
+- **DIST-F-60** dist must delete an identity only when it signed no statement.
   Traces: F-OWN-3, F-PUB-7.
 
-- **DIST-F-63** dist shall decode a canonical saved configuration and resolve each pin to that exact verified release, using its signed channel base, or name why it cannot. It never substitutes a later release. Traces: F-CONF-3, F-CONF-4.
+### 2.11 Saved configurations (serves V1, V5)
+
+- **DIST-F-63** dist must decode a canonical saved configuration and resolve each pin to that exact verified release, using its signed channel base, or name why it cannot. It never substitutes a later release. Traces: F-CONF-3, F-CONF-4.
 
 ## 3. Acceptance scenarios
 
 Each scenario is one test. "Alice" and "Bob" are two homes on one device.
 "The host" is a local HTTP server that serves Alice's site folder.
 
-### Step 3
+### Publish, follow and fetch
 
 - **A1 Identity offline.** Given an empty home and no network, when dist
   opens it, then an identity exists and a second open gives the same key.
@@ -252,7 +254,7 @@ Each scenario is one test. "Alice" and "Bob" are two homes on one device.
 - **A20 Bad name.** Given the name `"Al\u{202E}ice"`, when Alice sets it,
   then dist refuses it before the app is asked. (DIST-F-9)
 
-### Step 4
+### Indexes and search
 
 "Ivy" owns an index, "Carol" searches. Each home's site folder is served by
 its own local host.
@@ -326,7 +328,7 @@ its own local host.
   Only `follow`, `choose_index`, or `open_link` of the participant's link
   gives its base (TECHNICAL 4.4, DD-48). (DIST-F-49)
 
-### Step 5
+### Provider bases
 
 - **A36 Provider from a listing.** Given Dave lists Carol's `ratings` in
   his channel, and Eve follows Dave only, when Eve fetches
@@ -365,7 +367,7 @@ its own local host.
 - **A41 Offline provider.** Given A36 done once, when every host stops,
   then the same `fetch_for` gives the cached package. (DIST-F-50)
 
-### Step 8
+### Own machines
 
 - **A42 Keyless home.** Given an empty home, when dist opens it with no
   identity, then `<home>/log/` has no key file, `identity()` is `None`,

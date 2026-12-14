@@ -29,9 +29,7 @@
 6. Do not redefine a type of `log` or `pkg`. Change a format of section 4
    only by changing section 4 first.
 7. No async runtime, no thread (but the lookup thread of `resolve.rs`, TECHNICAL.md 4.5),
-   no timer, no listening socket. Step 5
-   is designed (section 11, stage S7); build it only in that stage.
-   Step 8 (5.12, stage S8) likewise: the holder methods take no read lock.
+   no timer, no listening socket. The holder methods (5.12) take no read lock.
 
 ## Reading the specs
 
@@ -49,12 +47,12 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When blocked by a missing sibling
 
-- Build the stages of TECHNICAL.md section 8 in order; S1 needs almost nothing.
 - Missing item: a stub crate in `stubs/<name>/` with the exact signatures of
   section 10; point the path dependency at it; delete it when the sibling
   has the item. Never edit another subsystem's code.
 - A sibling offers another signature: adapt the call; update section 10.
 - A design question (a new kind, a new site file, a new wire form): decide
-  it as "Reading the specs" says, record it in section 12, and go on.
+  it as "Reading the specs" says, write it into section 4 or 5 (and section 13
+  when it is a decision), and go on.
 
 Find a pinned requirement by translating `DIST-F-10` to `dist_f_10`: `cargo test --test it -- --list | rg 'dist_f_10(_|:|$)'`; run the full listed name with `cargo test --test it <full-name> -- --include-ignored --exact`.
