@@ -8,6 +8,8 @@ program, the judge key) is designed (S95) in section 19.
 
 ## 1. Crate and layout
 
+Realises: – (the crate, its modules and its files)
+
 One crate at the root of this folder: package `watane-app`, lib `watane_app`,
 binary `watane-app`. Tauri 2. The app's own interface is plain HTML, CSS and
 JavaScript modules in `ui/`, with no framework and no build step.
@@ -57,6 +59,8 @@ pub mod api;      // router
 
 ## 2. Libraries
 
+Realises: – (what the app builds on, each with its reason)
+
 | Crate | Version | Use | Evidence |
 |---|---|---|---|
 | `tauri` | `=2.12.5`, no features | windows, webviews, IPC, ACL | the colos probes built and ran it (`../colos/explore/app-driver-macos`) |
@@ -80,6 +84,8 @@ G (its re-exports give `net`'s types: no direct `watane-net` dependency). No dir
 `watane-log`: their types come through the re-exports of section 15.
 
 ## 3. Process and startup
+
+Realises: APP-F-1, APP-F-2, APP-F-28, APP-F-50, APP-F-62, APP-F-64
 
 One process holds the Tauri event loop, the host, dist and the server.
 Tauri's async runtime (tokio) runs the server and the async calls. `Dist`
@@ -158,6 +164,8 @@ step 5). dist keeps the site folder in `<home>/dist/site/`.
 
 ## 4. Grant words
 
+Realises: F-APP-5, APP-F-19, APP-F-22, APP-F-70, APP-F-77, APP-F-84, APP-F-93
+
 This closes "the words of each grant in the consent view" (spec/TECHNICAL.md
 section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 
@@ -235,6 +243,8 @@ pub fn party(publisher: &str, parties: &Parties) -> Party;
 ```
 
 ## 5. Windows
+
+Realises: F-APP-3, F-APP-8, F-APP-9, F-INST-5, APP-F-3, APP-F-4, APP-F-5, APP-F-6, APP-F-7, APP-F-8, APP-F-9, APP-F-10, APP-F-11, APP-F-14, APP-F-20, APP-F-22, APP-F-23, APP-F-24, APP-F-62, APP-F-63, APP-F-65, APP-F-66, APP-F-67, APP-F-68, APP-F-69, APP-F-76, APP-F-78, APP-F-79
 
 | Label | URL | Content |
 |---|---|---|
@@ -830,6 +840,8 @@ treated as absent and the file deleted.
 
 ## 6. Consent
 
+Realises: F-APP-4, F-INST-1, F-INST-2, F-INST-13, F-INST-16, APP-F-12, APP-F-13, APP-F-15, APP-F-16, APP-F-17, APP-F-18, APP-F-19, APP-F-33, APP-F-53, APP-F-88
+
 ### 6.1 Broker
 
 ```rust
@@ -1137,6 +1149,8 @@ The mark reaches a page only through `status` and `consent_get`, which only
 
 ## 7. Tauri commands
 
+Realises: APP-F-20, APP-F-21, APP-F-23, APP-F-25, APP-F-26, APP-F-27, APP-F-29, APP-F-30, APP-F-31, APP-F-51, APP-F-52, APP-F-54, APP-F-56, APP-F-57, APP-F-61
+
 Arguments arrive in camelCase (Tauri default). Results are camelCase JSON.
 An error is `CmdError { code, message }` (section 13). Each command takes
 `webview: tauri::Webview` and, with feature `driver`, records
@@ -1310,6 +1324,8 @@ The pages call commands only through `ui/ipc.js`:
 
 ## 8. Local API routes that need dist
 
+Realises: APP-F-13, APP-F-32, APP-F-47, APP-F-48, APP-F-61
+
 The host owns the local API, its guards (host 8.1: the API host names
 only; no `Origin` header) and its discovery by `watane-dev` (`run.json`).
 The app hands `api::router(Some(dist))` to `host.serve`, which merges it on the
@@ -1472,7 +1488,7 @@ binds controller, channel, holder, generation, granted head and final head.
 The proof never grants a slot by itself. Dist's persisted fence is set before
 the enrollment export. Closing a slot durably fences app publication before
 the return proof is given to the participant; a restart may re-export the same
-proof but may not reopen a closed generation.
+proof but never reopens a closed generation.
 Taking a slot reads and verifies the own channel at the configured public site
 through the granted head, including every live release package needed for the
 app's later export, before the local slot is granted. A site that is behind or
@@ -1578,6 +1594,8 @@ most dist's package limit. `watane-dev new --from` and `add --release`
 use it (dev 10). The route never answers a confirmation.
 
 ## 9. Identity, publish and follow (step 3)
+
+Realises: F-INST-4, F-INST-7, F-INST-12, APP-F-28, APP-F-29, APP-F-30, APP-F-31, APP-F-34, APP-F-35, APP-F-36, APP-F-37, APP-F-38, APP-F-39, APP-F-40, APP-F-41, APP-F-42, APP-F-43, APP-F-44, APP-F-45, APP-F-46, APP-F-49, APP-F-50, APP-F-51, APP-F-52, APP-F-53, APP-F-54, APP-F-55, APP-F-56, APP-F-57, APP-F-58, APP-F-59, APP-F-60, APP-F-89
 
 ### 9.1 Identity and site
 
@@ -2079,6 +2097,8 @@ the DHT` and the `text`. Both use the approve gate of 6.3 (APP-F-16).
 
 ## 10. Test driver (feature `driver`)
 
+Realises: – (the feature the end-to-end tests drive the app with)
+
 Only for tests. It adds nothing to any webview: it uses the native
 `eval_with_callback` from the Rust side (colos probe `app-driver-macos`:
 20 of 20 runs, 3000 of 3000 callbacks). On macOS, the driver uses
@@ -2141,6 +2161,8 @@ window tests such as `tests/it/find.rs` keep checking the local-address refusal.
 A release build never reads the variable.
 
 ## 11. Test plan
+
+Realises: – (which test holds which requirement)
 
 S404/S405 acceptance (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference with its cause, a provider's replacement pick sends the whole plan through consent, and a sole top-level pin offers only cancel (AC6; top-level replacement is watane#477); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
 
@@ -2288,6 +2310,8 @@ every deletion retains the `minmax-fund/watane-j-` prefix guard.
 
 ## 12. Build plan
 
+Realises: –
+
 | Stage | Builds | Needs | Fake until then | Done when |
 |---|---|---|---|---|
 | A Shell | sections 1, 3 (no host), 5, 6, 7 (stage A rows), 10, 14; `ui/`; unit, static, `gui_shell`, `gui_isolation` | nothing | `src/fake.rs`: Core reads a catalog from env `WATANE_APP_FAKE` (JSON `{"mods": [ModView]}`); `tests/support` serves the fixture pages on `http://<local>.localhost:<port>` (127.0.0.1 and ::1) with the stand-in CSP `default-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'`; requests come from the driver's `ask`; `--home` is required and `--port` defaults to 0 | `cargo test --features driver` passes S1 and S3 to S8 on macOS |
@@ -2311,6 +2335,8 @@ loads in the bundled app. `Info.plist` sets
 `http://<local>.localhost` (macOS 27), and no mod page loads.
 
 ## 13. Errors
+
+Realises: APP-F-2, APP-F-37
 
 ```rust
 #[derive(Debug, thiserror::Error)]
@@ -2362,6 +2388,8 @@ Busy-port startup uses `words::port_in_use(P)`:
 The app stays open to show this; it never chooses another port by itself.
 
 ## 14. Security properties
+
+Realises: APP-F-8, APP-F-9, APP-F-13, APP-F-61, APP-F-87
 
 
 | Property | Enforced by | Test |
@@ -2415,6 +2443,8 @@ user can read `<home>/app/mark` and send local API requests. A request
 still needs the participant in the consent view.
 
 ## 15. Interfaces with other subsystems
+
+Realises: – (what the app provides to and needs from the other subsystems)
 
 ### Provides
 
@@ -2520,6 +2550,8 @@ binary helpers in `tests/support/dev.rs`.
 
 ## 16. Questions for spec/
 
+Realises: –
+
 Each answer is the one this spec uses.
 
 1. **Grant words** (spec/TECHNICAL.md section 9, step 2) are not designed.
@@ -2578,6 +2610,8 @@ Each answer is the one this spec uses.
     interface with a `Call` grant (pkg 4.5). The host is unchanged.
 
 ## 17. Step 10: a mod as manager (stage J)
+
+Realises: F-APP-9, APP-F-70, APP-F-71, APP-F-72, APP-F-73, APP-F-74, APP-F-75
 
 Designed in S73 (W35; host 6.10). The app's own manager (5.3, 5.4)
 stays as it is: a native view on the same host functions. This section
@@ -2807,8 +2841,10 @@ Stage J is listed in section 12; its row is repeated here for reference:
 
 ## 19. The agent layer (step 11)
 
-Designed in S95 (W38, W39 of spec/TECHNICAL.md; host 19; agentic-harness
-TECHNICAL 4.4, 5, 8, 10, 12, 14, 15, 17). The agent layer is a set of mods
+Realises: APP-F-80, APP-F-81, APP-F-82, APP-F-83, APP-F-84, APP-F-85, APP-F-86, APP-F-87
+
+It builds on host 19 and on the agentic-harness project's technical
+specification, sections 4.4, 5, 8, 10, 12, 14, 15 and 17. The agent layer is a set of mods
 on the host (the kernel `mods:agent` and the providers `mods:claude-code`
 live in their own repositories). The app's part is what only the
 participant's app can hold or ask: the ChatGPT sign-in, the words of the
@@ -3458,3 +3494,8 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | S65, S66 |
 | The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (0.2.0, A4: the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |
+
+## Not designed yet
+
+- F-INST-17: the consent view's warning of an object, handed out or received
+  by a mod of the plan, whose calls leave no room for a "gone" answer.
