@@ -2,6 +2,28 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-13: objects cross between mods
+
+The human, in the sync session, after weighing the rule "only host resources cross links" against the gateway:
+
+> Just allow passing objects, not just values. Not passing objects is too restrictive a rule. That includes both WASI interfaces, but also ones of mods themselves. It is up to the software developers to write something that is safe, and it is up to human evaluation and "certification" whether a mod's requested permissions are legitimate and safe.
+
+On where authority-flow safety lives: "this probably fits better at another level - norms for mod api design and include enforcing those norms through agentic code evaluation", and a mod design guide: "How to not accidentally leak resources that would violate grants or their withdrawal, or the mod lifecycle". On certification: "People can evaluate certifications from anyone. How they trust that person is up to them." On V5: "that part of the vision is probably too absolutist. It would be better worded as that permissions are fine-grained and enforced, so the user has a high level of transparency and control." On a stopped maker: "Owned data fields on the object can probably continue to be responsive. But references that would call the mod back would obviously have to respond differently (defaults, exceptions, many options)". After the probes (`spec/design/objects/PROBES.md`), on a call that cannot answer "gone":
+
+> B - We should support responding for mods that are gone. But if it is not or incorrectly implemented, panic is correct. Probably good to include a warning at installation time as well though.
+
+On where the agent check runs: "Before install is probably best. Before publishing is probably also a good moment. Both can just be mentioned without implementing them though for now. I want to first get the basics of packaging and distribution working well". To the rest (the V5 and V6 wording, holding is the authority, the gateway's vision wording): "agree with the rest".
+
+- V5 changed (vision, approved): fine-grained, enforced permissions and the person's view and control replace "without risk to their data, or to the data and authority of their other mods".
+- V6 changed (vision, approved): anyone can evaluate a mod and vouch for it; each person decides whose evaluations to trust.
+- F-RUN-5 changed (decided, said): holding an object is the authority to call it, without a grant of its own.
+- F-RUN-17 added (decided, said): objects, standard and mod-defined, cross between mods and move.
+- F-RUN-18 added (decided, said): a stopped or removed maker gives a "gone" answer where the design leaves room; otherwise the holder's instance ends, as a trap does.
+- F-INST-17 added (decided, said): the plan warns of objects whose calls leave no room for "gone".
+- F-MAKE-7 added (decided, said): the mod design guide. F-MAKE-8 added (decided, said): an agent check before install and before publishing; later, after packaging and distribution work well.
+- TECHNICAL section 4: the rule "a resource that a mod defines never crosses a link" replaced by "Objects across links" (stand-ins, move, holding is the authority, fences, the `gone` case, the link type check, `wasi:http` moves). Section 6: an Objects row, the Broker exception, two Not protected lines. Security check relaxed by the human's decision: the broker's grant check at each call does not apply to a method call on a held object.
+- Deferred: the host, pkg and app documents and the code follow in one slice; until it merges they still describe the old rule (host 6.6 step 4). Not designed yet: the consent before a `session` is handed on, which mod's settings govern a moved request, a moving `toolset`, typed streams (Wasmtime 53 or 54).
+
 ## 2026-12-09: parked nested refusal device-use limit
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a parked refused nested call holds its lifted arguments on the host until its task ends, many times over, until the person disables the mod.
