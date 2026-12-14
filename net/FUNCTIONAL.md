@@ -19,9 +19,9 @@ way open.
 | device list | The anchor's signed list of own machines, each with its role (full or light), and an expiry. |
 | pairing code | Text with the anchor's node key, hints of where to dial it, and a one-time secret. |
 | hint | Something a node said that is not verified, or cannot be: an address, a new head. |
-| class | The participant's rating of a node: trusted or unknown in D1; friendly and public later. |
+| class | The participant's rating of a node: trusted or unknown; friendly and public are later (section 4). |
 
-## 2. Requirements (D1, step 8)
+## 2. Requirements
 
 ### 2.1 Node (serves V4, V5)
 
@@ -131,10 +131,10 @@ Each scenario is the test of the requirements it names.
 | S12 | Alice restores her identity on a new laptop, which pairs the server with `replace`. It learns the own head from the server as a hint; nothing is signed until Alice confirms. | 9, 30 |
 | S13 | With net off, J3, J4 and J5 pass unchanged. | 31 |
 
-## 4. Later stages (sketch)
+## 4. Later
 
-A later step writes these requirements. They are listed so that D1 keeps
-them open (`spec/PEERS.md` 10).
+Sketched only to keep the way open (`spec/PEERS.md` 10); the requirements
+of each stage are written when it is decided.
 
 - **D2 Friends.** A friend's ticket names their anchor; the nodes of the
   friend's device list are friendly. Grants of channels and a byte quota.
