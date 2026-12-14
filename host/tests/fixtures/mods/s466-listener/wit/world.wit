@@ -2,6 +2,7 @@ package mods:s466-listener@0.1.0;
 
 interface api {
   trigger: async func() -> u32;
+  release: async func();
   heard: async func() -> list<u32>;
 }
 world s466-listener {

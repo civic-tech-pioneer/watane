@@ -1,0 +1,8 @@
+package mods:adv-s502-slow@0.1.0;
+
+interface api { heard: async func() -> u32; }
+world adv-s502-slow {
+  import watane:host/state@0.2.0;
+  export mods:adv-s502-src/changes@0.1.0;
+  export api;
+}

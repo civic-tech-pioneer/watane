@@ -362,9 +362,27 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         if let Err(error) = std::thread::Builder::new()
             .name("watane-detached-delivery".into())
             .spawn(move || {
+                struct ResetOnDrop<'a> {
+                    host: &'a Host,
+                    emitter: &'a LocalName,
+                    active: bool,
+                }
+                impl Drop for ResetOnDrop<'_> {
+                    fn drop(&mut self) {
+                        if self.active {
+                            self.host.events.drainer_failed(self.emitter);
+                        }
+                    }
+                }
+                let mut reset = ResetOnDrop {
+                    host: &worker_host,
+                    emitter: &emitter,
+                    active: true,
+                };
                 worker_host
                     .events
-                    .drain_detached_emitter(&worker_host, &emitter)
+                    .drain_detached_emitter(&worker_host, &emitter);
+                reset.active = false;
             })
         {
             eprintln!("watane: could not start detached event delivery: {error}");
@@ -2158,11 +2176,9 @@ impl Deliveries {
     }
 
     fn drainer_failed(&self, local: &LocalName) {
-        let mut pending = self
-            .pending
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        if let Some(emitter) = pending.emitters.get_mut(local) {
+        if let Ok(mut pending) = self.pending.lock()
+            && let Some(emitter) = pending.emitters.get_mut(local)
+        {
             emitter.background_running = false;
         }
     }
@@ -2186,7 +2202,7 @@ impl Deliveries {
                     }
                 }
             };
-            self.drain(host, &chain);
+            self.drain(host, &chain, Some(local));
         }
     }
 
@@ -2208,10 +2224,10 @@ impl Deliveries {
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
         drop(pending);
-        self.drain(host, chain);
+        self.drain(host, chain, None);
     }
 
-    fn drain(&self, host: &Host, chain: &Arc<Chain>) {
+    fn drain(&self, host: &Host, chain: &Arc<Chain>, background_emitter: Option<&LocalName>) {
         let mut pending = self
             .pending
             .lock()
@@ -2271,11 +2287,12 @@ impl Deliveries {
             if chain.job.complete() {
                 return;
             }
-            let next = pending.emitters.values_mut().find_map(|emitter| {
+            let next = pending.emitters.iter_mut().find_map(|(local, emitter)| {
                 if emitter.active
                     || !emitter.events.front().is_some_and(|e| {
-                        Arc::ptr_eq(&e.chain.job, &chain.job)
-                            && e.chain.ready.load(Ordering::Acquire)
+                        e.chain.ready.load(Ordering::Acquire)
+                            && (Arc::ptr_eq(&e.chain.job, &chain.job)
+                                || background_emitter == Some(local))
                     })
                 {
                     return None;
