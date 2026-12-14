@@ -2983,8 +2983,8 @@ mod tests {
                     true,
                     Arc::new(AtomicBool::new(true)),
                 ));
-            assert!(pending.take_ready(&later, None).is_none());
-        }
+            assert!(pending.take_ready(&later, None).is_none())
+        };
         host.events.ready_batch(&commit_token);
         let mut pending = host.events.pending.lock().unwrap();
         assert_eq!(
