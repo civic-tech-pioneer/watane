@@ -2320,7 +2320,14 @@ update, as a call link does.
 The host awaits a subscriber's task for the first active delivery of a call;
 later deliveries accepted into that busy subscriber's lane do not hold their
 emitting calls. Each subscriber has one worker and receives events in commit
-order; no order is promised across subscribers. A held subscriber occupies
+order; no order is promised across subscribers. The queue lock numbers event
+commits across emitters. A drainer selects the oldest emitter head by this
+number; a later root leaves a foreign job's head to its own drainer and waits.
+Only one drainer dispatches a head to subscriber lanes at a time. An event
+from `state.commit` becomes ready after its state and effects locks release;
+an event at task return becomes ready after that invoke releases its locks.
+Until an earlier head is ready, a later head waits to preserve subscriber
+order. A held subscriber occupies
 only its own lane, so other subscribers and later emitting calls progress.
 Each lane holds at most 256 waiting deliveries, and the host runs at most 256
 subscriber workers. When a lane is full or no worker can start, the host drops

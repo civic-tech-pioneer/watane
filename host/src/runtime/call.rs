@@ -348,13 +348,21 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
-    let start_drainer = chain.publish && host.events.enqueue(inv, &events, changed);
+    let (start_drainer, commit_token) = if chain.publish {
+        let (start, token) = host.events.enqueue(inv, &events, changed, true);
+        (start, Some(token))
+    } else {
+        (false, None)
+    };
     queued.events.extend(
         events
             .into_iter()
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
     drop(queued);
+    if let Some(token) = commit_token {
+        host.events.ready_batch(&token);
+    }
     // The root call may already have drained this job. One background worker
     // per emitter handles its later commits, away from the guest actor thread.
     if start_drainer {
@@ -2057,7 +2065,7 @@ impl Invocation {
         effects.manages.extend(manages);
         if chain.publish {
             // Enqueue before releasing the mod lock; no invocation waits here.
-            host.events.enqueue(self, &events, changed);
+            let _ = host.events.enqueue(self, &events, changed, false);
         }
         effects.events.extend(
             events
@@ -2082,8 +2090,10 @@ impl std::fmt::Debug for Deliveries {
 #[derive(Default)]
 struct Pending {
     emitters: BTreeMap<LocalName, Emitter>,
+    dispatch_active: bool,
     subscribers: BTreeMap<LocalName, SubscriberQueue>,
     subscriber_workers: usize,
+    next_delivery_sequence: u128,
 }
 const SUBSCRIBER_QUEUE_LIMIT: usize = 256;
 const SUBSCRIBER_WORKER_LIMIT: usize = 256;
@@ -2132,12 +2142,17 @@ impl Job {
 }
 struct Delivery {
     chain: Arc<Chain>,
+    sequence: u128,
     emitter: LocalName,
     event: EventRecord,
     hop: u8,
     accepted: Arc<AtomicBool>,
     ready: bool,
     ready_token: Arc<AtomicBool>,
+    // `state.commit` events must wait for the effects lock to be released,
+    // even when a detached chain's root is already ready.
+    commit_ready_token: Arc<AtomicBool>,
+    requires_commit_ready: bool,
 }
 impl Pending {
     fn take_ready(
@@ -2145,18 +2160,38 @@ impl Pending {
         chain: &Arc<Chain>,
         background_emitter: Option<&LocalName>,
     ) -> Option<Delivery> {
-        self.emitters.iter_mut().find_map(|(_local, emitter)| {
-            if emitter.active
-                || !emitter.events.front().is_some_and(|e| {
-                    (e.ready || e.ready_token.load(Ordering::Acquire))
-                        && (Arc::ptr_eq(&e.chain.job, &chain.job) || background_emitter.is_some())
-                })
-            {
-                return None;
-            }
-            emitter.active = true;
-            emitter.events.pop_front()
-        })
+        if self.dispatch_active {
+            return None;
+        }
+        let local = self
+            .emitters
+            .iter()
+            .filter_map(|(local, emitter)| {
+                if emitter.active {
+                    return None;
+                }
+                let head = emitter.events.front()?;
+                Some((local, head.sequence))
+            })
+            .min_by_key(|(_, sequence)| *sequence)?
+            .0
+            .clone();
+        let emitter = self
+            .emitters
+            .get_mut(&local)
+            .expect("selected emitter is registered");
+        let head = emitter.events.front().expect("selected emitter has a head");
+        let ready = if head.requires_commit_ready {
+            head.commit_ready_token.load(Ordering::Acquire)
+        } else {
+            head.ready || head.ready_token.load(Ordering::Acquire)
+        };
+        if !ready || (background_emitter.is_none() && !Arc::ptr_eq(&head.chain.job, &chain.job)) {
+            return None;
+        }
+        self.dispatch_active = true;
+        emitter.active = true;
+        emitter.events.pop_front()
     }
 }
 struct Publication {
@@ -2298,7 +2333,13 @@ impl Deliveries {
         }
     }
 
-    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) -> bool {
+    fn enqueue(
+        &self,
+        invocation: &Invocation,
+        events: &[EventRecord],
+        changed: bool,
+        commit_batch: bool,
+    ) -> (bool, Arc<AtomicBool>) {
         let chain = &invocation.chain;
         let mut pending = self
             .pending
@@ -2307,13 +2348,16 @@ impl Deliveries {
         // `finish` sets ready under this same lock. A detached commit cannot
         // miss the root drain by racing its last check of the queue.
         let detached = chain.ready.load(Ordering::Acquire);
+        let first_sequence = pending.next_delivery_sequence;
+        pending.next_delivery_sequence += events.len() as u128;
+        let commit_ready_token = Arc::new(AtomicBool::new(false));
         let emitter = pending
             .emitters
             .entry(invocation.local.clone())
             .or_default();
         let mut messages = Vec::new();
         chain.job.pending.fetch_add(events.len(), Ordering::Release);
-        for event in events {
+        for (index, event) in events.iter().enumerate() {
             let accepted = Arc::new(AtomicBool::new(false));
             messages.push((
                 Arc::clone(&accepted),
@@ -2321,12 +2365,15 @@ impl Deliveries {
             ));
             emitter.events.push_back(Delivery {
                 chain: Arc::clone(chain),
+                sequence: first_sequence + index as u128,
                 emitter: invocation.local.clone(),
                 event: event.clone(),
                 hop: invocation.hop,
                 accepted,
                 ready: chain.ready.load(Ordering::Acquire),
                 ready_token: Arc::clone(&invocation.ready_token),
+                commit_ready_token: Arc::clone(&commit_ready_token),
+                requires_commit_ready: commit_batch,
             });
         }
         if changed {
@@ -2353,7 +2400,16 @@ impl Deliveries {
             false
         };
         self.wake.notify_all();
-        start_drainer
+        (start_drainer, commit_ready_token)
+    }
+
+    fn ready_batch(&self, token: &Arc<AtomicBool>) {
+        let _pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        token.store(true, Ordering::Release);
+        self.wake.notify_all();
     }
 
     fn drainer_failed(&self, local: &LocalName) {
@@ -2513,6 +2569,7 @@ impl Deliveries {
                 .get_mut(&delivery.emitter)
                 .expect("a delivery names a registered emitter")
                 .active = false;
+            pending.dispatch_active = false;
             delivery.chain.job.pending.fetch_sub(1, Ordering::Release);
             self.wake.notify_all();
         }
@@ -2712,6 +2769,7 @@ mod tests {
         let second = invocation(Arc::new(AtomicBool::new(false)));
         let delivery = |invocation: &Invocation| Delivery {
             chain: Arc::clone(&chain),
+            sequence: 0,
             emitter: local.clone(),
             event: EventRecord {
                 interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
@@ -2722,6 +2780,8 @@ mod tests {
             accepted: Arc::new(AtomicBool::new(false)),
             ready: false,
             ready_token: Arc::clone(&invocation.ready_token),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
         };
         {
             let mut pending = host.events.pending.lock().unwrap();
@@ -2733,6 +2793,7 @@ mod tests {
         let mut pending = host.events.pending.lock().unwrap();
         assert!(pending.take_ready(&chain, None).is_some());
         pending.emitters.get_mut(&local).unwrap().active = false;
+        pending.dispatch_active = false;
         assert!(pending.take_ready(&chain, None).is_none());
         assert!(!second.ready_token.load(Ordering::Acquire));
     }
@@ -2745,8 +2806,9 @@ mod tests {
         chain.ready.store(true, Ordering::Release);
         let earlier = LocalName::parse("z-emitter").unwrap();
         let later = LocalName::parse("a-emitter").unwrap();
-        let delivery = |emitter: LocalName| Delivery {
+        let delivery = |emitter: LocalName, sequence| Delivery {
             chain: Arc::clone(&chain),
+            sequence,
             emitter,
             event: EventRecord {
                 interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
@@ -2757,6 +2819,8 @@ mod tests {
             accepted: Arc::new(AtomicBool::new(false)),
             ready: true,
             ready_token: Arc::new(AtomicBool::new(true)),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
         };
         let mut pending = Pending::default();
         // Enqueue in commit order, then drain once both heads are ready.
@@ -2765,17 +2829,177 @@ mod tests {
             .entry(earlier.clone())
             .or_default()
             .events
-            .push_back(delivery(earlier.clone()));
+            .push_back(delivery(earlier.clone(), 0));
         pending
             .emitters
             .entry(later.clone())
             .or_default()
             .events
-            .push_back(delivery(later));
+            .push_back(delivery(later, 1));
         assert_eq!(
             pending.take_ready(&chain, None).unwrap().emitter,
             earlier,
             "one subscriber must see the earlier commit before the later one"
+        );
+    }
+
+    #[test]
+    fn s521_later_job_waits_for_earlier_foreign_emitter() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let earlier = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        let make = |chain: Arc<Chain>, emitter: &str, sequence| Delivery {
+            chain,
+            sequence,
+            emitter: LocalName::parse(emitter).unwrap(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+            ready: true,
+            ready_token: Arc::new(AtomicBool::new(true)),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
+        };
+        let mut pending = Pending::default();
+        pending
+            .emitters
+            .entry(LocalName::parse("z-emitter").unwrap())
+            .or_default()
+            .events
+            .push_back(make(Arc::clone(&earlier), "z-emitter", 0));
+        pending
+            .emitters
+            .entry(LocalName::parse("a-emitter").unwrap())
+            .or_default()
+            .events
+            .push_back(make(Arc::clone(&later), "a-emitter", 1));
+        assert!(
+            pending.take_ready(&later, None).is_none(),
+            "a later job bypassed the earlier foreign commit"
+        );
+        assert_eq!(
+            pending.take_ready(&earlier, None).unwrap().emitter,
+            LocalName::parse("z-emitter").unwrap()
+        );
+    }
+
+    #[test]
+    fn s521_unready_earlier_emitter_keeps_commit_order() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        let earlier = LocalName::parse("z-emitter").unwrap();
+        let later = LocalName::parse("a-emitter").unwrap();
+        let delivery = |emitter: LocalName, sequence, ready| Delivery {
+            chain: Arc::clone(&chain),
+            sequence,
+            emitter,
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+            ready,
+            ready_token: Arc::new(AtomicBool::new(false)),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
+        };
+        let mut pending = Pending::default();
+        pending
+            .emitters
+            .entry(earlier.clone())
+            .or_default()
+            .events
+            .push_back(delivery(earlier, 0, false));
+        pending
+            .emitters
+            .entry(later.clone())
+            .or_default()
+            .events
+            .push_back(delivery(later.clone(), 1, true));
+        assert!(pending.take_ready(&chain, None).is_none());
+        assert_eq!(pending.emitters.get(&later).unwrap().events.len(), 1);
+    }
+
+    #[test]
+    fn s521_detached_commit_batch_waits_for_effects_release() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let earlier = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        earlier.ready.store(true, Ordering::Release);
+        let early_local = LocalName::parse("z-emitter").unwrap();
+        let late_local = LocalName::parse("a-emitter").unwrap();
+        let commit_token = Arc::new(AtomicBool::new(false));
+        let make =
+            |chain: Arc<Chain>, emitter: LocalName, sequence, ready, token: Arc<AtomicBool>| {
+                Delivery {
+                    chain,
+                    sequence,
+                    emitter,
+                    event: EventRecord {
+                        interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                        function: "ping".into(),
+                        args: Value::Null,
+                    },
+                    hop: 0,
+                    accepted: Arc::new(AtomicBool::new(false)),
+                    ready,
+                    ready_token: Arc::new(AtomicBool::new(false)),
+                    commit_ready_token: token,
+                    requires_commit_ready: true,
+                }
+            };
+        {
+            let mut pending = host.events.pending.lock().unwrap();
+            pending
+                .emitters
+                .entry(early_local.clone())
+                .or_default()
+                .events
+                .push_back(make(
+                    Arc::clone(&earlier),
+                    early_local.clone(),
+                    0,
+                    true,
+                    Arc::clone(&commit_token),
+                ));
+            pending
+                .emitters
+                .entry(late_local.clone())
+                .or_default()
+                .events
+                .push_back(make(
+                    Arc::clone(&later),
+                    late_local.clone(),
+                    1,
+                    true,
+                    Arc::new(AtomicBool::new(true)),
+                ));
+            assert!(pending.take_ready(&later, None).is_none());
+        }
+        host.events.ready_batch(&commit_token);
+        let mut pending = host.events.pending.lock().unwrap();
+        assert_eq!(
+            pending.take_ready(&earlier, None).unwrap().emitter,
+            early_local
+        );
+        assert!(
+            earlier.ready.load(Ordering::Acquire),
+            "the root has already returned"
+        );
+        pending.emitters.get_mut(&early_local).unwrap().active = false;
+        pending.dispatch_active = false;
+        assert_eq!(
+            pending.take_ready(&later, None).unwrap().emitter,
+            late_local
         );
     }
 
@@ -2787,8 +3011,11 @@ mod tests {
         let later = test_chain(&host, Vec::new());
         let local = LocalName::parse("emitter").unwrap();
         let delivery = |chain: Arc<Chain>| Delivery {
+            sequence: 0,
             ready: chain.ready.load(Ordering::Acquire),
             ready_token: Arc::new(AtomicBool::new(false)),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
             chain,
             emitter: local.clone(),
             event: EventRecord {
@@ -2819,6 +3046,7 @@ mod tests {
         let emitter = pending.emitters.get_mut(&local).unwrap();
         emitter.active = false;
         emitter.events.push_back(delivery(Arc::clone(&later)));
+        pending.dispatch_active = false;
         let taken = pending.take_ready(&later, None).unwrap();
         assert!(Arc::ptr_eq(&taken.chain, &later));
     }
