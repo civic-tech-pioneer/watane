@@ -50,6 +50,12 @@ struct Effects {
     events: Vec<(LocalName, EventRecord, u8)>,
     manages: Vec<crate::manage::Effect>,
 }
+#[derive(Default)]
+struct InvokeControl {
+    cancel: Option<Arc<crate::CallInterrupt>>,
+    completion_token: Option<Arc<AtomicBool>>,
+}
+
 pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
@@ -1060,8 +1066,17 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         origin_gen,
         via: None,
     };
-    let result =
-        invocation.invoke_with_cancel(&who, &function, args, subscription, internal, cancel);
+    let result = invocation.invoke_with_cancel(
+        &who,
+        &function,
+        args,
+        subscription,
+        internal,
+        InvokeControl {
+            cancel,
+            completion_token: None,
+        },
+    );
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -1535,7 +1550,14 @@ impl Invocation {
         subscription: bool,
         internal: bool,
     ) -> Result<Value, CallError> {
-        self.invoke_with_cancel(caller, name, args, subscription, internal, None)
+        self.invoke_with_cancel(
+            caller,
+            name,
+            args,
+            subscription,
+            internal,
+            InvokeControl::default(),
+        )
     }
 
     fn invoke_with_cancel(
@@ -1545,7 +1567,7 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-        call_cancel: Option<Arc<crate::CallInterrupt>>,
+        control: InvokeControl,
     ) -> Result<Value, CallError> {
         let mark = self
             .chain
@@ -1559,13 +1581,13 @@ impl Invocation {
             .lock()
             .expect("immediate effects lock")
             .len();
-        if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
+        if control.cancel.as_ref().is_some_and(|cancel| cancel.load()) {
             return Err(CallError::new(
                 CallCode::Cancelled,
                 "page connection closed",
             ));
         }
-        let result = self.invoke_inner(caller, name, args, subscription, internal, call_cancel);
+        let result = self.invoke_inner(caller, name, args, subscription, internal, control);
         if result.is_err() {
             self.chain.rollback_immediate(immediate_mark);
             let mut log = self
@@ -1673,7 +1695,17 @@ impl Invocation {
         values: Vec<wasmtime::component::Val>,
         cancel: Arc<crate::CallInterrupt>,
     ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
-        match self.invoke_inner(caller, name, Args::Vals(values), false, false, Some(cancel))? {
+        match self.invoke_inner(
+            caller,
+            name,
+            Args::Vals(values),
+            false,
+            false,
+            InvokeControl {
+                cancel: Some(cancel),
+                completion_token: None,
+            },
+        )? {
             InvokeValue::Async {
                 identity, values, ..
             } => Ok((identity, values)),
@@ -1690,7 +1722,7 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-        call_cancel: Option<Arc<crate::CallInterrupt>>,
+        control: InvokeControl,
     ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
@@ -1916,7 +1948,9 @@ impl Invocation {
             ..self.clone()
         };
         if compiled.async_model {
-            let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let frame_cancel = control
+                .cancel
+                .unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
             let param_types: Vec<_> = function.ty.params().map(|(_, ty)| ty).collect();
             let inbound = match caller {
                 Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
@@ -1941,6 +1975,7 @@ impl Invocation {
                 timer_requested: false,
                 firing_consumed: false,
                 invocation,
+                completion_token: control.completion_token,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
                 refusal: super::Refusal::new(Arc::clone(&frame_cancel)),
@@ -2105,6 +2140,14 @@ struct Pending {
     subscribers: BTreeMap<LocalName, SubscriberQueue>,
     subscriber_workers: usize,
     next_delivery_sequence: u128,
+    #[cfg(test)]
+    after_invoke: Option<SubscriberInvokeHook>,
+}
+#[cfg(test)]
+struct SubscriberInvokeHook {
+    local: LocalName,
+    arrived: Arc<std::sync::Barrier>,
+    resume: Arc<std::sync::Barrier>,
 }
 const SUBSCRIBER_QUEUE_LIMIT: usize = 256;
 const SUBSCRIBER_WORKER_LIMIT: usize = 256;
@@ -2112,6 +2155,7 @@ const SUBSCRIBER_WORKER_LIMIT: usize = 256;
 struct SubscriberQueue {
     work: VecDeque<SubscriberWork>,
     active_job: Option<Arc<Job>>,
+    completion_token: Option<Arc<AtomicBool>>,
 }
 struct SubscriberWork {
     invocation: Invocation,
@@ -2182,7 +2226,12 @@ impl Pending {
             || lane
                 .active_job
                 .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &job));
+                .is_some_and(|active| Arc::ptr_eq(active, &job))
+            || (lane
+                .completion_token
+                .as_ref()
+                .is_some_and(|token| token.load(Ordering::Acquire))
+                && lane.work.is_empty());
         if work.counted {
             job.pending.fetch_add(1, Ordering::Release);
         }
@@ -2210,7 +2259,7 @@ impl Pending {
             })
             .collect();
         heads.sort_by_key(|(_, sequence)| *sequence);
-        let mut blocked = BTreeSet::new();
+        let mut blocked: BTreeMap<LocalName, u128> = BTreeMap::new();
         let mut selected = None;
         for (local, _) in heads {
             let head = self
@@ -2223,8 +2272,23 @@ impl Pending {
             } else {
                 head.chain.ready.load(Ordering::Acquire) || head.ready_token.load(Ordering::Acquire)
             };
-            if !ready || head.recipients.keys().any(|name| blocked.contains(name)) {
-                blocked.extend(head.recipients.keys().cloned());
+            if !ready
+                || head.recipients.keys().any(|name| {
+                    blocked
+                        .get(name)
+                        .is_some_and(|sequence| *sequence < head.sequence)
+                })
+            {
+                for queued in &self.emitters[&local].events {
+                    for name in queued.recipients.keys() {
+                        blocked
+                            .entry(name.clone())
+                            .and_modify(|sequence: &mut u128| {
+                                *sequence = (*sequence).min(queued.sequence)
+                            })
+                            .or_insert(queued.sequence);
+                    }
+                }
                 continue;
             }
             selected = Some(local);
@@ -2302,6 +2366,7 @@ impl Deliveries {
 
     fn run_subscriber(pending_queue: Arc<Mutex<Pending>>, wake: Arc<Condvar>, local: &LocalName) {
         loop {
+            let completion = Arc::new(AtomicBool::new(false));
             let work = {
                 let mut pending = pending_queue
                     .lock()
@@ -2313,10 +2378,12 @@ impl Deliveries {
                 match lane.work.pop_front() {
                     Some(work) => {
                         lane.active_job = Some(Arc::clone(&work.invocation.chain.job));
+                        lane.completion_token = Some(Arc::clone(&completion));
                         work
                     }
                     None => {
                         lane.active_job = None;
+                        lane.completion_token = None;
                         pending.subscriber_workers -= 1;
                         return;
                     }
@@ -2324,13 +2391,41 @@ impl Deliveries {
             };
             let subscriber = Arc::clone(&work.invocation.chain);
             let host = Arc::clone(&subscriber.host);
-            let result = work.invocation.invoke(
+            let result = work.invocation.invoke_with_cancel(
                 &Who::Caller(Caller::Mod(work.emitter.clone())),
                 &work.function,
                 Args::Json(work.event.args.clone()),
                 true,
                 false,
+                InvokeControl {
+                    cancel: None,
+                    completion_token: Some(Arc::clone(&completion)),
+                },
             );
+            #[cfg(test)]
+            {
+                let hook = {
+                    let mut pending = pending_queue
+                        .lock()
+                        .expect("lock poisoned: another thread panicked while holding it");
+                    if pending
+                        .after_invoke
+                        .as_ref()
+                        .is_some_and(|hook| hook.local == *local)
+                    {
+                        pending.after_invoke.take()
+                    } else {
+                        None
+                    }
+                };
+                if let Some(hook) = hook {
+                    hook.arrived.wait();
+                    hook.resume.wait();
+                }
+            }
+            // Sync exports and refusals that exit before actor admission have
+            // no actor reply to mark the token.
+            completion.store(true, Ordering::Release);
             take_and_apply(&host, &subscriber, result.is_ok());
             let manages = std::mem::take(
                 &mut subscriber
@@ -2738,6 +2833,320 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn adv_s521_first_successor_after_invoke_keeps_page_job_pending() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let previous = test_chain(&host, Vec::new());
+        let page = test_chain(&host, Vec::new());
+        let listener = LocalName::parse("listener").unwrap();
+        let work = SubscriberWork {
+            invocation: Invocation {
+                chain: Arc::clone(&page),
+                ready_token: Arc::new(AtomicBool::new(false)),
+                local: listener.clone(),
+                identity: "local/listener".into(),
+                depth: 0,
+                hop: 0,
+                link: false,
+                origin: "local/listener".into(),
+                origin_gen: None,
+                via: None,
+            },
+            function: "changes.ping".into(),
+            emitter: LocalName::parse("source").unwrap(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            sequence: 1,
+            counted: false,
+        };
+        let mut pending = Pending {
+            subscriber_workers: 1,
+            ..Pending::default()
+        };
+        pending.subscribers.insert(
+            listener.clone(),
+            SubscriberQueue {
+                work: VecDeque::new(),
+                active_job: Some(Arc::clone(&previous.job)),
+                completion_token: Some(Arc::new(AtomicBool::new(true))),
+            },
+        );
+        assert_eq!(pending.accept_subscriber(work).ok(), Some(false));
+        let admitted = pending
+            .subscribers
+            .get(&listener)
+            .unwrap()
+            .work
+            .front()
+            .unwrap();
+        assert!(
+            admitted.counted,
+            "first successor was uncounted after the old invoke ended"
+        );
+        assert_eq!(page.job.pending.load(Ordering::Acquire), 2);
+        page.job.pending.fetch_sub(1, Ordering::Release);
+        assert!(
+            !page.job.complete(),
+            "page job returned before its first delivery"
+        );
+    }
+
+    #[tokio::test]
+    async fn s521_actor_completion_counts_delivery_before_worker_wakes() {
+        use serde_json::json;
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("s466-source"), fixtures.join("s466-listener")],
+            0,
+        )
+        .unwrap();
+        let source = LocalName::parse("s466-source").unwrap();
+        let listener = LocalName::parse("s466-listener").unwrap();
+        let arrived = Arc::new(std::sync::Barrier::new(2));
+        let resume = Arc::new(std::sync::Barrier::new(2));
+        host.events.pending.lock().unwrap().after_invoke = Some(SubscriberInvokeHook {
+            local: listener.clone(),
+            arrived: Arc::clone(&arrived),
+            resume: Arc::clone(&resume),
+        });
+        let first_host = Arc::clone(&host);
+        let first_source = source.clone();
+        let first = tokio::spawn(async move {
+            first_host
+                .call_async(
+                    crate::Caller::Page,
+                    first_source,
+                    "api.emit".into(),
+                    json!({"value": 11}),
+                )
+                .await
+        });
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::task::spawn_blocking(move || arrived.wait()),
+        )
+        .await
+        .expect("subscriber invoke did not complete")
+        .unwrap();
+        let later_host = Arc::clone(&host);
+        let later_source = source.clone();
+        let mut later = tokio::spawn(async move {
+            later_host
+                .call_async(
+                    crate::Caller::Page,
+                    later_source,
+                    "api.emit".into(),
+                    json!({"value": 12}),
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let queued = host
+                    .events
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .subscribers
+                    .get(&listener)
+                    .is_some_and(|lane| !lane.work.is_empty());
+                if queued {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("later event did not reach subscriber lane");
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut later).await;
+        tokio::task::spawn_blocking(move || resume.wait())
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(10), first)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap(),
+            json!(11)
+        );
+        let returned_early = early.is_ok();
+        let later_result = match early {
+            Ok(result) => result,
+            Err(_) => tokio::time::timeout(Duration::from_secs(10), later)
+                .await
+                .unwrap(),
+        };
+        assert_eq!(later_result.unwrap().unwrap(), json!(12));
+        assert!(
+            !returned_early,
+            "page returned before its first queued delivery"
+        );
+        assert_eq!(
+            host.call_async(
+                crate::Caller::Page,
+                listener,
+                "api.heard".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            json!([11, 12])
+        );
+    }
+
+    #[tokio::test]
+    async fn s521_subscriber_linked_after_commit_gets_no_old_event() {
+        use serde_json::json;
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(&[fixtures.join("s466-source")], 0)
+            .unwrap();
+        let source = LocalName::parse("s466-source").unwrap();
+        let listener = LocalName::parse("s466-listener").unwrap();
+        let chain = test_chain(&host, Vec::new());
+        let invocation = Invocation {
+            chain: Arc::clone(&chain),
+            ready_token: Arc::new(AtomicBool::new(false)),
+            local: source.clone(),
+            identity: "local/s466-source".into(),
+            depth: 0,
+            hop: 0,
+            link: false,
+            origin: "local/s466-source".into(),
+            origin_gen: None,
+            via: None,
+        };
+        let event = EventRecord {
+            interface: "mods:s466-source/changes@0.1.0".parse().unwrap(),
+            function: "counted".into(),
+            args: json!({"value": 11}),
+        };
+        host.events.enqueue(&invocation, &[event], false, false);
+        assert!(
+            host.events.pending.lock().unwrap().emitters[&source].events[0]
+                .recipients
+                .is_empty()
+        );
+        host.install_folders(&[fixtures.join("s466-listener")], 0)
+            .unwrap();
+        host.events.finish(&host, &chain);
+        assert_eq!(
+            host.call_async(
+                crate::Caller::Page,
+                listener.clone(),
+                "api.heard".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            json!([])
+        );
+        host.call_async(
+            crate::Caller::Page,
+            source,
+            "api.emit".into(),
+            json!({"value": 12}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            host.call_async(
+                crate::Caller::Page,
+                listener,
+                "api.heard".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            json!([12])
+        );
+    }
+
+    #[tokio::test]
+    async fn s521_reinstalled_subscriber_does_not_inherit_old_event() {
+        use serde_json::json;
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("s466-source"), fixtures.join("s466-listener")],
+            0,
+        )
+        .unwrap();
+        let source = LocalName::parse("s466-source").unwrap();
+        let listener = LocalName::parse("s466-listener").unwrap();
+        let old_generation = host.catalog.lock().unwrap().install_of(&listener).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        let invocation = Invocation {
+            chain: Arc::clone(&chain),
+            ready_token: Arc::new(AtomicBool::new(false)),
+            local: source.clone(),
+            identity: "local/s466-source".into(),
+            depth: 0,
+            hop: 0,
+            link: false,
+            origin: "local/s466-source".into(),
+            origin_gen: None,
+            via: None,
+        };
+        let event = EventRecord {
+            interface: "mods:s466-source/changes@0.1.0".parse().unwrap(),
+            function: "counted".into(),
+            args: json!({"value": 11}),
+        };
+        host.events.enqueue(&invocation, &[event], false, false);
+        assert_eq!(
+            host.events.pending.lock().unwrap().emitters[&source].events[0].recipients[&listener],
+            old_generation
+        );
+        host.remove(&listener, false).unwrap();
+        host.install_folders(&[fixtures.join("s466-listener")], 0)
+            .unwrap();
+        assert_ne!(
+            host.catalog.lock().unwrap().install_of(&listener),
+            Some(old_generation)
+        );
+        host.events.finish(&host, &chain);
+        assert_eq!(
+            host.call_async(
+                crate::Caller::Page,
+                listener.clone(),
+                "api.heard".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            json!([])
+        );
+        host.call_async(
+            crate::Caller::Page,
+            source,
+            "api.emit".into(),
+            json!({"value": 12}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            host.call_async(
+                crate::Caller::Page,
+                listener,
+                "api.heard".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            json!([12])
+        );
+    }
+
+    #[test]
     fn s521_subscriber_admission_bounds_workers_and_lanes() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
@@ -2785,6 +3194,7 @@ mod tests {
                     .take(SUBSCRIBER_QUEUE_LIMIT)
                     .collect(),
                 active_job: Some(Arc::clone(&chain.job)),
+                completion_token: None,
             },
         );
         let listener = LocalName::parse("listener").unwrap();
@@ -2793,6 +3203,7 @@ mod tests {
             SubscriberQueue {
                 work: VecDeque::new(),
                 active_job: Some(Arc::clone(&chain.job)),
+                completion_token: None,
             },
         );
         drop(pending.accept_subscriber(work("held")).unwrap_err());
@@ -2990,6 +3401,115 @@ mod tests {
             .push_back(delivery(later.clone(), 1, true));
         assert!(pending.take_ready().is_none());
         assert_eq!(pending.emitters.get(&later).unwrap().events.len(), 1);
+    }
+
+    #[test]
+    fn adv_s521_non_head_event_reordered_for_shared_subscriber() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let held = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        later.ready.store(true, Ordering::Release);
+        let held_token = Arc::new(AtomicBool::new(false));
+        let make =
+            |chain: Arc<Chain>, local: &str, sequence, subscriber: &str, token: Arc<AtomicBool>| {
+                Delivery {
+                    chain,
+                    sequence,
+                    emitter: LocalName::parse(local).unwrap(),
+                    event: EventRecord {
+                        interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                        function: "ping".into(),
+                        args: Value::Null,
+                    },
+                    hop: 0,
+                    accepted: Arc::new(AtomicBool::new(false)),
+                    recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
+                    ready_token: token,
+                    commit_ready_token: Arc::new(AtomicBool::new(false)),
+                    requires_commit_ready: false,
+                }
+            };
+        let mut pending = Pending::default();
+        let x = pending
+            .emitters
+            .entry(LocalName::parse("x-emitter").unwrap())
+            .or_default();
+        x.events.push_back(make(
+            Arc::clone(&held),
+            "x-emitter",
+            0,
+            "listener-b",
+            Arc::clone(&held_token),
+        ));
+        x.events.push_back(make(
+            Arc::clone(&held),
+            "x-emitter",
+            1,
+            "listener-a",
+            Arc::clone(&held_token),
+        ));
+        pending
+            .emitters
+            .entry(LocalName::parse("y-emitter").unwrap())
+            .or_default()
+            .events
+            .push_back(make(
+                later,
+                "y-emitter",
+                2,
+                "listener-a",
+                Arc::new(AtomicBool::new(false)),
+            ));
+        let taken = pending.take_ready().map(|d| (d.emitter, d.sequence));
+        assert!(
+            taken.is_none(),
+            "listener-a would hear commit {taken:?} before x-emitter's commit 1"
+        );
+    }
+
+    #[test]
+    fn s521_later_queued_event_does_not_block_earlier_disjoint_commit() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let held = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        later.ready.store(true, Ordering::Release);
+        let make = |chain: Arc<Chain>, local: &str, sequence, subscriber: &str| Delivery {
+            chain,
+            sequence,
+            emitter: LocalName::parse(local).unwrap(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+            recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
+            ready_token: Arc::new(AtomicBool::new(false)),
+            commit_ready_token: Arc::new(AtomicBool::new(false)),
+            requires_commit_ready: false,
+        };
+        let mut pending = Pending::default();
+        let x = pending
+            .emitters
+            .entry(LocalName::parse("x-emitter").unwrap())
+            .or_default();
+        x.events
+            .push_back(make(Arc::clone(&held), "x-emitter", 0, "listener-a"));
+        x.events.push_back(make(held, "x-emitter", 2, "listener-b"));
+        pending
+            .emitters
+            .entry(LocalName::parse("y-emitter").unwrap())
+            .or_default()
+            .events
+            .push_back(make(later, "y-emitter", 1, "listener-b"));
+        assert_eq!(
+            pending.take_ready().map(|d| (d.emitter, d.sequence)),
+            Some((LocalName::parse("y-emitter").unwrap(), 1)),
+            "B's earlier commit was blocked by X's later queued event"
+        );
     }
 
     #[test]

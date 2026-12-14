@@ -2319,24 +2319,32 @@ compatible version: an older subscriber keeps its link and an event for a
 function it does not export is undelivered and logged. A disabled subscriber
 or one without a granted subscription still vetoes an incompatible provider
 update, as a call link does.
-The host awaits a subscriber's task for the first active delivery of a call;
-later deliveries accepted into that busy subscriber's lane do not hold their
-emitting calls. Each subscriber has one worker and receives events in commit
+The host awaits a subscriber's task for the first active delivery of a call.
+When a subscriber export has committed but its worker is still draining
+follow-on events, the first queued successor counts for its emitting call;
+the actor marks that completion before sending its worker reply. Later work
+behind that successor does not hold its emitting calls. Each subscriber has
+one worker and receives events in commit
 order; no order is promised across subscribers. The queue lock numbers event
 commits across emitters. At commit the host records each event's possible
 subscribers by local name and install generation, including disabled or
 ungranted links. A drainer selects the oldest ready emitter head whose possible
-subscribers do not overlap an earlier undelivered head. A later root can
-dispatch a ready foreign job's head before its own. It queues that head into
+subscribers do not overlap an earlier undelivered event for that subscriber.
+Queued events behind a skipped emitter head block only commits later than
+themselves. A later root can dispatch a ready foreign job's head before its
+own. It queues that head into
 subscriber lanes without waiting for a held foreign subscriber.
 Only one drainer dispatches a head to subscriber lanes at a time. An event
 from `state.commit` becomes ready after its state and effects locks release;
 an event at task return becomes ready after that invoke releases its locks.
 An unready head delays a later event only for subscribers that could hear
 both; disjoint subscribers progress. At dispatch, the host rechecks the
-current link, grant, enabled state and install generation, so a replacement at
-the same local name never inherits an old event. A held subscriber occupies
-only its own lane, so other subscribers and later emitting calls progress.
+current link, grant, enabled state and install generation. A subscriber linked
+after commit receives no older queued event. An update or reinstall changes
+the install generation, so the new version drops an event committed for the
+old version without a separate log line. This dispatch check does not revoke
+work already admitted to a held lane on its old snapshot. A held subscriber
+occupies only its own lane, so other subscribers and later emitting calls progress.
 Each lane holds at most 256 waiting deliveries, and the host runs at most 256
 subscriber workers. When a lane is full or no worker can start, the host drops
 that subscriber's later delivery and logs a `limit` failure; the event still

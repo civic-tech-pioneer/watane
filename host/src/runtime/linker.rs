@@ -2803,6 +2803,7 @@ pub(super) fn store(
         timer_requested: false,
         firing_consumed: false,
         invocation,
+        completion_token: None,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),
         refusal: super::Refusal::new(Arc::clone(&interrupt)),
