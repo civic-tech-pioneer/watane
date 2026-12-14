@@ -334,7 +334,7 @@ a batch counts as taken when its write completes. The queue holds at most
 16 MiB of items; past it the connection's streams end `lagging` and the
 connection ends. A closed connection ends its streams `gone`.
 
-> 0.1.0, removed in A4 (S434 1.1): the page queue and its 16 MiB limit go. 0.2.0: the page adapter (6.6 step 9) serves futures and streams one read at a time; a closed connection closes its page handles (6.6 step 7). The bus of this section stays.
+> For a 0.2.0 mod: there is no page queue and no 16 MiB limit; the page adapter (6.6 step 9) serves futures and streams one read at a time; a closed connection closes its page handles (6.6 step 7). The bus of this section stays.
 
 ## 10. Tools and MCP
 
@@ -425,7 +425,7 @@ gets the `CallError` result above with code `limit`, name `tool_calls`, and runs
 In 0.2.0 a `toolset.call` past 32 in flight on one `toolset` resource is refused the same
 way, under 6.7 rule 1 where a host-owned import is refused. Tool calls are not charged to the `inbound` allowance (6.2).
 
-> 0.2.0: built in A4; until then the code has no `tool_calls` limit.
+> For a 0.2.0 mod: the `tool_calls` limit of 6.2 applies.
 
 ## 11. Local API
 

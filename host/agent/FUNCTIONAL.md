@@ -8,7 +8,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 | Term | Meaning here |
 |---|---|
-| stream | Numbered items from one producer to one consumer, in order, with backpressure. 0.2.0: the component model's `stream<T>`; the host stream goes in A4. |
+| stream | Numbered items from one producer to one consumer, in order, with backpressure. For a 0.2.0 mod: the component model's `stream<T>`. |
 | origin client | The mod whose authority a chain carries: the mod of the page, or the owner of the agent's handle. Consents are kept per origin client. |
 | consent | A participant's answer, kept with the grants: a workspace, the account `openai`, a toolset. |
 | host request | A call whose outside effect the host applies only after the call's chain has committed durably. 0.2.0: an outside effect happens when the call makes it (A3, A4). |
@@ -18,40 +18,40 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 ### 2.1 Streams (serves V2)
 
 - **HOST-F-57** The host must number the items of each stream from 1 and deliver them to the one consumer in order, in batches of at most 256 items or 1 MiB, at least one item. Traces: F-AGENT-5, J11.
-  > 0.1.0, removed in A4 (S434 1.1): host streams go. In 0.2.0 a stream is the component model's `stream<T>`, read by its holder, with one item in flight between mods; a producer numbers its items when a consumer replays.
+  > For a 0.2.0 mod: there are no host streams; a stream is the component model's `stream<T>`, read by its holder, with one item in flight between mods; a producer numbers its items when a consumer replays.
 - **HOST-F-58** If a batch fails, then the host must deliver it once more with the same numbers, and must end the stream `consumer-failed` when the second delivery fails too. Traces: F-AGENT-5.
-  > 0.1.0, removed in A4: a consumer that traps drops its end, and the producer's write returns `Dropped`.
+  > For a 0.2.0 mod: a consumer that traps drops its end, and the producer's write returns `Dropped`.
 - **HOST-F-59** When a consumer answers `defer` to a batch, the host must drop that call's writes, keep the batch, deliver nothing more on the stream until the consumer calls `resume`, and then deliver the same batch with the same numbers; a deferral must not count as a failure, and a stream deferred for 5 minutes without `resume` must end `consumer-failed`; and a stream that the producer side ends while a batch is deferred must deliver the held and queued items after `resume` before `ended`, while an end `gone`, a page connection's `lagging`, the consumer's own `cancel` or `consumer-failed` must drop them and end at once. Traces: F-AGENT-5.
-  > 0.1.0, removed in A4: a consumer that is not ready does not read; that is the backpressure.
+  > For a 0.2.0 mod: a consumer that is not ready does not read; that is the backpressure.
 - **HOST-F-60** If a stream is full (256 items or 4 MiB in flight), then a `push` must fail `full`, and a stream that stays full for 10 s without its consumer deferring it must end `lagging`, both sides told. Traces: F-AGENT-5.
-  > 0.1.0, removed in A4: an awaited write completes or returns `Dropped`; there is no in-flight limit and no lag clock.
+  > For a 0.2.0 mod: an awaited write completes or returns `Dropped`; there is no in-flight limit and no lag clock.
 - **HOST-F-61** The host must refuse a `push` that would pass 128 MiB of queued items for an origin client or 512 MiB for the host with `full`, and must end the streams of a page connection that holds more than 16 MiB `lagging`. Traces: F-AGENT-5.
-  > 0.1.0, removed in A4 (S434 1.1, C9): the byte budgets go with no aggregate replacement; each pipe and page reader holds one item.
+  > For a 0.2.0 mod: there are no byte budgets and no aggregate replacement; each pipe and page reader holds one item.
 - **HOST-F-62** A page must be the consumer of a stream only through the host-owned connection id of its own bidirectional `/channel`; a message cannot name another connection. The host must keep one lossless queue for each connection and end its streams `gone` when it closes. Ordinary `/call` carries no connection id. Traces: F-AGENT-5, W8.
-  > 0.2.0: the page adapter is implemented in S443 (A3); the legacy queue goes in A4. A page reads a future or stream of a call through a page handle of its own connection, one read at a time; closing the connection closes its handles, and the host signals cancellation to the work that served them (host 6.6 step 7).
+  > For a 0.2.0 mod: A page reads a future or stream of a call through a page handle of its own connection, one read at a time; closing the connection closes its handles, and the host signals cancellation to the work that served them (host 6.6 step 7).
 
 ### 2.2 Requests and timers (serves V2, V5)
 
 - **HOST-F-63** The host must apply the requests of a call chain (a stream open, a timer, a start, a session function) and its stream pushes only after the chain's top-level call has succeeded and committed durably, and a call that fails or defers, together with every call nested in it, must send nothing to `claude`, push nothing, open no stream and leave no timer. Traces: F-AGENT-6.
-  > 0.1.0, removed in A3 (timers) and A4 (requests): an outside effect happens when the call makes it. A timer must commit with the writes of the call that made it, also when a caller fails later; a call that fails drops its uncommitted writes and timers.
+  > For a 0.2.0 mod: an outside effect happens when the call makes it. A timer must commit with the writes of the call that made it, also when a caller fails later; a call that fails drops its uncommitted writes and timers.
 - **HOST-F-64** The host must keep timers for each mod in its state: ids of at most 128 bytes, at most 256 live, delays up to 30 days; a timer must survive a restart, one due during downtime must fire soon after start, and `after` with a live id must replace it. Traces: F-AGENT-6.
-  > 0.2.0, implemented in S443 (A3): a timer is written in the transaction of the task that made it (HOST-F-63); `timer-sink.fired` is `async`.
+  > For a 0.2.0 mod: a timer is written in the transaction of the task that made it (HOST-F-63); `timer-sink.fired` is `async`.
 - **HOST-F-73** The host must run an event delivery and a collect answer with the subscriber as origin client, never the emitter or the collector, and must check at apply and at each timer firing that the origin client is still installed and enabled with the identity it carried; removing a mod must leave no timer carrying it, so a later install with the same identity gains no authority from one. Traces: F-RUN-6, F-AGENT-7.
 
 ### 2.3 Callers and consents (serves V5)
 
 - **HOST-F-65** The host must tell a mod the identity of its caller (`<publisher>/<slug>`, `local/<slug>`, `page`, `agent:<handle-name>`, or `host`), taken from the transport and never from a request field. Traces: F-AGENT-7.
 - **HOST-F-68** The host must keep the consents of workspace, account `openai` and toolset per origin client with the grants, must tell the requester `consent-pending {what}` once while one waits, and must end the dependent streams and close the dependent handles when one is withdrawn. Traces: F-AGENT-9, F-INST-5.
-  > 0.2.0: built in A4 (the id and the requirement stay). `consent-pending {what}` is sent once on the `progress` stream of a start, `accounts.send` or `agent-tools.open`, and a withdrawn consent ends the dependent work and closes the dependent resources (`session`, `toolset`) through the fences.
+  > For a 0.2.0 mod: `consent-pending {what}` is sent once on the `progress` stream of a start, `accounts.send` or `agent-tools.open`, and a withdrawn consent ends the dependent work and closes the dependent resources (`session`, `toolset`) through the fences.
 - **HOST-F-75** A toolset consent must cover only the functions its words named; a function the toolset gains later, a function of a mod that has since gained `Manage`, and a function of a different mod installed under a removed mod's local name must reach no agent until the participant consents again. Traces: F-AGENT-1, F-AGENT-4, F-AGENT-7.
 - **HOST-F-79** Only a `mods:agent` mod must call `agent-access.ask`; its answer is a component stream of byte lists, and a `manage` lease must end when that stream ends or is dropped. Traces: F-AGENT-4.
 
 ### 2.4 HTTPS and accounts (serves V5)
 
 - **HOST-F-69** The host must send a mod's HTTPS stream only to a host that the mod's `Http` grants name, never with a credential header of the mod, and without redirects; the account `openai` must go only to the two OpenAI endpoints, and the account `judge` only to the provider it was entered for, with `POST`, to its entered origin. Traces: F-AGENT-9, W9.
-  > 0.2.0: built in A4. The host must send a request with `wasi:http@0.3` under the HTTPS, no-redirect, size, partial-read and early-stop checks, to exact named `Http` hosts or, under `HttpAny`, public addresses of any HTTPS host (6.8), and an account request only with `accounts.send`, which adds the credential itself; `https-stream` goes.
+  > For a 0.2.0 mod: The host must send a request with `wasi:http@0.3` under the HTTPS, no-redirect, size, partial-read and early-stop checks, to exact named `Http` hosts or, under `HttpAny`, public addresses of any HTTPS host (6.8), and an account request only with `accounts.send`, which adds the credential itself; `https-stream` goes.
 - **HOST-F-72** When the app reports that an account changed (a sign-out, a judge key removed), the host must end every live stream that used that account `gone`. Traces: F-AGENT-9.
-  > 0.2.0: built in A4. The host must end every live `accounts.send` request and its response of that account at once, with `gone` as the cancellation error.
+  > For a 0.2.0 mod: The host must end every live `accounts.send` request and its response of that account at once, with `gone` as the cancellation error.
 
 ### 2.5 Agent tools (serves V3, V5)
 

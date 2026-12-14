@@ -21,7 +21,7 @@ Q36) and 19.1 and 19.3 state the rules. S95's adversary step adds Q38 to Q43
 (A2 and A3), still open. Text that depends on one says so. Q37 names where the request rule of 19.6 parts from the
 source's, because the host commits each invoke on its own (Q3).
 
-> 0.2.0: built in A3 (timers, state) and A4 (the rest of this section); until then the code runs the 0.1.0 text below.
+> For a 0.2.0 mod, the 0.2.0 notes of this section hold; the text below is the rule for a 0.1.0 mod.
 
 **0.2.0 in this section** (S434 1; C3 to C5, C9). The agent surface moves to the
 component model's own forms. Host streams (19.2) and `https-stream` (19.4) go,
@@ -332,7 +332,7 @@ resources; the cases of `progress`, `end`, `start-error`, `session-error`,
 `accounts.error`, `tools-error` and `access-error` are derived here from 0.1.0's
 and are A4's to confirm.
 
-> 0.2.0: built in A4, except `state` and `timer-sink` (A3); until then the code has the WIT above.
+> For a 0.2.0 mod, the WIT below holds; the WIT above is the 0.1.0 one.
 
 ```wit
 interface claude-types {                       // types only, no grant
@@ -449,7 +449,7 @@ starting progress stream closes its session and Claude process.
 
 ### 19.2 Streams (H1)
 
-> 0.1.0, removed in A4 (S434 1.1): host streams, `streams`, `stream-sink` and `stream-producer` go. The component model's `stream<T>` and `future<T>` replace them: a handle cannot be guessed and only its holder can use it (so no stream ids and no `not-yours` for streams); a stream is unbuffered, so a reader that does not read is the backpressure (so no batches, no deferral, no `resume`, no in-flight limit, no byte budgets, no lag clock); a consumer that traps drops its end and the producer's write returns `Dropped` (so no `consumer-failed`). A producer numbers its own items when a consumer replays; the page adapter numbers its messages (6.6 step 9). The hand-off becomes the `session` move (19.1). The `gone` end becomes the fences (6.6 step 6). The table below is the 0.1.0 behaviour that the code still runs.
+> For a 0.2.0 mod: there are no host streams, `streams`, `stream-sink` or `stream-producer`. The component model's `stream<T>` and `future<T>` replace them: a handle cannot be guessed and only its holder can use it (so no stream ids and no `not-yours` for streams); a stream is unbuffered, so a reader that does not read is the backpressure (so no batches, no deferral, no `resume`, no in-flight limit, no byte budgets, no lag clock); a consumer that traps drops its end and the producer's write returns `Dropped` (so no `consumer-failed`). A producer numbers its own items when a consumer replays; the page adapter numbers its messages (6.6 step 9). The hand-off becomes the `session` move (19.1). The `gone` end becomes the fences (6.6 step 6). The table below is the 0.1.0 behaviour that the code still runs.
 
 A stream carries numbered items from a producer to one consumer, in order.
 (agentic-harness TECHNICAL 3.)
@@ -501,7 +501,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
 
 `https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
-(agentic-harness TECHNICAL 5.) Stage A4 builds all of it but the account `judge`.
+(agentic-harness TECHNICAL 5.)
 
 - **The request text** (A4). An object with these fields only; any other field is
   `bad-launch {field: <it>, reason: "unknown field"}`, as is a wrong type, and text that is
@@ -684,7 +684,7 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
-> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+> For a 0.2.0 mod: `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).
@@ -738,7 +738,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)). The 0.1.0 list above stays until then.
+  > For a 0.2.0 mod: A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)). The 0.1.0 list above stays until then.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's
@@ -796,7 +796,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
 
 (agentic-harness TECHNICAL 7.)
 
-> 0.2.0: built in A3 for timers, the chain rule and `firing-origin` below; in A4 for requests. Until then the code runs the text below.
+> For a 0.2.0 mod, the 0.2.0 notes below hold for timers, the chain rule, `firing-origin` and requests.
 
 **0.2.0 rule** (S434 1.2; C3, C11). An outside effect happens when the call makes it,
 as in any program: an awaited `say` reaches `claude` when it returns. Nothing gives
@@ -841,7 +841,7 @@ and `hand-off` are not requests, but they follow the same chain rule below
 
 > 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. The 0.1.0 requests below retain their deferred effect log.
 
-> 0.1.0, removed in A3 (S434 1.2, C3): the chain rule. The timer part goes in A3 and the request part in A4.
+> For a 0.2.0 mod: the chain rule does not apply.
 
 - **When applied: with the whole chain.** A request (and a stream effect of
   19.2) goes to the outbox of its invoke. When the invoke succeeds, the outbox
@@ -860,7 +860,7 @@ and `hand-off` are not requests, but they follow the same chain rule below
   differs from that of writes (Q3: a succeeded nested call keeps its writes
   when its caller fails), of events (9.1) and of manage effects (6.10), which
   a nested call keeps: section 18, Q37.
-> 0.1.0, removed in A4 (S434 1.2): "durable first" for requests, the effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
+> For a 0.2.0 mod: there is no "durable first" for requests, no the effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
 
 - **Durable first.** The host applies a request only after the commit of its
   chain is durable, whatever the durability of other calls (N4, the human,
@@ -1016,7 +1016,7 @@ grants. Profile answers are ephemeral and the kernel records their effect.
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
 | Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
-> 0.2.0: built in A4; until then the code tells `consent-pending {what}` as the first item of the stream. `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). After a `Deny` the future resolves with `consent-refused(what)`. A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
+> For a 0.2.0 mod: `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). After a `Deny` the future resolves with `consent-refused(what)`. A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
 
 `agent-access.ask` accepts `manage`, `allow(client, profile, reach)`,
 `store(profile, text)` and `remove(profile)`. `client` is `page` for the
@@ -1141,7 +1141,7 @@ Every error carries a message that names the cause.
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
-> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours` for a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
+> For a 0.2.0 mod: The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours` for a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call

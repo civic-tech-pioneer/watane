@@ -135,7 +135,7 @@ Components are compiled from `logic.wasm` at open and at install. No
 compiled artefact is written to disk. A component using component-model async,
 including an async export, future or stream, is refused as `invalid_mod` at load.
 
-The 0.1.0 engine rule above is retained for its release. The 0.2.0 engine below is implemented in S443 (A3).
+The engine rule above is for 0.1.0 mods; the 0.2.0 engine below is for 0.2.0 mods.
 
 **0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
@@ -225,7 +225,7 @@ result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
-A3 builds it; A4 builds `tool_calls`. `effect_entries` and
+`effect_entries` and
 `effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
@@ -257,7 +257,7 @@ nested stores retain their existing size bounds but can occupy that memory for
 the same unbounded duration. The confirmation prompt retains its own 600 s
 wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
-The 0.2.0 long-lived store and per-mod driver below are implemented in S443 (A3).
+The long-lived store and per-mod driver below are for 0.2.0 mods.
 
 **0.2.0 duration** (S434 2.1 and 2.2, I2). There is still no fuel or
 wall-time limit. One thread drives each running store under `run_concurrent`:
@@ -359,7 +359,7 @@ and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 `manage` on a host without it is refused at its plan by pkg (rule
 `import`), so it never half-runs.
 
-> 0.2.0: built in A3 (timers, state) and A4 (the agent surface, async `identity-sign.sign`); until then the code links `watane:host@0.1.0` as above and pkg accepts only that.
+> For a 0.2.0 mod, the table below holds; the table above links `watane:host@0.1.0` mods.
 
 **0.2.0 package** (C1). The contract is `watane:host@0.2.0`, a clean
 break. A0's refusal of async holds until A3. From A3, builds of main accept
@@ -375,9 +375,9 @@ agent ones is in 19.1):
 | `caller`, `host-info`, `env`, `manage`, `picked-folder`, `followed-keys`, `followed-read` | kept |
 | `identity-sign` | kept; `sign` becomes `async` (it waits for the person) |
 | `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
-| `streams`, exports `stream-sink`, `stream-producer` | removed in A4 (19.2) |
+| `streams`, exports `stream-sink`, `stream-producer` | none for a 0.2.0 mod (19.2) |
 | `claude-code`, `claude-code-shell`, `claude-session`, `claude-types` | `start` returns `starting`; `resource session` (19.1) |
-| `https-stream` | removed in A4; `wasi:http@0.3` `send` for granted hosts, `accounts.send` for accounts (19.4) |
+| `https-stream` | none for a 0.2.0 mod; `wasi:http@0.3` `send` for granted hosts, `accounts.send` for accounts (19.4) |
 | `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
 | `agent-access` | `ask` is `async` and returns a `stream<list<u8>>` (19.1) |
 
@@ -415,7 +415,7 @@ Event delivery checks current subscriptions. Compiled code stays in the
 chain snapshot. A revoked grant cannot authorize a later host import in
 an already running chain (Q24).
 
-> 0.2.0: built in A3 and A4; until then the code links as the table above says.
+> For a 0.2.0 mod, the text below holds; the table above is for a 0.1.0 mod.
 
 **0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
@@ -468,7 +468,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
 - the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
 
-The 0.2.0 per-task context below is implemented in S443 (A3).
+The per-task context below is for 0.2.0 mods.
 
 **0.2.0 context.** A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
 the `ResourceTable` and the `ResourceLimiter` above live as long as the
@@ -542,7 +542,7 @@ A nested call (the `func_new` of a call import of consumer C):
 The writes of P commit when P's call succeeds, even if C fails later
 (section 18, Q3).
 
-> 0.2.0: built in A3 (the core) and A4 (what 19 adds); until then the code runs the algorithm above, with one call at a time per mod.
+> For a 0.2.0 mod, the 0.2.0 call algorithm below holds; the algorithm above, with one call at a time per mod, is for a 0.1.0 mod.
 
 **0.2.0 call algorithm** (S434 2.2 and 2.3; I2, C2). Steps 1 to 3 of the
 top-level call stay (a host-only export is now `timer-sink` alone). Then:
@@ -607,7 +607,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    same critical section as each item write, so no item lands after a withdrawal. Each
    host import and nested call checks, under the catalog lock, that the task's origin
    client is installed and enabled with the generation in its context, else the task's
-   call ends as a cancellation (step 7). A3 builds this generation check and the per-item fence check; A4 builds the fences of host resources. A disable, update or removal of an origin client ends the call of
+   call ends as a cancellation (step 7). A disable, update or removal of an origin client ends the call of
    every task that carries it and signals each such task (step 7). A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
    consumer after its consent is withdrawn.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
@@ -647,7 +647,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    ignores it runs until it returns, holding only its own instance; the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
    (spec 6, Not protected). The host never traps or drops a store for a cancellation
-   (6.7, rule 3). A3 builds the signal and proves it on 51.0.1.
+   (6.7, rule 3).
 8. **Trap.** A trap poisons the mod's one instance (`cannot enter component
    instance`). The host ends that store at once. Every task of the mod fails with
    `trap`: its callers, page handles and pipes see the failure or `Dropped`. Every
@@ -780,7 +780,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. An agent tool call waiting on a future has no deadline; an export that never resolves can hold that caller's tool call and thread. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+For a 0.2.0 mod, the page adapter holds: A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. An agent tool call waiting on a future has no deadline; an export that never resolves can hold that caller's tool call and thread. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -843,7 +843,7 @@ pub trait IdentitySigner: Send + Sync + 'static {
 // Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
 ```
 
-> 0.2.0: built in A4. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The 0.1.0 path below still calls the signer on its calling thread. The trait, the errors and the checks stay.
+> For a 0.2.0 mod: `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The 0.1.0 path below still calls the signer on its calling thread. The trait, the errors and the checks stay.
 
 App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
 
@@ -952,7 +952,7 @@ chain's commits (N4, 19.6).
 A put of the stored value is no change, so a page that re-reads on
 `changed` cannot loop through a read function that writes the same value.
 
-The 0.2.0 per-task transaction and `state.commit` below are implemented in S443 (A3).
+The per-task transaction and `state.commit` below are for 0.2.0 mods.
 
 **0.2.0 state** (S434 2.3; C2, C11). A transaction belongs to a task (6.5), not to
 an invoke: reads see its own writes, nothing is visible before commit, and a trap
@@ -1026,7 +1026,7 @@ Order: events of one emitter arrive in emission order. The emitter never
 learns its subscribers. The queue is in memory; a crash loses undelivered
 events.
 
-> 0.2.0: built in A3; until then the code delivers synchronously before the top-level call returns, as above.
+> For a 0.2.0 mod, the text below holds; a 0.1.0 mod gets the synchronous delivery above, before the top-level call returns.
 
 **0.2.0 delivery** (S434 2.2; C10). The events of a commit, at a task's return or
 at `state.commit` (7), are delivered after that commit, each as a new task in the

@@ -14,7 +14,7 @@ under the rules below. They are requests: they return a stream id at once; the
 outcomes (consent refused, no binary, version too old, a mismatch) arrive as
 `ended` (19.6). (agentic-harness TECHNICAL 4.)
 
-> 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
+> For a 0.2.0 mod: `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
 
 **The launch document.** JSON with `"version": 1`, parsed into a Rust type
 that refuses unknown fields. A value outside its grammar is `bad-launch
