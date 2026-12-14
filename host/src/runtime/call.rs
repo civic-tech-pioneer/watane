@@ -2332,6 +2332,9 @@ impl Deliveries {
             drop(work);
             drop(subscriber);
             drop(host);
+            let _pending = pending_queue
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it");
             if counted {
                 job.pending.fetch_sub(1, Ordering::Release);
             }
