@@ -1,10 +1,8 @@
 # app: technical specification
 
-How the app does what `FUNCTIONAL.md` says. Steps 2 to 4 are built.
-Step 5 (stage E) is designed (S32) and not built. Step 8 (stage G, own
-machines) is designed (S59) in sections 3, 6.2, 7, 8 and 9.8. Step 11
-(stage L, the agent layer: Sign in with ChatGPT, agent consents, the `claude`
-program, the judge key) is designed (S95) in section 19.
+How the app does what `FUNCTIONAL.md` says. Own machines are in sections
+3, 6.2, 7, 8 and 9.8; the agent layer (Sign in with ChatGPT, agent consents,
+the `claude` program, the judge key) is in section 19.
 
 ## 1. Crate and layout
 
@@ -31,9 +29,8 @@ app/
   src/commands.rs   the Tauri commands (section 7)
   src/api.rs        the local API routes that need dist (section 8)
   src/mark.rs       the consent mark (section 6.4)
-  src/machines.rs   stage G: the own machines (section 9.8)
+  src/machines.rs   the own machines (section 9.8)
   src/driver.rs     test driver, only with feature `driver` (section 10)
-  src/fake.rs       stage A only; deleted in stage B (section 12)
   tests/            section 11
 ```
 
@@ -57,6 +54,13 @@ pub mod api;      // router
 
 `main.rs` prints `watane-app: <error>` to stderr and exits 1 on an error.
 
+A bundle (`cargo tauri build`) is a manual check: a mod page loads in the
+bundled app. `Info.plist` sets
+`NSAppTransportSecurity.NSAllowsLocalNetworking = true` and an
+`NSExceptionDomains` entry `localhost` with `NSIncludesSubdomains` and
+`NSExceptionAllowsInsecureHTTPLoads`: without it ATS refuses
+`http://<local>.localhost` (macOS 27), and no mod page loads.
+
 ## 2. Libraries
 
 Realises: – (what the app builds on, each with its reason)
@@ -78,9 +82,8 @@ Use `tauri::Url` (no direct `url` dependency). Commit `Cargo.lock`. Edition
 for this crate and record it in `NOTES.md`.
 
 `Cargo.toml` features: `driver = []`. Path dependencies:
-`watane-host = { path = "../host" }` from stage B, `watane-dist = { path =
-"../dist" }` from stage C, `watane-node = { path = "../node" }` from stage
-G (its re-exports give `net`'s types: no direct `watane-net` dependency). No direct dependency on `watane-pkg` or
+`watane-host = { path = "../host" }`, `watane-dist = { path =
+"../dist" }`, `watane-node = { path = "../node" }` (its re-exports give `net`'s types: no direct `watane-net` dependency). No direct dependency on `watane-pkg` or
 `watane-log`: their types come through the re-exports of section 15.
 
 ## 3. Process and startup
@@ -98,27 +101,25 @@ blocks: every dist call runs in `tauri::async_runtime::spawn_blocking`.
    parties })) }, Limits::default())`. It is first because it refuses a
    non-empty home without `home.json` (host 3.1).
 3. Create `<home>/app/` if missing. Read or create the mark (section 6.4).
-4. `Dist::open(home, Arc::new(DistConfirm { broker, parties }), Options::default())`
-   (stage C). It creates the identity at the first open, offline
-   (APP-F-28). From stage G: `Node::open(home, Arc::new(DistConfirm {
-   broker, parties }), options)` in its place, where `options` is
+4. `Node::open(home, Arc::new(DistConfirm { broker, parties }), options)`,
+   where `options` is
    `watane_node::Options::default()` with `net.on` true, so that `net`
    takes its switches from `book.json` (node 5.6, node Q1); it
    opens the home keyless when it is a replica (node 5.6), and
-   `Core.dist` is `node.dist().clone()`.
+   `Core.dist` is `node.dist().clone()`. Its dist creates the identity at
+   the first open, offline (APP-F-28).
 5. Build Tauri: `tauri_plugin_dialog::init()`, `manage(AppState)`,
    `invoke_handler(generate_handler![<the commands of section 7>])`.
 6. In `setup`:
    1. Make the `Core`. `tauri::async_runtime::block_on(host.serve(port,
-      api::router(Some(dist.clone()))))` gives the `Served`; keep it in `Core.served`.
-      Stage L: making the `Core` first deletes each judge key file of no
+      api::router_node(Some(node.clone()), parties)))` gives the `Served`; keep it in `Core.served`.
+      Making the `Core` first deletes each judge key file of no
       installed mod (19.4).
    2. `broker.set_listener(...)`: on each change of the head request, close
       the consent window and, if a request remains, open a new one.
    3. Fill the parties cache (section 9.2). Build the menu and open the
-      first window (5.4; stage I). Before stage I: open the main window.
-   4. Start the refresh loop (stage C, section 9.5). Stage G: start the
-      machines thread (9.8).
+      first window (5.4).
+   4. Start the refresh loop (section 9.5) and the machines thread (9.8).
    5. With feature `driver`: start the driver.
    If step 2, 3, 4 or 6.1 fails, set `AppState.failed`, skip the other
    steps except opening the main window, and serve nothing (APP-F-2). The
@@ -132,10 +133,9 @@ blocks: every dist call runs in `tauri::async_runtime::spawn_blocking`.
    The main thread never waits for the shutdown: wry answers a `tauri://`
    request on a tokio worker that waits for the main thread, so a main thread
    blocked on the shutdown deadlocks once every worker holds such a request
-   and no worker is left to fire the shutdown's own time bounds (S98: the
-   3-core macOS runner). Closing the main window exits the app;
-   from stage I, closing the last window other than `consent` does
-   (APP-F-64).
+   and no worker is left to fire the shutdown's own time bounds (seen on a
+   3-core macOS runner). Closing the last window other than `consent` exits
+   the app (APP-F-64).
 
 ```rust
 pub(crate) struct AppState {
@@ -147,9 +147,9 @@ pub(crate) struct AppState {
 }
 pub(crate) struct Core {
     pub host: Arc<watane_host::Host>,
-    pub dist: Arc<watane_dist::Dist>,                // stage C
-    pub node: Arc<watane_node::Node>,                // stage G: every call with a net side (9.8)
-    pub machines: Arc<Machines>,                     // stage G: what the machines view shows (9.8)
+    pub dist: Arc<watane_dist::Dist>,
+    pub node: Arc<watane_node::Node>,                // every call with a net side (9.8)
+    pub machines: Arc<Machines>,                     // what the machines view shows (9.8)
     pub broker: Arc<Broker>,
     pub parties: Arc<Parties>,                       // section 9.2
     pub served: std::sync::Mutex<Option<watane_host::Served>>, // port, page_url, mcp_url
@@ -158,46 +158,44 @@ pub(crate) struct Core {
 }
 ```
 
-`<home>/app/` belongs to the app; host reserves it. It holds only `mark`, `main` (stage I, 5.4), `mod-webview-context/` (the mod
-views' context key, 5.1; WebKit may create files there) (and `fetched/` in
-step 5). dist keeps the site folder in `<home>/dist/site/`.
+`<home>/app/` belongs to the app; host reserves it. It holds only `mark`, `main` (5.4), `mod-webview-context/` (the mod
+views' context key, 5.1; WebKit may create files there). dist keeps the site folder in `<home>/dist/site/`.
 
 ## 4. Grant words
 
 Realises: F-APP-5, APP-F-19, APP-F-22, APP-F-70, APP-F-77, APP-F-84, APP-F-93
 
-This closes "the words of each grant in the consent view" (spec/TECHNICAL.md
-section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
+`words::grant_line` renders each `Grant` of `pkg`:
 
 | Grant | `kind` | `text` |
 |---|---|---|
 | storage | `storage` | `Keep its own data on this device` |
 | network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
-| network, any HTTPS host (S481) | `http_any` | `Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.` |
+| network, any HTTPS host | `http_any` | `Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.` |
 | picked folder | `picked-folder` | `Read, change and delete files in one folder watane makes for this mod. Withdrawing access keeps its files. Removing the mod with Delete its data deletes them.` |
 | followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
 | followed read (P21) | `followed-read` | `Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.` |
 | identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
 | environment prefix `{prefix}` | `env` | `Read environment variables whose names begin with {prefix}. Values may contain private data and can be kept or shared by this mod.` Add ` Also granted to {other mods}.` only when one or more other installed mods hold an overlapping granted prefix. |
-| subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
+| subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
 
-Step 11 adds two rows after the manage row of 17.2, the grants to start
+Two more rows follow the manage row of 17.2, the grants to start
 Claude Code (agentic-harness 8; 19.2). Their words are fixed text: they name
 no interface, host or provider.
 
 | Grant | `kind` | `text` |
 |---|---|---|
-| claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
-| claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
+| claude-code | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
+| claude-code-shell | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
-- S481: `GrantKind` gains `HttpAny`, serialized as `http_any`; `GrantLine.key` is `http-any`. The install consent and manager details use the same stronger sentence above, including the gateway advice. Both `Http` and `HttpAny` rows appear when a mod asks for both. The existing grant controls give and withdraw `HttpAny`.
-- P22: `GrantKind` gains `Env`; `GrantLine.key` is `env <prefix>`. A new Env consent line starts unchecked. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix by installed name; two prefixes overlap when either is a prefix of the other. Omit the clause when there is no other mod. `Host::env_names` uses the same source and exclusions as host 6.15.
+- `GrantKind` has `HttpAny`, serialized as `http_any`; `GrantLine.key` is `http-any`. The install consent and manager details use the same stronger sentence above, including the gateway advice. Both `Http` and `HttpAny` rows appear when a mod asks for both. The existing grant controls give and withdraw `HttpAny`.
+- `GrantKind` has `Env`; `GrantLine.key` is `env <prefix>`. A new Env consent line starts unchecked. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix by installed name; two prefixes overlap when either is a prefix of the other. Omit the clause when there is no other mod. `Host::env_names` uses the same source and exclusions as host 6.15.
 - For `watane:workflow/workflow` a Call line names the `provider` of its `Call` grant (host 6.4), never the interface's package `watane`; the plan and the consent show it.
-- P22: a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. A new Call line starts unchecked if its installed grant was withdrawn, even when the scope changed. A queued manager re-grant is refused if the Call or scope differs when the participant answers. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Show C0/C1 controls and bidi formatting characters as visible Unicode code point escapes, including LF and TAB; escape literal backslashes too, distinguishing them from code point escapes in that display. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text with those display escapes; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
-- P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
-- P21: `GrantKind` gains `FollowedRead` (`followed-read`); `GrantLine.key` is `followed-read`. A newly imported consent line begins unchecked. Manager details use the same words and permit withdrawal. App supplies only current eligible rows through `Dist::followed_explicit()`.
-- P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
+- a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. A new Call line starts unchecked if its installed grant was withdrawn, even when the scope changed. A queued manager re-grant is refused if the Call or scope differs when the participant answers. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Show C0/C1 controls and bidi formatting characters as visible Unicode code point escapes, including LF and TAB; escape literal backslashes too, distinguishing them from code point escapes in that display. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text with those display escapes; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
+- `GrantKind` has `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
+- `GrantKind` has `FollowedRead` (`followed-read`); `GrantLine.key` is `followed-read`. A newly imported consent line begins unchecked. Manager details use the same words and permit withdrawal. App supplies only current eligible rows through `Dist::followed_explicit()`.
+- `GrantKind` has `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
 - `{host}` is the host name as `mod.toml` writes it.
 - `{interface}` is the interface as `pkg` writes it, for example
   `mods:reading-list/books@0.1.0`.
@@ -206,9 +204,8 @@ no interface, host or provider.
   publisher, PKG-F-7).
 - `<party>` is `you` for the own key; otherwise `<profile name> (<fingerprint>)` when the parties cache
   knows a name, else `<fingerprint>`. The fingerprint is
-  `PublicKey::fingerprint` (log, through dist); before stage C it is the
-  first 10 characters of the key text.
-- Step 5: when a bind of the mod names the grant's provider (host 4.5),
+  `PublicKey::fingerprint` (log, through dist).
+- When a bind of the mod names the grant's provider (host 4.5),
   `{provider}` is the bound mod, followed by ` (in place of <the pinned
   provider>)`; the same holds for the `uses` lines. So the words name the
   mod that the call reaches.
@@ -238,7 +235,7 @@ pub fn grant_line(grant: &Grant, parties: &Parties, granted: bool, new: bool) ->
 // ModView.offerGrants. names: installed mod names by provider identity (<publisher>/<slug> or local/<slug>),
 // so a bind can name two providers of the same slug from different publishers.
 pub fn grant_short(grant: &Grant, parties: &Parties, names: &BTreeMap<String, String>) -> String;
-// step 5: grant_line_bound(grant, binds: &[Bind], parties, granted, new); grant_line is it with no binds
+// grant_line_bound(grant, binds: &[Bind], parties, granted, new); grant_line is it with no binds
 pub fn party(publisher: &str, parties: &Parties) -> Party;
 ```
 
@@ -248,7 +245,7 @@ Realises: F-APP-3, F-APP-8, F-APP-9, F-INST-5, APP-F-3, APP-F-4, APP-F-5, APP-F-
 
 | Label | URL | Content |
 |---|---|---|
-| `main` | `tauri://localhost/index.html` | the manager (library, find, updates, details) and, from stage I, settings (identity, site, backup, agents, machines) |
+| `main` | `tauri://localhost/index.html` | the manager (library, find, updates, details) and settings (identity, site, backup, agents, machines) |
 | `consent` | `tauri://localhost/consent.html` | one request at a time |
 | `mod-<local name>` | `InstalledMod.page` (`Served::page_url`) | one mod page |
 
@@ -313,20 +310,17 @@ unchanged.
 ### 5.3 Main window
 
 `tauri://localhost/index.html`, 1000 × 720 (the first start fits without scrolling), title `watane`. One page with
-the views launcher, details, agents (toolsets and tokens) and, from stage C,
-identity and channels, and from stage D, find. It never shows mod content.
-
-From stage I the page has two areas, chosen by the hash `#mods` (default)
+It never shows mod content. The page has two areas, chosen by the hash `#mods` (default)
 or `#settings`:
 
 - **Mods** (the manager): the views Library, Find and Updates, and the
-  details of one mod. From W37 they look as the human's design draws them
+  details of one mod. They look as the human's design draws them (W37)
   (5.3.1 to 5.3.7). The window accepts dropped folders (APP-F-20): the
   `main` window keeps Tauri's drag-and-drop handler, and a drop event's
   paths go to `install_paths`.
 - **Settings**: identity, site, backup and restore, agents (toolsets and
-  tokens), own machines and, from step 11, the groups `ChatGPT` and `Claude Code`
-  (19.1, 19.3), as before, in the tokens of 5.3.1. Its header
+  tokens), own machines and the groups `ChatGPT` and `Claude Code`
+  (19.1, 19.3), in the tokens of 5.3.1. Its header
   holds the title `Settings`, a link `Back to mods` (to `#mods`) and the
   mark. The design has no Settings board.
 
@@ -533,7 +527,7 @@ details beside it hold the one primary. The note goes on `✕`, on selecting
 another tile, and on the next install. Of several new mods, the first is
 selected and the note names them all (`Book club and Notes are
 installed.`, `Book club, Notes and Stats are installed.`) and has no
-`It adds to` line (S84: it would read as the selected mod's). Installs by a local program or a managing mod change
+`It adds to` line (it would read as the selected mod's). Installs by a local program or a managing mod change
 nothing in the view (only the grid).
 For `install_release` and `install_link`, read `result?.followed || []`:
 for each party label, append `watane now follows <label>, so its updates
@@ -574,7 +568,7 @@ entry; the panel is the details. In order:
    version and the `short` words of `offerGrants` (first letter lower case,
    joined by `, ` and ` and `): `Version 0.4.0 asks to send data to openlibrary.org and receive
    from it; requests can carry your data there.`, or `Version <v> is available.` when it asks for
-   nothing new (S84, as the Main board).
+   nothing new (as the Main board).
 4. The actions: `Open` (`button.open`, primary, the row's widest; only
    when enabled with a page), `Disable` or `Enable` (`button.disable`,
    `button.enable`), and `Remove` (`button.remove`, `.btn.danger.quiet`,
@@ -625,7 +619,7 @@ entry; the panel is the details. In order:
    its name. A chip selects that mod and moves the focus to its `h2`.
    With no group: `Works on its own: it uses no mod and no mod uses it.`
    The section has class `connections`.
-8. `Made from this` (step 5, APP-F-42; rule wins, the board has none):
+8. `Made from this` (APP-F-42; rule wins, the board has none):
    the derived list of 9.7, class `derived`, when not empty.
 9. `details.technical` with the summary `Technical details`: a two-column
    `dl`: `Made from` (`derivedFromLabel`, else `its own source`; the
@@ -762,7 +756,7 @@ renamed: `#library-source` (pills), `#search-publisher`,
 11, W37 rows).
 
 Settings groups controls into `identity`, `site`, `backup` and `agents`,
-retaining the established input and button ids. Stage G fills `#machines`
+retaining the established input and button ids. `#machines` sits
 only under Settings. Its controls retain `#machines-on`, `#pair-full`,
 `#pair-light`, read-only `#pair-code`, `#join-code`, `#join-replace`, and
 `#join`. Additional ids are `#net-on-text`, `#machine-info`, `#pair-copy`,
@@ -772,7 +766,6 @@ only under Settings. Its controls retain `#machines-on`, `#pair-full`,
 `#machine-problems`, `#machine-remove-question`, `#machine-remove-cancel`,
 and `#machine-remove-confirm`. Replica controls are hidden in
 `#identity-controls`; restored-head choices are in `#own-hints`.
-Stage I itself adds no machine command.
 The manager tabs use `#mods` (Library), `#find`, and `#updates`;
 `#settings` selects Settings and immediately refreshes status, machines and
 restore hints, including when the native window is hidden. Navigation does
@@ -786,11 +779,7 @@ against the name and publisher and can select published or local mods
 (5.3.3). A dependency warning is the inline panel of 5.3.4 item 5, before
 disabling or removing; Cancel is focused and Escape cancels.
 
-S81 built `.main-mark`, the focus move of a connection and the two warning
-sentences in the layout before 5.3.1; 5.3.3 and 5.3.4 now hold them, with
-mod names in place of local names in the sentences.
-
-### 5.4 Menu and the main mod (stage I)
+### 5.4 Menu and the main mod
 
 `<home>/app/main` holds the local name of the main mod and a newline, or
 is absent. Read it in startup step 6.3; a name that is not installed is
@@ -802,23 +791,22 @@ treated as absent and the file deleted.
 - After each install, however it was asked for: when `main` is absent
   and a mod that the install added new has `Mod::main()` true (pkg 4.2),
   write its local name; of several, the first in install order
-  (APP-F-63). From W37 one place applies this: `HostConfirm::installed`
+  (APP-F-63). One place applies this (W37): `HostConfirm::installed`
   (host 12.1, `Confirm::installed`) with `Installed.new`, for every
   requester: the app's own commands (`install_folders`, `install_paths`,
   `install_link`, `release_install`, `install_release`, the refresh
   loop's updates), a local program over `POST /api/install` (for example
   `watane-dev install`), and a managing mod's request (17). It runs on the
   host's thread, so it only writes the file (or spawns that write) and
-  never blocks; the per-command adoption of stage I is removed. An update
+  never blocks. An update
   (`Installed.updated`) never makes a mod main, so an unset main stays
   unset across updates.
 - The consent view says it: for an install plan, a `PlanMod` that is new,
   has `Mod::main()` true, and would become main by the rule above (no main
   set and the first such mod of the plan) says that it becomes the start
-  window: watane opens it at start instead of the manager. S81 builds
-  this line (its words in `words.rs`, and how `PlanMod` carries it); W37
-  only requires it for every requester, `LocalApi` and `Mod` included,
-  since the rule above now holds for them too. The line describes the plan
+  window: watane opens it at start instead of the manager. Its words are
+  in `words.rs`; it shows for every requester, `LocalApi` and `Mod`
+  included, since the rule above holds for them too. The line describes the plan
   as asked; if another install sets main first, the rule above decides.
 - `mod_remove` deletes the file when it names the removed mod.
 - The menu (`tauri::menu`): the app submenu holds `About watane`, a
@@ -850,7 +838,7 @@ pub struct Broker { /* Mutex<VecDeque<(AskId, Request, oneshot::Sender<Outcome>)
 pub struct AskId(String);             // 32 lowercase hex characters from 16 random bytes
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
-pub enum Answer { Approve { withheld: Vec<Withheld> }, Pick { choice: String }, Deny }   // Pick: step 5
+pub enum Answer { Approve { withheld: Vec<Withheld> }, Pick { choice: String }, Deny }
 // Internal: preserves why a request ended without a person's answer.
 pub(crate) enum Outcome { Answered(Answer), Unanswered(Unanswered) }
 pub(crate) enum Unanswered { Destroyed, NotShown, Quit, Timeout }
@@ -860,8 +848,8 @@ pub struct Withheld { pub local: String, pub key: String }  // PlanMod.local; Gr
 pub enum ConsentError {
     #[error("this request is no longer open")] Stale,
     #[error("a withheld grant is not in the request: {0}")] UnknownGrant(String),
-    #[error("this answer does not fit the request")] WrongAnswer,          // step 5
-    #[error("the choice is not in the request: {0}")] UnknownChoice(String), // step 5
+    #[error("this answer does not fit the request")] WrongAnswer,
+    #[error("the choice is not in the request: {0}")] UnknownChoice(String),
 }
 
 impl Broker {
@@ -889,10 +877,10 @@ impl Broker {
 
 Rules: first in, first out (APP-F-17). `answer` accepts only the id of the
 head. `withheld` must be empty for a `Sign` request, and each entry must
-name a grant line of that request, else `UnknownGrant`. Step 5: a `Pick`
+name a grant line of that request, else `UnknownGrant`. A `Pick`
 request takes only `Pick` or `Deny`, and `choice` must equal the `choice`
 of one of its candidates (`UnknownChoice`); an `Install` or `Sign` request
-takes only `Approve` or `Deny` (`WrongAnswer`). Step 8: a `Join` or
+takes only `Approve` or `Deny` (`WrongAnswer`). A `Join` or
 `Reach` request takes only `Approve` with no `withheld`, or `Deny`
 (`WrongAnswer`). `deny_all` answers
 `Deny` to every open request. A view destroyed without a person's close ends
@@ -915,11 +903,11 @@ pub enum Request {
     ConfigSave { identity: String, created_ms: u64, entries: Vec<PlanMod>, id: String, digest: String }, // consent window only
     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
     ModSign { asker: String, name: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17 (6.3.1); asker, name and origin from host transport and catalog
-    /// Step 5 (9.7): the named provider of `consumer` is not available; pick one that fits.
+    /// 9.7: the named provider of `consumer` is not available; pick one that fits.
     Pick { consumer: String, provider: String, cause: String, candidates: Vec<Candidate> },
-    /// Step 8 (9.8): a machine presented a pairing code; the anchor asks.
+    /// 9.8: a machine presented a pairing code; the anchor asks.
     Join { node: String, role: Role, text: String },           // node: short key; text: node::words::join_asked
-    /// Step 8 (9.8): a choice that lets someone else's endpoint in (W32).
+    /// 9.8: a choice that lets someone else's endpoint in (W32).
     Reach { what: Reach, url: Option<String>, text: String },  // text: node::words::relay_add or dht_on
 }
 /// 9.4.1: what an imported file says beside the plan. Every string is untrusted file content or a cause (textContent only).
@@ -937,10 +925,10 @@ pub struct ImportView {
 pub struct MissingPin { pub release: String, pub cause: String }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Role { Full, Light }                                    // step 8
+pub enum Role { Full, Light }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Reach { Relay, Dht }                                    // step 8
+pub enum Reach { Relay, Dht }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Candidate {
     pub choice: String,               // ReleaseRef text; the answer names it
@@ -959,8 +947,8 @@ pub struct PlanMod {
     pub replaces: Option<String>,     // the installed version that this replaces
     pub grants: Vec<GrantLine>,
     pub uses: Vec<String>,            // providers, as {provider} of section 4
-    pub origin: Option<String>,       // step 5: origin reference with installed name/party when known, the publisher's claim
-    pub binds: Vec<String>,           // step 5: one line per new bind
+    pub origin: Option<String>,       // origin reference with installed name/party when known, the publisher's claim
+    pub binds: Vec<String>,           // one line per new bind
     pub edges: Vec<String>,           // every provider edge, including unchanged providers; words.rs: "<consumer> needs <interface> from <provider>", words.rs: "<to> in place of <provider> (your pick)"
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -975,13 +963,13 @@ pub struct GrantLine { pub key: String, pub kind: GrantKind, pub text: String, p
                        #[serde(default)] pub request_scope: Option<String>, // P22: only on Call; proposed text
                        #[serde(default)] pub approved_request_scope: Option<String>, // P22: installed approved text, if any
                        #[serde(default)] pub env_names: Vec<String>, // P22: only on Env; filtered, no values
-                       #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
+                       #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // 6.3
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GrantKind { Storage, Http, Call, Subscribe, Env, HttpAny } // HttpAny serializes as http_any
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Statement { Profile, Release, Withdraw, List, Include, Unlist }   // step 4: the last three
+pub enum Statement { Profile, Release, Withdraw, List, Include, Unlist }   // the last three: index statements
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Detail { pub label: String, pub value: String }
 ```
@@ -1013,21 +1001,20 @@ means false.
 ```
 
 Sign details, in this order. Readable names precede the full key or
-ReleaseRef after ` — `; the full value remains visible (D-A1):
+ReleaseRef after ` — `; the full value remains visible:
 
 | Statement | Details (label: value) |
 |---|---|
-| `release` | `Release`: `<slug> <version> — <ReleaseRef>`; `Package`: package id (64 hex); `Size`: bytes; `Source included`: `yes` or `no`; `Summary`; `Made from` (step 5): `<slug> <version> by <party label> — <ReleaseRef>`, or `none` |
+| `release` | `Release`: `<slug> <version> — <ReleaseRef>`; `Package`: package id (64 hex); `Size`: bytes; `Source included`: `yes` or `no`; `Summary`; `Made from`: `<slug> <version> by <party label> — <ReleaseRef>`, or `none` |
 | `withdraw` | `Release`: `<slug> <version> — <ReleaseRef>` of the withdrawn release; `Reason` |
 | `profile` | `Name` |
-| `list` (step 4) | `Mod`: `<slug> by <party label> — <key>/<slug>`; `Location`: the link's base; `Note` (or `none`) |
-| `include` (step 4) | `Index`: `<party label> — <key>`; `Location`; `Note` (or `none`) |
-| `unlist` (step 4) | `Ends`: `list` or `include`, and its `Mod` or `Index` value as above |
+| `list` | `Mod`: `<slug> by <party label> — <key>/<slug>`; `Location`: the link's base; `Note` (or `none`) |
+| `include` | `Index`: `<party label> — <key>`; `Location`; `Note` (or `none`) |
+| `unlist` | `Ends`: `list` or `include`, and its `Mod` or `Index` value as above |
 
 HostConfirm uses every active `PlanEntry.binds` for grant and `uses` words.
 For `PlanMod.binds`, it omits binds already held by the installed mod with
-that local name, so this list shows only new picks; stage A has no installed
-mod and shows every supplied bind. Missing `origin` and `binds` in driver
+that local name, so this list shows only new picks. Missing `origin` and `binds` in driver
 fixtures mean `None` and an empty list.
 
 `you` defaults to false when deserializing old fixtures. Every party label renders
@@ -1047,7 +1034,7 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 - Header: the mark, and the title `Install <name>` for one new mod, `Update <name> to <version>`
   for one mod with `replaces`, or `Install <n> mods` for multiple mods; `Sign a release`,
   `Sign a withdrawal`, `Sign your profile`, `List in your index`,
-  `Include in your index` or `End a listing` (step 4); for `by_program` also
+  `Include in your index` or `End a listing`; for `by_program` also
   `Asked by a program on this device`.
 - An install shows one block per mod: name, version, then
   `<slug> <version> by <party label> · signature verified — <ReleaseRef>`,
@@ -1056,12 +1043,12 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
   `<name> opens when watane starts, in place of the manager.` It is absent
   for every other mod, including proposals when a main mod is already set.
   Then each grant line with a checkbox `Allow`, checked at load; a new grant carries
-  the label `new`. S118: the `Storage` line of an entry whose `kept_state`
+  the label `new`. The `Storage` line of an entry whose `kept_state`
   is true (host 4.2 step 6, a reinstall after `Keep data`) has `new` false
   and `kept` true, and carries the label `data kept from before` in place of
   `new`; every other line of that entry is as before. P16: a `PickedFolder` line with `PlanEntry.kept_folder` uses the same `data kept from before` label and the kept-folder hint of 6.3, even if `kept_state` is false. Then `uses <provider>` lines; step 5: `made from
   <origin> (the publisher says so)` when set, and each `binds` line.
-- A pick (step 5) has the title `Choose a mod for <consumer>`, the text
+- A pick has the title `Choose a mod for <consumer>`, the text
   `<provider> is not available: <cause>`, and one radio button per
   candidate: name, version, summary, `by <party> · signature verified`,
   `made from <origin>` when set, `installed` when set, and the check age.
@@ -1085,7 +1072,7 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 - A click sends `consent_answer({id, approve, withheld, choice, stop})`; `stop` is optional
   and false by default (17.4); `withheld` lists
   each unchecked grant as `{local, key}`; `choice` is null except for a pick.
-  `consent_answer` maps the arguments to `Answer` (step 5):
+  `consent_answer` maps the arguments to `Answer`:
 
   | Request | `approve` | `choice` | Answer |
   |---|---|---|---|
@@ -1111,7 +1098,7 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 
 For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps it to its own `Request::ModSign` through the existing Broker, separately on every `sign` call. The view is built in `ui/consent.js` from the request, every text through `textContent`. The title is `Sign bytes for <name>?`, `<name>` the installed local name (host 6.12). Exact body: `Asked by <name> (<origin>)` (`origin` is the publisher key or `local`), `Asker identity: <asker>` (`<publisher>/<slug>` or `local/<slug>`), `From agent tool <origin client>` only when an agent tool started the call, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` The digest is computed by dist from the exact payload. The asker, name and origin come from host transport and catalog, never mod arguments. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist calls the host-provided live-grant callback before the prompt and after yes, before signing; withdrawal during a prompt prevents signing, while the open prompt may remain until answered or timed out. The host 6.3 consent wait excludes that wait from the active call deadline. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes the durable `mod-signed` marker (P17 or configuration); the join flow, the first-publish warning and restore checks treat it like an own head.
 
-> 0.2.0: built in A4; until then the code signs on the host's calling thread. `identity-sign.sign` is an `async` import (`spec/design/S434.md` 1.3): the guest's task waits for the person, and the instance serves other calls meanwhile. No guard holds the wait and no 10 s limit applies to it. The 600 s bound of this section stays.
+> For a mod on `watane:host@0.1.0` the code signs on the host's calling thread. Under `watane:host@0.2.0`, `identity-sign.sign` is an `async` import (`spec/design/S434.md` 1.3): the guest's task waits for the person, and the instance serves other calls meanwhile. No guard holds the wait and no 10 s limit applies to it. The 600 s bound of this section stays.
 
 A `ConfigSave` request uses the same Broker queue, consent window, 6.4
 mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
@@ -1156,69 +1143,69 @@ An error is `CmdError { code, message }` (section 13). Each command takes
 `webview: tauri::Webview` and, with feature `driver`, records
 `(webview.label(), command)`.
 
-| Command | Window | Arguments | Result | Stage |
-|---|---|---|---|---|
-| `status` | main | — | `Status` | A |
-| `mods_list` | main | — | `[ModView]` | A |
-| `mod_open` | main | `local` | `null` | A |
-| `mod_enable` | main | `local` | `null` | B |
-| `mod_disable` | main | `local` | `null` | A |
-| `mod_remove` | main | `local`, `deleteData: bool` | `null` | B |
-| `grant_withdraw` | main | `local`, `key` | `null` | B |
-| `grant_give` | main | `local`, `key` | `null` | B |
-| `install_folders` | main | — | `{installed: [local]}` | B |
-| `install_paths` | main | `paths: [string]` (dropped folders) | `{installed: [local]}` | I |
-| `main_set` | main | `local: string \| null` | `null` | I |
-| `updates_done` | main | — | `[{local, name, from, to, at}]` (`at`: ms since the Unix epoch) | I |
-| `tools_list` | main | — | `[{entry: string, tool: string}]` | B |
-| `toolsets_list` | main | — | `[{name, entries: [string], tools: [string]}]` | B |
-| `toolset_save` | main | `name`, `entries: [string]` | `null` | B |
-| `toolset_remove` | main | `name` | `null` | B |
-| `tokens_list` | main | — | `[{id, toolset, handle}]` | B |
-| `chatgpt_sign_in`, `chatgpt_sign_out`, `claude_binary_pick`, `claude_binary_clear`, `judge_origin`, `judge_set`, `judge_remove`, `consent_withdraw` | main | 19.5 | 19.5 | L (step 11) |
-| `token_issue` | main | `toolset`, `handle` | `{token, mcpUrl}` | B |
-| `token_end` | main | `id` | `null` | B |
-| `install_link` | main | `link` | `{installed: [local], followed: [label]}` | C |
-| `release_install` | main | `release` (ReleaseRef text) | `{installed: [local]}` or `{declined: message}` | D |
-| `release_withdraw` | main | `release` (ReleaseRef text), `reason` | null | D |
-| `identity_set_name` | main | `name` | `null` | C |
-| `site_set_url` | main | `url` | `Status` | C |
-| `configuration_save` | main | — | `{path}`, `null` on decline, or error `dist` naming why a request nobody answered ended (APP-F-18) | S405 |
-| `configuration_import` | main | `path: string \| null` (a file the participant chose; null opens the native chooser) | `{installed: [local], differences: [string], notice: null \| string}`, or `{declined: message, differences, notice}` | S405 |
-| `identity_backup` | main | `passphrase` | `{path} \| null` (cancelled) | C |
-| `identity_restore` | main | `passphrase` | `{fingerprint} \| null` | C |
-| `identity_confirm_own` | main | `link: string \| null` | `Status` | C |
-| `channels_list` | main | — | `[ChannelRow]` | C |
-| `channel_follow` | main | `link` | `ChannelRow` | C |
-| `channel_unfollow` | main | `channel` | `null` | C |
-| `channels_refresh` | main | — | `[ChannelRow]` | C |
-| `indexes_list` | main | — | `[IndexRow]` | D |
-| `index_choose` | main | `link, derived?` | `[IndexRow]` | D |
-| `index_drop` | main | `channel` | `null` | D |
-| `search` | main | `text`, `publisher: string \| null`, `interface: string \| null`, `origin: string \| null` (step 5: `<key>/<slug>`, for the derived list of 9.7) | `[HitView]` | D |
-| `install_release` | main | `release` (ReleaseRef text), `link: string \| null` (the hit's) | `{installed: [local], followed: [label]}` or `{declined: message}` | D |
-| `index_list` | main | `link` (with a slug), `note` | `null` | D |
-| `index_include` | main | `link` (no slug), `note` | `null` | D |
-| `index_unlist` | main | `entry` (entry id text) | `null` | D |
-| `machines` | main | — | `MachinesView` | G |
-| `machines_on` | main | `on: bool` | `MachinesView` | G |
-| `pair_code` | main | `role: "full" \| "light"` | `{code, expiresAt}` | G |
-| `machine_join` | main | `code`, `replace: bool` | `MachinesView` | G |
-| `machine_remove` | main | `node` (short or full key text) | `MachinesView` | G |
-| `machine_role` | main | `node`, `role` | `MachinesView` | G |
-| `machines_expiry` | main | `days: number` | `MachinesView` | G |
-| `relay_add` | main | `url` | `MachinesView` | G |
-| `relay_remove` | main | `url` | `MachinesView` | G |
-| `dht_set` | main | `on: bool` | `MachinesView` | G |
-| `own_hints` | main | — | `[{node, seq: number \| null, id: string \| null, forked: bool}]` | G |
-| `identity_confirm_hint` | main | `node`, `seq`, `id` | `Status` | G |
-| `consent_get` | consent | — | `ConsentView \| null` | A |
-| `consent_answer` | consent | `id`, `approve: bool`, `withheld: [{local, key}]`, `choice: string \| null` (step 5: a pick), optional `stop: bool` (17.4) | `null` | A |
+| Command | Window | Arguments | Result |
+|---|---|---|---|
+| `status` | main | — | `Status` |
+| `mods_list` | main | — | `[ModView]` |
+| `mod_open` | main | `local` | `null` |
+| `mod_enable` | main | `local` | `null` |
+| `mod_disable` | main | `local` | `null` |
+| `mod_remove` | main | `local`, `deleteData: bool` | `null` |
+| `grant_withdraw` | main | `local`, `key` | `null` |
+| `grant_give` | main | `local`, `key` | `null` |
+| `install_folders` | main | — | `{installed: [local]}` |
+| `install_paths` | main | `paths: [string]` (dropped folders) | `{installed: [local]}` |
+| `main_set` | main | `local: string \| null` | `null` |
+| `updates_done` | main | — | `[{local, name, from, to, at}]` (`at`: ms since the Unix epoch) |
+| `tools_list` | main | — | `[{entry: string, tool: string}]` |
+| `toolsets_list` | main | — | `[{name, entries: [string], tools: [string]}]` |
+| `toolset_save` | main | `name`, `entries: [string]` | `null` |
+| `toolset_remove` | main | `name` | `null` |
+| `tokens_list` | main | — | `[{id, toolset, handle}]` |
+| `chatgpt_sign_in`, `chatgpt_sign_out`, `claude_binary_pick`, `claude_binary_clear`, `judge_origin`, `judge_set`, `judge_remove`, `consent_withdraw` | main | 19.5 | 19.5 |
+| `token_issue` | main | `toolset`, `handle` | `{token, mcpUrl}` |
+| `token_end` | main | `id` | `null` |
+| `install_link` | main | `link` | `{installed: [local], followed: [label]}` |
+| `release_install` | main | `release` (ReleaseRef text) | `{installed: [local]}` or `{declined: message}` |
+| `release_withdraw` | main | `release` (ReleaseRef text), `reason` | null |
+| `identity_set_name` | main | `name` | `null` |
+| `site_set_url` | main | `url` | `Status` |
+| `configuration_save` | main | — | `{path}`, `null` on decline, or error `dist` naming why a request nobody answered ended (APP-F-18) |
+| `configuration_import` | main | `path: string \| null` (a file the participant chose; null opens the native chooser) | `{installed: [local], differences: [string], notice: null \| string}`, or `{declined: message, differences, notice}` |
+| `identity_backup` | main | `passphrase` | `{path} \| null` (cancelled) |
+| `identity_restore` | main | `passphrase` | `{fingerprint} \| null` |
+| `identity_confirm_own` | main | `link: string \| null` | `Status` |
+| `channels_list` | main | — | `[ChannelRow]` |
+| `channel_follow` | main | `link` | `ChannelRow` |
+| `channel_unfollow` | main | `channel` | `null` |
+| `channels_refresh` | main | — | `[ChannelRow]` |
+| `indexes_list` | main | — | `[IndexRow]` |
+| `index_choose` | main | `link, derived?` | `[IndexRow]` |
+| `index_drop` | main | `channel` | `null` |
+| `search` | main | `text`, `publisher: string \| null`, `interface: string \| null`, `origin: string \| null` (`<key>/<slug>`, for the derived list of 9.7) | `[HitView]` |
+| `install_release` | main | `release` (ReleaseRef text), `link: string \| null` (the hit's) | `{installed: [local], followed: [label]}` or `{declined: message}` |
+| `index_list` | main | `link` (with a slug), `note` | `null` |
+| `index_include` | main | `link` (no slug), `note` | `null` |
+| `index_unlist` | main | `entry` (entry id text) | `null` |
+| `machines` | main | — | `MachinesView` |
+| `machines_on` | main | `on: bool` | `MachinesView` |
+| `pair_code` | main | `role: "full" \| "light"` | `{code, expiresAt}` |
+| `machine_join` | main | `code`, `replace: bool` | `MachinesView` |
+| `machine_remove` | main | `node` (short or full key text) | `MachinesView` |
+| `machine_role` | main | `node`, `role` | `MachinesView` |
+| `machines_expiry` | main | `days: number` | `MachinesView` |
+| `relay_add` | main | `url` | `MachinesView` |
+| `relay_remove` | main | `url` | `MachinesView` |
+| `dht_set` | main | `on: bool` | `MachinesView` |
+| `own_hints` | main | — | `[{node, seq: number \| null, id: string \| null, forked: bool}]` |
+| `identity_confirm_hint` | main | `node`, `seq`, `id` | `Status` |
+| `consent_get` | consent | — | `ConsentView \| null` |
+| `consent_answer` | consent | `id`, `approve: bool`, `withheld: [{local, key}]`, `choice: string \| null` (a pick), optional `stop: bool` (17.4) | `null` |
 
 View types:
 
 ```text
-Status     {home, port, mark, error: null | string,   // identity is null on a replica (stage G)
+Status     {home, port, mark, error: null | string,   // identity is null on a replica
             identity: null | {name: null | string, fingerprint, signed: bool, ownConfirmed: bool,
                               releases: [{release, version, slug, withdrawn: null | reason}]},
             site: null | {dir, url: null | string, link: null | string},
@@ -1229,8 +1216,8 @@ ModView    {local, name, summary, slug, version, release: null | string (Release
             derivedFromLabel: null | string (display text with publisher claim),
             error: null | string, notice: null | string, offer: null | string (ReleaseRef), offerGrants: [GrantLine],
             grants: [GrantLine], // granted false = withdrawn or withheld
-            main: bool, proposesMain: bool,                    // stage I: <home>/app/main, Mod::main()
-            links: [{kind: "call" | "subscribe", provider: string (local), granted: bool}]} // stage I: InstalledMod.links
+            main: bool, proposesMain: bool,                    // <home>/app/main, Mod::main()
+            links: [{kind: "call" | "subscribe", provider: string (local), granted: bool}]} // InstalledMod.links
 ChannelRow {channel (key text), fingerprint, name: null | string, base: null | string,
             status: "ok" | "compromised" | "failed", cause: null | string,
             readProblem: null | string,
@@ -1254,8 +1241,8 @@ HitView    {release (ReleaseRef), slug, name, summary, version, link (link text)
                    through: null | Party, note: string}],
             offers: [string], events: [string], uses: [string],     // interface names
             installed: null | string,                                // local name when installed
-            origin: null | string,                                   // step 5: ReleaseRef text, the publisher's claim
-            from: [string]}                                          // step 8: short keys of the machines it came through
+            origin: null | string,                                   // ReleaseRef text, the publisher's claim
+            from: [string]}                                          // short keys of the machines it came through
 ```
 
 Behaviour:
@@ -1269,7 +1256,7 @@ Behaviour:
   `Source::Folder`s and `host.install(plan, Requester::App).await`; host's
   `missing_providers` and `refused` pass through (APP-F-20, APP-F-21).
 - `mod_disable`, `mod_remove`: `views::close_mod` first, then host.
-- `mod_enable`, `mod_disable` (S90): after host, reload the open page of
+- `mod_enable`, `mod_disable`: after host, reload the open page of
   every mod whose resolved host links (calls or subscriptions) name that
   mod, once per consumer, clearing the driver's loaded state first. J2
   checks it with Recommendations kept open.
@@ -1335,8 +1322,8 @@ same port behind the same guards (HOST-F-38).
 pub fn router(dist: Option<Arc<watane_dist::Dist>>) -> axum::Router;   // full paths: /api/publish, /api/releases, ...
 ```
 
-From stage G the router owns a node handle instead,
-`router(node: Option<Arc<watane_node::Node>>)`: `/api/publish` calls
+At startup the app serves the same routes over a node handle,
+`router_node(node: Option<Arc<watane_node::Node>>, parties)`: `/api/publish` calls
 `node.publish` (and `node.list` for its providers), `/api/search`
 `node.search`, `/api/fetch` `node.read_link`, so that own machines learn
 of a new release and a light machine reads through a full one (node 5).
@@ -1349,10 +1336,10 @@ startup succeeds, and this avoids a server/router/Core ownership cycle.
 nothing (APP-F-2). Publish-specific errors are mapped by the table;
 all other dist errors use its generic 409 row, including new variants.
 
-An error body is `{"error": {"code": "<code>", "message": "<cause chain>"}}`
-(D-A5), the same shape as host's.
+An error body is `{"error": {"code": "<code>", "message": "<cause chain>"}}`,
+the same shape as host's.
 
-### 8.1 `POST /api/publish` (step 3)
+### 8.1 `POST /api/publish`
 
 Request: `Content-Type: application/octet-stream`; the body is the package
 bytes. The route sets `DefaultBodyLimit::max(67_108_864)` (dist's package
@@ -1364,7 +1351,7 @@ and writes the site folder.
 
 | Result | Status | Body or code |
 |---|---|---|
-| published | 200 | `{"release": "<ReleaseRef>", "site": "<site dir>", "link": "<link text>" \| null, "providers": [{"provider": "<key>/<slug>", "listed": bool}]}` (`providers`: step 5, below) |
+| published | 200 | `{"release": "<ReleaseRef>", "site": "<site dir>", "link": "<link text>" \| null, "providers": [{"provider": "<key>/<slug>", "listed": bool}]}` (`providers`: below) |
 | wrong content type, empty body, invalid provider link or one without a slug, more than 32 provider links | 400 | `bad_request` |
 | body over the limit | 413 | `too_large` |
 | `DistError::Refused` | 403 | `refused` |
@@ -1379,7 +1366,7 @@ set (`NoSiteUrl`). The route never answers a confirmation: only
 `consent_answer` and the `Destroyed` handler call `Broker::answer`
 (APP-F-13).
 
-**Providers of another publisher (step 5, W25).** The request may carry
+**Providers of another publisher (W25).** The request may carry
 one header `Watane-Provider-Links`: link texts with a slug, separated by
 one space, at most 32 (dev sends the links it fetched with, dev 9.7). A
 link that does not parse or has no slug, more than 32 links, or repeated
@@ -1409,11 +1396,11 @@ For `ModError::Invalid`, the 422 message drops a violation text's leading
 file name, which the location already gives, so the file is named once:
 `the mod breaks 1 rule(s): [component] logic.wasm: is not a WebAssembly component`.
 
-### 8.1.1 `GET /api/releases` (step 3)
+### 8.1.1 `GET /api/releases`
 
 In `spawn_blocking`: read `dist.own().releases` in seq order. Answer 200
 `{"key":string,"releases":[{"slug":string,"version":string,"release":string,"seq":number,"link":string|null}]}`,
-`key` being the own publisher key (S402: dev packs a local provider's users
+`key` being the own publisher key (dev packs a local provider's users
 against it, dev 9.7.1); a keyless home answers 409 `no_identity` with dist's
 message, so `key` is never null;
 one object per own release, including withdrawn releases, with no withdrawal
@@ -1427,7 +1414,7 @@ Other read failures give 500 `unavailable` with the cause. Other methods
 return 405, `Allow: GET`, and `method_not_allowed` with message `use GET`, in the common
 built-in API routes do (HEAD has no response body).
 
-### 8.1.2 `POST /api/publish-all` (F-PUB-9, APP-F-32; S402)
+### 8.1.2 `POST /api/publish-all` (F-PUB-9, APP-F-32)
 
 One request that publishes a mod together with the local providers that it needs
 first (dev 9.7.1). Request: `Content-Type: application/vnd.watane.publish-order`;
@@ -1458,11 +1445,11 @@ release is signed; it is in `stopped`, not in `published`.
 A second machine that follows the channel installs the last release and gets its
 providers from the same channel, since each names the own key (dist 5.11).
 
-### 8.1.3 App publication on an enrolled channel (S425)
+### 8.1.3 App publication on an enrolled channel
 
 Realises: F-PUB-10, F-AGENT-4.
 
-S428 configuration stores the controller repository, protected state ref,
+The configuration stores the controller repository, protected state ref,
 designated app holder and a read-only GitHub credential in the app home under
 `handoff/` with owner-only permissions. The app never accepts a caller's copy
 of a controller state as authority. Its guarded GitHub reader reads the exact
@@ -1528,7 +1515,7 @@ to the participant for submission through the control ref. A restart can re-expo
 cannot reopen a closed generation. Configuration and P17 signatures
 still use their own app paths.
 
-### 8.2 `POST /api/search` (step 4)
+### 8.2 `POST /api/search`
 
 Request: `Content-Type: application/json`,
 `{"text": string, "publisher": string|null, "interface": string|null}`
@@ -1550,7 +1537,7 @@ Result {release (ReleaseRef), name, summary, link (link text) | null,
         status: "ok" | "compromised", checked_at: null | number, unchecked_since: null | number,
         via: [{kind: "own" | "followed" | "index", index: null | key, through: null | key, note}],
         offers: [string], events: [string], uses: [string],
-        origin: null | string}                     // step 5: ReleaseRef text
+        origin: null | string}                     // ReleaseRef text
 ```
 
 Derived from `dist::Hit` as `HitView` (section 7) is, in snake case, with
@@ -1560,7 +1547,7 @@ or `installed` (the `release` text holds slug and version). `uses` holds
 the interfaces of the call and subscribe grants. The route exists for
 `watane-dev search` (dev 10).
 
-### 8.3 `POST /api/fetch` (step 5)
+### 8.3 `POST /api/fetch`
 
 Request: `Content-Type: application/json`, either `{"link": "<link
 text>"}`, a link **with** a slug, or `{"release": "<ReleaseRef>"}`; not
@@ -1593,7 +1580,7 @@ cache and the read entries in `<home>/log/` (dist DD-29). The route sets
 most dist's package limit. `watane-dev new --from` and `add --release`
 use it (dev 10). The route never answers a confirmation.
 
-## 9. Identity, publish and follow (step 3)
+## 9. Identity, publish and follow
 
 Realises: F-INST-4, F-INST-7, F-INST-12, APP-F-28, APP-F-29, APP-F-30, APP-F-31, APP-F-34, APP-F-35, APP-F-36, APP-F-37, APP-F-38, APP-F-39, APP-F-40, APP-F-41, APP-F-42, APP-F-43, APP-F-44, APP-F-45, APP-F-46, APP-F-49, APP-F-50, APP-F-51, APP-F-52, APP-F-53, APP-F-54, APP-F-55, APP-F-56, APP-F-57, APP-F-58, APP-F-59, APP-F-60, APP-F-89
 
@@ -1701,7 +1688,7 @@ may be the row's `title`; the visible row text uses the party and status words.
 3. Loop: `host.plan_with(sources, binds)` (`binds` starts empty). For
    each `MissingProvider` of `plan.missing()` with `release: Some(r)`:
    `dist.fetch_for(&r, <key of m.needed_by, None when local>)` (dist
-   5.11), and add it to `sources` as in step 2. Step 5: when that fetch
+   5.11), and add it to `sources` as in step 2. When that fetch
    fails, run the pick of 9.7 with its cause; it adds a source and binds,
    or ends the install. One without a `release` (a local
    provider): `missing_providers`. Stop when nothing is missing. If a
@@ -1709,7 +1696,7 @@ may be the row's `title`; the visible row text uses the party and status words.
    `missing_providers`.
 4. `host.install(plan, Requester::App).await` (the consent view through
    HostConfirm).
-5. Step 5: for each `Fetched` of this install (the hit of a pick too) whose `link` is set and whose
+5. For each `Fetched` of this install (the hit of a pick too) whose `link` is set and whose
    channel is not followed, `node.follow_derived(&link)` (dist 5.11, DD-29), so
    that a provider's updates and withdrawals keep coming. A failed follow
    does not undo the install; it shows as that channel's failure
@@ -1722,7 +1709,7 @@ may be the row's `title`; the visible row text uses the party and status words.
 
 dist and host verify. The app passes their cause through (APP-F-37).
 
-### 9.4.1 Complete plan and saved configuration (S403)
+### 9.4.1 Complete plan and saved configuration
 
 The app, not host, repeats the `plan_with`/`dist.fetch_for` loop of 9.4
 until no provider is missing. A failed fetch invokes the existing 9.7
@@ -1769,7 +1756,7 @@ pinned channel using its signed link. Its failures are shown and retried
 by refresh. The view shows creation time, not an unprovable "older" label; an exact new-home import, which asks nothing, returns a `notice` naming the file's creation time (as the save consent words it) and each pinned release as `<name> <version> by <publisher>`.
 No offer, update or install writes a saved configuration file.
 
-Built as: `src/configuration.rs` holds the one-shot slots in `Parties.config` (the save in progress for `DistConfirm`, the `ImportView` that `HostConfirm::install` attaches to a `Requester::App` install, and the armed initial digest that `Confirm::initial_configuration` takes once). Only `Core::configuration_import` arms the digest, and clears all three slots when the host call returns. Limit (accepted, S405 r1): the slots are shared, so a second import started while the first waits for consent overwrites them; the first install then carries the second file's view, and its initial path finds a digest that does not match and falls back to normal `Confirm::install`. No import skips a question this way. The `configuration_save` file is `<home>/configurations/configuration-<created_ms>-<id hex>.watane-config`, 0600 in a 0700 folder. A file that fails verification with `BadSignature` or `ForeignIdentity` and still decodes gives the named `notice` and a whole plan with no withheld defaults; a file that does not decode (malformed, not canonical, a local entry) gives the `configuration` error code with the named reason and no plan. Named differences: a pin not fetched (`missing`), a release not in the file, a version change, a grant the file allowed that is withdrawn here (or the reverse), a binding that differs, and installed mods absent from the file (`absent`).
+Built as: `src/configuration.rs` holds the one-shot slots in `Parties.config` (the save in progress for `DistConfirm`, the `ImportView` that `HostConfirm::install` attaches to a `Requester::App` install, and the armed initial digest that `Confirm::initial_configuration` takes once). Only `Core::configuration_import` arms the digest, and clears all three slots when the host call returns. Limit (accepted): the slots are shared, so a second import started while the first waits for consent overwrites them; the first install then carries the second file's view, and its initial path finds a digest that does not match and falls back to normal `Confirm::install`. No import skips a question this way. The `configuration_save` file is `<home>/configurations/configuration-<created_ms>-<id hex>.watane-config`, 0600 in a 0700 folder. A file that fails verification with `BadSignature` or `ForeignIdentity` and still decodes gives the named `notice` and a whole plan with no withheld defaults; a file that does not decode (malformed, not canonical, a local entry) gives the `configuration` error code with the named reason and no plan. Named differences: a pin not fetched (`missing`), a release not in the file, a version change, a grant the file allowed that is withdrawn here (or the reverse), a binding that differs, and installed mods absent from the file (`absent`).
 
 ### 9.5 Refresh loop
 
@@ -1828,7 +1815,7 @@ does no reason validation itself. It maps dist `BadReason { cause }` to
 causes pass through. DistConfirm handles signing
 consent, including the release and withdrawal reason.
 
-### 9.6 Indexes and search (step 4)
+### 9.6 Indexes and search
 
 The main window gets a view **find**: the single search box, chosen-index
 chips and results of 5.3.5. The page reads publisher and interface words
@@ -1865,7 +1852,7 @@ sign-title wording functions, shared by the pages and their wording tests.
 - Parties: `Via::Index` carries only keys; `HitView.via.index`, `through`
   and `IndexRow.included`/`skipped` take name and fingerprint from the
   parties cache, which Core also fills from `dist.indexes()` and the
-  `channel(key)` of each listed channel (S29).
+  `channel(key)` of each listed channel.
 - A search with no hits reads `No mods found`. When the same index lists a hit
   directly and through an include, show the combined provenance once:
   `listed by Ivy through Alice` (with fingerprints beside names); own-index
@@ -1910,7 +1897,7 @@ sign-title wording functions, shared by the pages and their wording tests.
 Each new command goes into `build.rs`, the `main` capability and the
 literal lists of `tests/it/static_config.rs`.
 
-### 9.7 Build on (step 5)
+### 9.7 Build on
 
 **Pick** (F-BUILD-3, APP-F-41). For a `MissingProvider` `m` whose fetch
 failed with cause `c`, needed by the plan entry `e`:
@@ -1963,13 +1950,13 @@ install button of a hit (`install_release`), or `Installed` with no install
 button when already installed. The page says `as far as your
 indexes list them` above the list.
 
-### 9.8 Own machines (step 8)
+### 9.8 Own machines
 
-Stage G. The app calls `node` (node 3) for every call with a `net` side
+The app calls `node` (node 3) for every call with a `net` side
 and `node.dist()` for the rest. `node.net()` is used only by `Core` and
 `machines.rs`; no route of section 8 and no mod reaches it (APP-F-61).
 
-S75 implementation decisions: the app opens `Node` with `net.on = true`
+Decisions: the app opens `Node` with `net.on = true`
 to read the persisted switches; a new book still leaves it off. Driver
 builds accept `WATANE_DRIVER_NET_BIND=127.0.0.1:0`; net disables mDNS for
 loopback binds. Normal builds ignore that environment variable.
@@ -2031,7 +2018,7 @@ pub(crate) struct Machines { inner: std::sync::Mutex<MachinesState> }
 
 This state is in memory only: a restarted app shows `lastSeen` and
 `lastPull` as `null` until the next event (net Q3: there is no heads count
-per machine; net gives none in D1).
+per machine; net gives none).
 
 **Commands** (section 7). Each runs in `spawn_blocking` and returns the
 `MachinesView` of after the change; `NetError` and `NodeError` map to
@@ -2124,7 +2111,7 @@ no screen environment variable or driver code is compiled into a release.
 
 On Linux, driver builds allow automatic script popup attempts in WebKitGTK
 so they reach the native new-window deny handler; the handler still denies
-every request. Production WebKitGTK settings are unchanged (NOTES S18).
+every request. Production WebKitGTK settings are unchanged (NOTES.md).
 
 Transport: one JSON object per line; requests on stdin; responses and
 events on stdout. All logging goes to stderr. Request
@@ -2153,7 +2140,7 @@ setup and the first page load of the startup window (`main` or
 
 `wait` uses `on_page_load` (`PageLoadEvent::Finished`), never a fixed sleep.
 
-Step 5: a driver build started with `WATANE_DRIVER_LISTED_LOCAL=1` opens
+A driver build started with `WATANE_DRIVER_LISTED_LOCAL=1` opens
 dist with `Options::listed_local` true, so the journey tests (J5) can serve
 channels on `127.0.0.1` for provider bases and `read_link` (dist 5.11).
 Without that variable, or in any build without `driver`, it is false, so
@@ -2164,13 +2151,14 @@ A release build never reads the variable.
 
 Realises: – (which test holds which requirement)
 
-S404/S405 acceptance (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference with its cause, a provider's replacement pick sends the whole plan through consent, and a sole top-level pin offers only cancel (AC6; top-level replacement is watane#477); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
+Acceptance of the saved configuration (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference with its cause, a provider's replacement pick sends the whole plan through consent, and a sole top-level pin offers only cancel (AC6; top-level replacement is watane#477); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
 
 
 
 `cargo test` runs the unit and static tests. `cargo test --features driver`
 also runs the quiet window tests; on macOS they need a logged-in session.
-For Linux, run `app/scripts/linux-test.sh` from any directory (or
+On arm64 Linux in Docker (Debian, GTK 3, WebKitGTK 4.1), run
+`app/scripts/linux-test.sh` from any directory (or
 `./scripts/linux-test.sh` here). It builds `linux.Dockerfile` and runs the
 driver suite, which includes the default tests, under `xvfb-run` with Openbox, including
 ignored slow tests such as J2. It compiles but skips every front test by name. The one test
@@ -2222,33 +2210,33 @@ front test proves the real approval gate. No production security check changes.
 | `consent::tests` | FIFO order; a non-head id is `Stale`; an unknown withheld key is `UnknownGrant`; a dropped `ask` leaves the queue; `deny_all`; `ask_blocking`; no answer in 600 s is `Deny` | the order and ids that the test submitted; tokio paused time |
 | `mark::tests` | file format; reuse; repair of a bad file; 64 distinct words | regex `^[a-z]+ [a-z]+\n$`; the literal count 64 |
 | `followed_keys_includes_derived_follow` (P16) | followed, derived and compromised views map to a snapshot; own and listed-only views are excluded | literal keys, locations and flags |
-| `words::tests` (B) | each grant kind gives the text of section 4 | literal strings; grants built from pkg's text forms of pkg A2 |
+| `words::tests` | each grant kind gives the text of section 4 | literal strings; grants built from pkg's text forms of pkg A2 |
 | `tests/it/static_config.rs` | exactly two capability files; `main` and `consent` grant exactly the lists of section 7 (`allow-` + the command with `-` for `_`); no `remote` key; no `core:` or plugin permission; `tauri.conf.json` as section 14 (no `devUrl`, `withGlobalTauri` false, the CSP, no windows); `build.rs` names the same commands; `Broker::answer` is called only in `commands.rs` and `views.rs` | literal lists in the test; the files parsed with `serde_json`; a text search of `src/` |
 | `tests/it/gui_shell.rs` (A) | hidden/background screen modes; S1, S3; S4 and consent focus in ignored front tests; an `Install` and a `Sign` request from `ask` show every field; unchecking a grant gives `withheld`; a mod name `<img src=x onerror=alert(1)>` shows as text | the driver's `windows`; `eval` of the DOM text; the `ask` answer; the test's own clock for S4 |
 | `tests/it/gui_isolation.rs` (A, B) | S6, S7, S8 hidden with fixture `hostile`; S5 focus/stacking in an ignored front test, other S5 checks also hidden | a loopback test listener (no connection); `log` (no command with label `mod-*`); `windows` (no new label, URL unchanged); the file tree of `<home>/generations/<active-id>/mods/` unchanged; the hostile page's own report, read by `eval` |
-| `tests/it/api.rs` (C) | each row of section 8.1 | the status codes and codes there; the file tree of `<home>/dist/site/`: new files after an approve, byte-equal before and after a deny |
-| `tests/it/j2.rs` (B) | J2: S2, S2b, S9, S10, S11, the data after a restart | the files of `<home>/generations/<active-id>/mods/`; the fixture pages' DOM; MCP over HTTP from the test |
-| `tests/it/j3.rs` (C) | J3: S12 to S15, two apps on two homes; `ac2_j3_github` runs `publish --push` against local bare GitHub stand-ins (dev 15.4), serves a fresh clone of the pushed site, and retries publish for the link before Bob installs | a `tower-http` static server over Alice's site folder or the fresh clone; the bare remotes; the consent DOM text; `<home>/generations/<active-id>/mods/` |
-| `tests/it/p17.rs` (S390, P17) | `p17_sign_confirmation`: one `Request::ModSign` per `sign` with name, asker, origin, purpose, length and BLAKE3 digest; Approve gives a signature over the log 4.4 message, Deny `refused`; `p17_consent_view_words_and_gate`: the 6.3.1 words, Deny focus, Approve gate (node over `ui/consent.js`); the own-channel errors; withdrawal while the prompt is open gives `not_granted` and no signature | a real Host and Dist on a temp home; the log 4.4 message built in the test; the BLAKE3 of `yes` as a literal; `ring` |
-| `tests/it/two_machines.rs` (S55) | `ac1_j3_two_machines`, ignored as `vm: J3 between two machines`: Alice publishes reading-list, Bob installs through a driver command, sees the verified publisher and uses the page; a fresh Bob refuses a changed package byte with its hash cause and URL | Alice's site package; consent and mod DOM; `mods_list`; all three apps quit successfully; Bob's files are never read locally |
+| `tests/it/api.rs` | each row of section 8.1 | the status codes and codes there; the file tree of `<home>/dist/site/`: new files after an approve, byte-equal before and after a deny |
+| `tests/it/j2.rs` | J2: S2, S2b, S9, S10, S11, the data after a restart | the files of `<home>/generations/<active-id>/mods/`; the fixture pages' DOM; MCP over HTTP from the test |
+| `tests/it/j3.rs` | J3: S12 to S15, two apps on two homes; `ac2_j3_github` runs `publish --push` against local bare GitHub stand-ins (dev 15.4), serves a fresh clone of the pushed site, and retries publish for the link before Bob installs | a `tower-http` static server over Alice's site folder or the fresh clone; the bare remotes; the consent DOM text; `<home>/generations/<active-id>/mods/` |
+| `tests/it/p17.rs` (P17) | `p17_sign_confirmation`: one `Request::ModSign` per `sign` with name, asker, origin, purpose, length and BLAKE3 digest; Approve gives a signature over the log 4.4 message, Deny `refused`; `p17_consent_view_words_and_gate`: the 6.3.1 words, Deny focus, Approve gate (node over `ui/consent.js`); the own-channel errors; withdrawal while the prompt is open gives `not_granted` and no signature | a real Host and Dist on a temp home; the log 4.4 message built in the test; the BLAKE3 of `yes` as a literal; `ring` |
+| `tests/it/two_machines.rs` | `ac1_j3_two_machines`, ignored as `vm: J3 between two machines`: Alice publishes reading-list, Bob installs through a driver command, sees the verified publisher and uses the page; a fresh Bob refuses a changed package byte with its hash cause and URL | Alice's site package; consent and mod DOM; `mods_list`; all three apps quit successfully; Bob's files are never read locally |
 | `tests/it/j4.rs` (D updates) | after the index install: automatic update, added grant, refusal, withdrawal/downgrade, fork | two apps plus a restored fork home, prebuilt component with version names edited in a temp copy; driver windows, consent DOM, preserved books |
 | `tests/it/j4.rs` (D index) | J4 from the start, added to the part above: Alice's and Ivy's homes made with `watane_dist` in the test; Carol is the app. Carol adds Ivy's link as an index, searches `reading`, sees the result verified and listed by Ivy, and installs `reading-list` after consent; the update, withdrawal and fork steps above then run on that install, and after the fork the search result shows "compromised" | the test's own record of what Alice and Ivy published; `<home>/generations/<active-id>/mods/`; the find, launcher and consent DOM text |
-| `tests/it/build_on.rs` (E) | S23 to S27: pick view and bind, no fit, made from and derived list, publish listing a provider, `/api/fetch` | homes of Carol, Dave and Frank made with `watane_dist`; prebuilt fixture components `ratings` (Carol's and Frank's) and `stats`; consent DOM; `<home>/generations/<active-id>/mods/`; `follows.json` |
-| `tests/it/j5.rs` (E) | J5 on the real programs: Carol's agent runs `watane-dev new ratings --from <Alice link>` against Carol's app; the test then puts the committed `ratings` fixture files over that folder (keeping its `mod.toml` origin) and posts its package to `/api/publish` (consent shows `Made from`); Dave's agent runs `watane-dev add --release <Carol link>` in a copy of the `stats` fixture, and the test posts `stats` to `/api/publish` (release, then the listing of Carol's `ratings`); dev's own `test` with a fake of `ratings` is DEV-S-39, not part of this run; Eve's app installs `stats` from Dave's link and gets Carol's `ratings` first through Dave's listing; with Carol's site stopped and Frank's `ratings` in Eve's index, a fresh home of Eve gets the pick view and binds Frank's | each person's own record of what they published; `wit/world.wit`, `mod.toml` and `deps.json` text; consent DOM; `<home>/generations/<active-id>/mods/` |
+| `tests/it/build_on.rs` | S23 to S27: pick view and bind, no fit, made from and derived list, publish listing a provider, `/api/fetch` | homes of Carol, Dave and Frank made with `watane_dist`; prebuilt fixture components `ratings` (Carol's and Frank's) and `stats`; consent DOM; `<home>/generations/<active-id>/mods/`; `follows.json` |
+| `tests/it/j5.rs` | J5 on the real programs: Carol's agent runs `watane-dev new ratings --from <Alice link>` against Carol's app; the test then puts the committed `ratings` fixture files over that folder (keeping its `mod.toml` origin) and posts its package to `/api/publish` (consent shows `Made from`); Dave's agent runs `watane-dev add --release <Carol link>` in a copy of the `stats` fixture, and the test posts `stats` to `/api/publish` (release, then the listing of Carol's `ratings`); dev's own `test` with a fake of `ratings` is DEV-S-39, not part of this run; Eve's app installs `stats` from Dave's link and gets Carol's `ratings` first through Dave's listing; with Carol's site stopped and Frank's `ratings` in Eve's index, a fresh home of Eve gets the pick view and binds Frank's | each person's own record of what they published; `wit/world.wit`, `mod.toml` and `deps.json` text; consent DOM; `<home>/generations/<active-id>/mods/` |
 | `tests/it/j9.rs` (H) | J9: one plan for host's prebuilt `menu`, `item-a`, `item-b`, `item-bad`; subscription words for each item; collect through menu's page, click delivery, withdrawal at the next collect without consent, and `item-back` refused as a cycle in a fresh home | consent and menu DOM; installed grants; item-a's committed `clicked` state read with test-only `redb`; the main window's cycle error; `tests/fixtures/menu-ui/ui/` supplies only the page, copied onto a temporary copy of host's menu |
-| `tests/it/machines.rs` (G) | S28 to S36: a `watane-node` home and app homes on loopback, mDNS off; the consent DOM text of `Join` and `Reach`; `MachinesView` from the driver | the short key that `watane-node join` printed; `node::words` texts; `<home>/log/` and `<home>/net/book.json` read with `std::fs` and `serde_json`; the UDP sockets of the process (S28) |
-| `tests/it/j8.rs` (G) | One quiet, slow `ac1_journey_j8_app_f_53_app_f_54_app_f_58_app_f_59_app_f_60`: Alice's laptop app (anchor), `watane-node` (full), a second laptop app (light), a restored laptop app, all bound to loopback; S29's pairing, a second use of the code refused, a publish that reaches the server within 5 s with no static host. Only after that check, serve Alice's site folder (Ivy's `list` reads Alice's head at the link's location) and Ivy's index listing Alice's reading-list there. Wait for the server's printed verified pull of Ivy, stop both sites and turn Alice's net off before the light search/install. After corruption, require a problem for the server that starts with `refused <short>:` and contains `does not match its hash`, or starts with `unreachable <short>:` and contains `not served`. Repair the file and restart the light app to clear a possible hash-refusal session drop, turn its net off and on, then fetch byte-equal as control; do not restart the app between that fetch and the removal refusal. Keep its old list offline during removal, wait for the server's printed devices-change event, then require its fetch to fail while still locally light. Check the HTTP error message: if it carries `not_allowed`, require the literal net error `node <server> refused: not_allowed`; otherwise exclude unreachable/no-path causes. Node currently discards the blob-fetch net error before dist's no-base fallback, so do not require an authorization-denial event in problems: `Event::Refused` means a bad object. For restore, the restored app stays anchor and issues the full code; the server re-pairs with `join --replace`, so the restored identity can confirm its hint and sign the next seq. No relay and no DHT | original packed fixture bytes; CLI short keys, join/device/pull output; consent and identity DOM; verified hit's `from`; mod page's stored book; `<home>/dist/packages/` byte-equal across homes; server hint seq 0 and next release seq 1; every machine's `book.json` (`relays` empty, `dht` false) |
-| `tests/it/manager.rs` (I) | S37 to S42: the fixture `desk` and `reading-list`, `recommendations`; restarts of one home | the window labels the driver reports; `<home>/app/main` read with `std::fs`; the DOM text of the details and the warning; the literal texts of APP-F-66 |
-| `tests/it/find.rs` (D) | S17 to S22; the rows of section 8.2 | static servers over site folders that the test made with `watane_dist` and an approving `Confirm`; the find view's DOM text; the consent DOM text; `<home>/dist/follows.json` |
-| `words::tests` (K, W37) | `grant_short` of each grant kind: `Call books of Reading list by Alice`, `Receive the events of Reading list (local)` (interface `events`), a bound provider, `you`, a provider not installed (slug); storage, http and manage equal `text` | literal strings |
-| `ui/words.js` in `gui_shell` (K) | `ago(ms, now)`: 30 s `just now`, 3 min `3 min ago`, 2 h `2 h ago`, 1 day, 2 days; `when(ms, now)`: same day `today, HH:MM`, the day before `yesterday`, else the date; the count words `1 mod`, `6 mods`, `1 mod found`, `No mods found` | literal strings; fixed `now` |
-| `tests/it/static_style.rs` (K) | `ui/style.css` declares every token of `dev/template/ui/drift.css` with the same value on `:root` and inside `@media (prefers-color-scheme: dark)`, and the three app tokens of 5.3.1 with their values; it starts with Drift's three `@font-face` rules, each `url(` names a file under `ui/` (a font starts with `wOF2`) and the five font files equal the template's bytes; no `https:`, `http:`, `//` or `@import`; the reduced-motion, reduced-transparency (no `backdrop-filter`, `--surface`) and forced-colors rules and a 2 px `--accent` `:focus-visible` exist; no control selector sets a height under 32 px; the consent rules of 5.2 are under `html.consent-view` only (the class in `consent.html` alone, not in `drift.css`), solid, without aurora, with the only double ring; `.mono-0` to `.mono-7` carry the eight colours in order; no `style=` attribute in `ui/*.html` | `drift.css` read by `include_str!`; the app tokens and monogram colours as literals; a text parse of the CSS |
-| `tests/it/contrast.rs` (K) | the floors of `dev/tests/it/drift.rs` on the tokens `style.css` declares, both themes: text 4.5:1 (ink, muted, accent, ok, warn, danger on bg, surface, surface-2; accent-ink on accent; hl-ink on hl; the text on each app tint), control edges and focus 3:1, `--muted` on glass (72% `--surface`) over each aurora colour 4.5:1, white on each monogram colour 4.5:1 | WCAG relative luminance computed in the test |
-| `tests/it/look.rs` (K, W37) | S49, S52, S53; quiet window tests on the real fixtures; a state that needs dist (an offer, a withdrawal, a compromised result, a failed channel, a found result) may instead be rendered by the page's own render code, given literal command results through `eval` (S84: `WATANE_APP_FAKE` no longer exists): (1) Library: one `button.tile[data-tile]` per mod in the order of 5.3.3 (main, Problem, Update, by name) with monogram, name and `<publisher> · <version>`; the badge table of 5.3.3 for a disabled, a withdrawn and an offered mod, one badge each, in that priority, and the main mod's `.main-mark` `Opens at start` beside its badge; the count; the pills filter with the words; `No mod matches. Look in Find`; (2) details: one `section.mod-details[data-local]` each, only the selected one visible; a tile click selects; the order of 5.3.4; `Open` is the only primary and `Remove` is last with `.quiet`; the start row only for a mod with a page, its three hints, and its switch calling `main_set` with the local name or `null`; the grant switch's class, `aria-checked` and `title` (the full text) and a click that withdraws then gives back; the connection rows and chips, a chip selecting its mod and focusing its `h2`; `Technical details` closed with its five labels; (3) the inline confirm: disable with a dependent shows `#confirm-panel` with the warning naming it and focus on `#confirm-cancel`; Escape closes it with both mods enabled; remove shows `#keep-data` checked and `Cancel` focused; the title `Disable <name>?` and the use and extend lines with mod names; disabling the main mod with nothing using it opens the panel with `Until you enable it, the manager opens at start.`; `#delete-data` turns `#confirm-continue` into `Remove and delete data`; disabling a mod nothing uses opens no panel; (4) first start: an empty home shows `#first-start` with `Install your first mod`, its three cards and words, no filter, no `Install a mod`, no Updates tab; a folder installed through `#first-folder`'s command leaves it; (5) Find: one `#search-text`; `book ivy` with a chosen index named Ivy calls `search` with Ivy's key as `publisher` and `book` as `text`; an interface word goes to `interface`; index chips with counts and `×`; the count line; `Install…`, `Installed`, a compromised result's `.blocked` words with no button, and `You have <version>`; the channels section present; (6) Updates: the three labels in order; an offer card's grant chips and its `Not now keeps …` line, `Not now` hiding it and lowering `#updates-count`, `Review…` opening the consent view; a withdrawal card's dependents and newest-version line; a failed channel card with `Couldn't read <name>'s channel`, its line, `Cause: <cause>` and `Try again`; `Checked <ago>` and `Check now`, which reads `Checking…` and is disabled until `channels_refresh` returns, with `Reading <n> channels…` meanwhile; (7) the header: no `Mods \| Settings` row; the popover's `#install-link`, `#install-from-link` and `#install`; the mark's two words and its `title`; (8) after `install_release` from Find returns a new mod: Library shown, the filter cleared, that mod selected, `#installed-note` with `<name> is installed.`, and `✕`, another tile or the next install removing it; an install over `POST /api/install` leaves the selection and shows no note; (9) the drag-drop handler's two constant scripts, run through the driver's `eval`, show and hide `#drop-target` with its words | the DOM through the driver's `eval`; the driver's command log (which command, which arguments); the 5.3 words as literals; `getComputedStyle` only for `hidden`/`display`, the page ground against Drift's `--bg`, the glass of a tile (not the solid `--surface`, a `backdrop-filter`) and the selected tile's gradient edge |
-| `tests/it/look.rs` dark (K) | S50: the main window under a dark appearance: `getComputedStyle(document.documentElement).backgroundColor` is Drift's dark `--bg`, `rgb(11, 13, 24)`, and a tile is glass (its background is not the solid `--surface` `rgb(21, 24, 41)` and its `backdrop-filter` is not `none`); light gives `rgb(243, 244, 248)` and a tile that is not `rgb(255, 255, 255)` | the driver op `theme` (section 10), no system change; if the platform gives no dark appearance the test fails, not skips, and `NOTES.md` records it |
-| `tests/it/manager.rs` (K, W37) | S51: `watane-dev install` of `desk` (`main = true`) into a running app with no main, approved in the consent view (which shows the start-window line), writes `<home>/app/main` = `desk\n`, and a restart opens `mod-desk` only; an update of `desk` after the start switch is turned off leaves the file absent; S39 (W37): the app submenu's items and separators in the order of 5.4, and the `Edit` and `Window` submenus | `<home>/app/main` with `std::fs`; the consent DOM text; the driver's `windows`; the driver op `menu_items` |
-| Changed window tests (K) | selectors only, same facts: `[data-local=X] details` → `[data-local=X]` (the panel section) in `manager.rs`, `build_on.rs`, `manage.rs`, and `.open = true` → a click on `[data-tile=X]`; `#dependency-dialog`/`-cancel`/`-continue` and `#remove-dialog` → `#confirm-panel`, `#confirm-cancel`, `#confirm-continue` in `j2.rs` and `manager.rs` (`.open` → `!hidden`; j2's removal now checks the radios and that `#confirm-cancel` has the focus, where it checked two buttons and `#keep-data` focused: Keep is still the default, now as the checked radio); `'Disabled'` in `j2.rs` → the `Off` badge; S40's `Uses: reading-list` → the `uses` row holding the chip `[data-target=reading-list]` named `Reading list`; `build_on.rs`'s `Made from …` → the `Made from` value of `Technical details`; `tests/support`'s `#refresh-find` → `#refresh-channels` | as before |
-| `tests/it/agent.rs` and the unit tests of `accounts`, `chatgpt`, `claude_bin`, `words`, `consent` (L, step 11) | S54 to S68 | 19.6 |
+| `tests/it/machines.rs` | S28 to S36: a `watane-node` home and app homes on loopback, mDNS off; the consent DOM text of `Join` and `Reach`; `MachinesView` from the driver | the short key that `watane-node join` printed; `node::words` texts; `<home>/log/` and `<home>/net/book.json` read with `std::fs` and `serde_json`; the UDP sockets of the process (S28) |
+| `tests/it/j8.rs` | One quiet, slow `ac1_journey_j8_app_f_53_app_f_54_app_f_58_app_f_59_app_f_60`: Alice's laptop app (anchor), `watane-node` (full), a second laptop app (light), a restored laptop app, all bound to loopback; S29's pairing, a second use of the code refused, a publish that reaches the server within 5 s with no static host. Only after that check, serve Alice's site folder (Ivy's `list` reads Alice's head at the link's location) and Ivy's index listing Alice's reading-list there. Wait for the server's printed verified pull of Ivy, stop both sites and turn Alice's net off before the light search/install. After corruption, require a problem for the server that starts with `refused <short>:` and contains `does not match its hash`, or starts with `unreachable <short>:` and contains `not served`. Repair the file and restart the light app to clear a possible hash-refusal session drop, turn its net off and on, then fetch byte-equal as control; do not restart the app between that fetch and the removal refusal. Keep its old list offline during removal, wait for the server's printed devices-change event, then require its fetch to fail while still locally light. Check the HTTP error message: if it carries `not_allowed`, require the literal net error `node <server> refused: not_allowed`; otherwise exclude unreachable/no-path causes. Node currently discards the blob-fetch net error before dist's no-base fallback, so do not require an authorization-denial event in problems: `Event::Refused` means a bad object. For restore, the restored app stays anchor and issues the full code; the server re-pairs with `join --replace`, so the restored identity can confirm its hint and sign the next seq. No relay and no DHT | original packed fixture bytes; CLI short keys, join/device/pull output; consent and identity DOM; verified hit's `from`; mod page's stored book; `<home>/dist/packages/` byte-equal across homes; server hint seq 0 and next release seq 1; every machine's `book.json` (`relays` empty, `dht` false) |
+| `tests/it/manager.rs` | S37 to S42: the fixture `desk` and `reading-list`, `recommendations`; restarts of one home | the window labels the driver reports; `<home>/app/main` read with `std::fs`; the DOM text of the details and the warning; the literal texts of APP-F-66 |
+| `tests/it/find.rs` | S17 to S22; the rows of section 8.2 | static servers over site folders that the test made with `watane_dist` and an approving `Confirm`; the find view's DOM text; the consent DOM text; `<home>/dist/follows.json` |
+| `words::tests` (W37) | `grant_short` of each grant kind: `Call books of Reading list by Alice`, `Receive the events of Reading list (local)` (interface `events`), a bound provider, `you`, a provider not installed (slug); storage, http and manage equal `text` | literal strings |
+| `ui/words.js` in `gui_shell` | `ago(ms, now)`: 30 s `just now`, 3 min `3 min ago`, 2 h `2 h ago`, 1 day, 2 days; `when(ms, now)`: same day `today, HH:MM`, the day before `yesterday`, else the date; the count words `1 mod`, `6 mods`, `1 mod found`, `No mods found` | literal strings; fixed `now` |
+| `tests/it/static_style.rs` | `ui/style.css` declares every token of `dev/template/ui/drift.css` with the same value on `:root` and inside `@media (prefers-color-scheme: dark)`, and the three app tokens of 5.3.1 with their values; it starts with Drift's three `@font-face` rules, each `url(` names a file under `ui/` (a font starts with `wOF2`) and the five font files equal the template's bytes; no `https:`, `http:`, `//` or `@import`; the reduced-motion, reduced-transparency (no `backdrop-filter`, `--surface`) and forced-colors rules and a 2 px `--accent` `:focus-visible` exist; no control selector sets a height under 32 px; the consent rules of 5.2 are under `html.consent-view` only (the class in `consent.html` alone, not in `drift.css`), solid, without aurora, with the only double ring; `.mono-0` to `.mono-7` carry the eight colours in order; no `style=` attribute in `ui/*.html` | `drift.css` read by `include_str!`; the app tokens and monogram colours as literals; a text parse of the CSS |
+| `tests/it/contrast.rs` | the floors of `dev/tests/it/drift.rs` on the tokens `style.css` declares, both themes: text 4.5:1 (ink, muted, accent, ok, warn, danger on bg, surface, surface-2; accent-ink on accent; hl-ink on hl; the text on each app tint), control edges and focus 3:1, `--muted` on glass (72% `--surface`) over each aurora colour 4.5:1, white on each monogram colour 4.5:1 | WCAG relative luminance computed in the test |
+| `tests/it/look.rs` (W37) | S49, S52, S53; quiet window tests on the real fixtures; a state that needs dist (an offer, a withdrawal, a compromised result, a failed channel, a found result) may instead be rendered by the page's own render code, given literal command results through `eval` (S84: `WATANE_APP_FAKE` no longer exists): (1) Library: one `button.tile[data-tile]` per mod in the order of 5.3.3 (main, Problem, Update, by name) with monogram, name and `<publisher> · <version>`; the badge table of 5.3.3 for a disabled, a withdrawn and an offered mod, one badge each, in that priority, and the main mod's `.main-mark` `Opens at start` beside its badge; the count; the pills filter with the words; `No mod matches. Look in Find`; (2) details: one `section.mod-details[data-local]` each, only the selected one visible; a tile click selects; the order of 5.3.4; `Open` is the only primary and `Remove` is last with `.quiet`; the start row only for a mod with a page, its three hints, and its switch calling `main_set` with the local name or `null`; the grant switch's class, `aria-checked` and `title` (the full text) and a click that withdraws then gives back; the connection rows and chips, a chip selecting its mod and focusing its `h2`; `Technical details` closed with its five labels; (3) the inline confirm: disable with a dependent shows `#confirm-panel` with the warning naming it and focus on `#confirm-cancel`; Escape closes it with both mods enabled; remove shows `#keep-data` checked and `Cancel` focused; the title `Disable <name>?` and the use and extend lines with mod names; disabling the main mod with nothing using it opens the panel with `Until you enable it, the manager opens at start.`; `#delete-data` turns `#confirm-continue` into `Remove and delete data`; disabling a mod nothing uses opens no panel; (4) first start: an empty home shows `#first-start` with `Install your first mod`, its three cards and words, no filter, no `Install a mod`, no Updates tab; a folder installed through `#first-folder`'s command leaves it; (5) Find: one `#search-text`; `book ivy` with a chosen index named Ivy calls `search` with Ivy's key as `publisher` and `book` as `text`; an interface word goes to `interface`; index chips with counts and `×`; the count line; `Install…`, `Installed`, a compromised result's `.blocked` words with no button, and `You have <version>`; the channels section present; (6) Updates: the three labels in order; an offer card's grant chips and its `Not now keeps …` line, `Not now` hiding it and lowering `#updates-count`, `Review…` opening the consent view; a withdrawal card's dependents and newest-version line; a failed channel card with `Couldn't read <name>'s channel`, its line, `Cause: <cause>` and `Try again`; `Checked <ago>` and `Check now`, which reads `Checking…` and is disabled until `channels_refresh` returns, with `Reading <n> channels…` meanwhile; (7) the header: no `Mods \| Settings` row; the popover's `#install-link`, `#install-from-link` and `#install`; the mark's two words and its `title`; (8) after `install_release` from Find returns a new mod: Library shown, the filter cleared, that mod selected, `#installed-note` with `<name> is installed.`, and `✕`, another tile or the next install removing it; an install over `POST /api/install` leaves the selection and shows no note; (9) the drag-drop handler's two constant scripts, run through the driver's `eval`, show and hide `#drop-target` with its words | the DOM through the driver's `eval`; the driver's command log (which command, which arguments); the 5.3 words as literals; `getComputedStyle` only for `hidden`/`display`, the page ground against Drift's `--bg`, the glass of a tile (not the solid `--surface`, a `backdrop-filter`) and the selected tile's gradient edge |
+| `tests/it/look.rs` dark | S50: the main window under a dark appearance: `getComputedStyle(document.documentElement).backgroundColor` is Drift's dark `--bg`, `rgb(11, 13, 24)`, and a tile is glass (its background is not the solid `--surface` `rgb(21, 24, 41)` and its `backdrop-filter` is not `none`); light gives `rgb(243, 244, 248)` and a tile that is not `rgb(255, 255, 255)` | the driver op `theme` (section 10), no system change; if the platform gives no dark appearance the test fails, not skips, and `NOTES.md` records it |
+| `tests/it/manager.rs` (W37) | S51: `watane-dev install` of `desk` (`main = true`) into a running app with no main, approved in the consent view (which shows the start-window line), writes `<home>/app/main` = `desk\n`, and a restart opens `mod-desk` only; an update of `desk` after the start switch is turned off leaves the file absent; S39 (W37): the app submenu's items and separators in the order of 5.4, and the `Edit` and `Window` submenus | `<home>/app/main` with `std::fs`; the consent DOM text; the driver's `windows`; the driver op `menu_items` |
+| Window tests whose selectors moved | selectors only, same facts: `[data-local=X] details` → `[data-local=X]` (the panel section) in `manager.rs`, `build_on.rs`, `manage.rs`, and `.open = true` → a click on `[data-tile=X]`; `#dependency-dialog`/`-cancel`/`-continue` and `#remove-dialog` → `#confirm-panel`, `#confirm-cancel`, `#confirm-continue` in `j2.rs` and `manager.rs` (`.open` → `!hidden`; j2's removal now checks the radios and that `#confirm-cancel` has the focus, where it checked two buttons and `#keep-data` focused: Keep is still the default, now as the checked radio); `'Disabled'` in `j2.rs` → the `Off` badge; S40's `Uses: reading-list` → the `uses` row holding the chip `[data-target=reading-list]` named `Reading list`; `build_on.rs`'s `Made from …` → the `Made from` value of `Technical details`; `tests/support`'s `#refresh-find` → `#refresh-channels` | as before |
+| `tests/it/agent.rs` and the unit tests of `accounts`, `chatgpt`, `claude_bin`, `words`, `consent` | S54 to S68 | 19.6 |
 
 For `two_machines`, set all three variables: `WATANE_VM_BOB` is a trusted
 shell command whose stdin/stdout carry Bob's driver JSON lines;
@@ -2308,32 +2296,6 @@ in `mod.toml`. J5 checks the GitHub fork's parent, `watane` default branch
 and tagged ancestry. Cleanup ignores an HTTP 404 for an unused reservation;
 every deletion retains the `minmax-fund/watane-j-` prefix guard.
 
-## 12. Build plan
-
-Realises: –
-
-| Stage | Builds | Needs | Fake until then | Done when |
-|---|---|---|---|---|
-| A Shell | sections 1, 3 (no host), 5, 6, 7 (stage A rows), 10, 14; `ui/`; unit, static, `gui_shell`, `gui_isolation` | nothing | `src/fake.rs`: Core reads a catalog from env `WATANE_APP_FAKE` (JSON `{"mods": [ModView]}`); `tests/support` serves the fixture pages on `http://<local>.localhost:<port>` (127.0.0.1 and ::1) with the stand-in CSP `default-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'`; requests come from the driver's `ask`; `--home` is required and `--port` defaults to 0 | `cargo test --features driver` passes S1 and S3 to S8 on macOS |
-| B Host | `core.rs` on host, `HostConfirm`, `words.rs`, the stage B commands, `j2.rs`; delete `fake.rs` | host stages 1 to 6 (section 15); dev step 1 to build the fixtures | committed fixture components, rebuilt manually with `tests/fixtures/build.sh` | J2 passes; S6 to S8 pass against the real host |
-| C Dist | sections 8.1 and 9; the stage C commands; `DistConfirm`; `tests/it/api.rs`, `j3.rs` | dist and log step 3; host stage 8 (`Source::Release`) | none: the sign view is tested in A through `ask` | J3 passes; `tests/it/api.rs` passes |
-| D Find | Built (S25/S29): APP-F-37 to APP-F-40, APP-F-43 to APP-F-46; sections 8.2, 9.5, 9.6, the release/index/search commands, and the `list`, `include`, `unlist` consent details and titles | dist S6 (index, search); dist refresh/fetch/withdraw and host updates (done) | none: `tests/it/find.rs` makes the indexes with `watane_dist` | `tests/it/find.rs` and the whole `tests/it/j4.rs` (with index) pass; `static_config` lists the new commands |
-| E Build on | 8.1 providers, 8.3, 9.4 steps 3 and 5, 9.7; `Request::Pick`, `Answer::Pick`, `Candidate`; `PlanMod.origin` and `binds`; `HitView.origin`; the `origin` argument of `search`; `tests/it/build_on.rs`, `tests/it/j5.rs` | host stage 9 (binds); dist S7 (provider bases, `Fetched.link`, `Query.origin`); dev stage 9 (J5 only) | none: a pick request is tested in stage A through the driver's `ask` | S23 to S27 and J5 pass |
-| G Own machines (step 8) | 9.8; 3 (`Node::open`); 6.2 `Join`, `Reach`; the stage G commands; the router on `node` (8); `HitView.from`; the replica identity view; `tests/it/machines.rs`, `tests/it/j8.rs` | node stages 2 and 3 (and through them net N4, dist S8, log L6) | none: the `Join` and `Reach` views are tested in stage A through the driver's `ask` | S28 to S36 and J8 pass; every earlier suite passes with own machines off; `static_config` lists the new commands |
-| I Manager (W36) | 5.3 from stage I, 5.4; the stage I commands and `ModView` fields; the menu; the drop handler on `main`; `tests/it/manager.rs` with a fixture `desk` (`main = true`, a page) | pkg stage 10 (`Mod::main`) | `proposesMain` false until pkg stage 10 | S37 to S42 pass; every earlier suite passes; `static_config` lists the new commands |
-| J Own manager (step 10) | 17.2 to 17.4; `HostConfirm::{manage, reduced}`; the consent page's `manage` request and `asked_by` line; `tests/it/manage.rs`, `tests/it/j10.rs`, the fixture `desk-ui` | host stage 11 (and through it pkg stage 11); app stage I (S74: the main mod, the menu); app stage D (a chosen index) | none: the `Manage` request is tested in stage A style through the driver's `ask` | S43 to S48 and J10 pass; every earlier suite passes |
-| K Look (W37) | 5.3 from W37 (5.3.1 to 5.3.7) in `ui/` (`index.html`, `app.js`, `manager.js`, `words.js`, `style.css`); section 4's short form (`GrantLine.short`, `grant_short`); `Status.checkedAt`, `ChannelRow.readAt`; 5.4's `HostConfirm::installed`, separators and the `Edit` and `Window` menus; the drag-drop handler's `dropping` scripts (5.3.2); the driver ops `menu_items` and `theme`; `tests/it/look.rs`, `tests/it/static_style.rs`, the W37 rows of `manager.rs`; the changed window tests | host stage 12 (`Confirm::installed`) for S51 only | until host stage 12: the stage I per-command adoption stays, and S51 is `#[ignore = "waits for host stage 12"]` | every W37 row passes; every earlier suite passes; a screenshot of each view (Library with the panel, the confirm panel, the installed note, first start, Find, Updates, Settings) in light and dark sits in `spec/design/manager/` beside its board |
-| L Agent layer (step 11) | 19.1 to 19.5: `src/accounts.rs`, `src/chatgpt.rs`, `src/claude_bin.rs`, `ui/settings-agents.js`; the `AccountSource` implementation; `Request::Agent` and its words; `ModView.consents`, `.judge`, `PlanMod.agents_via`; the two grant rows of 4; the commands of 19.5; `tests/it/agent.rs` | host stages A3 (consents), A4 (`openai`), A5 (`judge`) (host 19); pkg for `Grant::ClaudeCode` and `Grant::ClaudeCodeShell`; dev 18 (`ScriptedResponses`, `fake-claude`) for S65 | the host's `AccountSource` and `Confirm::consent` are test doubles until host A3 to A5 land; the issuer, the browser and `claude --version` are stand-ins (19.6) | S54 to S68 pass; every earlier suite passes; `static_config` lists the commands |
-| H Extension points (step 9) | the step 9 text of the subscription row (4); `tests/it/j9.rs` with the host fixtures `menu` and `item-*` (host 13.1) | host stage 10; dev stage 12 to build the fixtures | none | J9 passes |
-| F Linux | arm64 Linux in Docker (Debian, GTK 3, WebKitGTK 4.1), via `scripts/linux-test.sh` under `xvfb-run` | Docker | — | default and driver suites, including J2, pass; front tests compile but do not run; hidden scheduling and `*.localhost` resolution findings in `NOTES.md`; x86_64 only if arm64 hides a gap (deputy decision) |
-
-A bundle (`cargo tauri build`) is a manual check after stage C: a mod page
-loads in the bundled app. `Info.plist` sets
-`NSAppTransportSecurity.NSAllowsLocalNetworking = true` and an
-`NSExceptionDomains` entry `localhost` with `NSIncludesSubdomains` and
-`NSExceptionAllowsInsecureHTTPLoads`: without it ATS refuses
-`http://<local>.localhost` (macOS 27), and no mod page loads.
-
 ## 13. Errors
 
 Realises: APP-F-2, APP-F-37
@@ -2343,8 +2305,8 @@ Realises: APP-F-2, APP-F-37
 pub enum AppError {
     #[error("bad argument: {0}")] Args(String),
     #[error("cannot open home {path}: {cause}")] Home { path: PathBuf, cause: String },
-    #[error(transparent)] Host(#[from] watane_host::HostError),   // from stage B
-    #[error(transparent)] Dist(#[from] watane_dist::DistError),   // from stage C
+    #[error(transparent)] Host(#[from] watane_host::HostError),
+    #[error(transparent)] Dist(#[from] watane_dist::DistError),
     #[error(transparent)] Io(#[from] std::io::Error),
     #[error(transparent)] Tauri(#[from] tauri::Error),
 }
@@ -2353,8 +2315,8 @@ pub struct CmdError { pub code: &'static str, pub message: String }
 ```
 
 `CmdError.code` is one of `refused`, `not_found`, `bad_input`,
-`missing_providers`, `unavailable`, `host`, `dist`, `io`, `configuration` (S405: a
-saved-configuration refusal that names the mod or the file's fault), and from stage G
+`missing_providers`, `unavailable`, `host`, `dist`, `io`, `configuration` (a
+saved-configuration refusal that names the mod or the file's fault), and
 `net` (a `NetError` or `NodeError`, 9.8). The host's own
 code replaces `host` when it has one (HOST-F-20). `message` is the whole
 cause chain: start with `{e}` and append each `source()` with `: ` unless
@@ -2394,7 +2356,7 @@ Realises: APP-F-8, APP-F-9, APP-F-13, APP-F-61, APP-F-87
 
 | Property | Enforced by | Test |
 |---|---|---|
-| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S71, S405 |
+| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S71 |
 | A mod window reaches no app command | `build.rs` declares every command in `AppManifest::commands`, so the ACL checks app commands; the capabilities name only the windows `main` and `consent` and have no `remote` key; Tauri 2.12.5 refuses every command from a remote origin with no remote capability (`webview/mod.rs`, `on_message`) | static_config, S6 |
 | A mod origin is remote to Tauri | no `build.devUrl`; app assets are on `tauri://localhost`; mod pages on `http://<local>.localhost:<port>` | static_config |
 | No plugin command | no plugin permission in any capability; the dialog plugin is used from Rust only | static_config, S6 |
@@ -2408,8 +2370,8 @@ Realises: APP-F-8, APP-F-9, APP-F-13, APP-F-61, APP-F-87
 | No imitation | the mark is only in `<home>/app/mark` and in two commands; mods have no file access | S1, S6 |
 | No script injection into app views | untrusted text only through `textContent`; the CSP below; `freezePrototype` | gui_shell |
 | No secret in app assets | the `tauri://` handler answers CORS to any origin (colos finding); `ui/` holds no secret; tokens and the mark come only from commands | review rule |
-| No mod sees a credential (step 11) | the ChatGPT tokens, the judge keys and the `claude` path are app files that reach the host only through the in-process `AccountSource`; the commands of 19.5 are `main` only; no `ModView`, `Status` or event holds one | S67, 19.8 |
-| A judge key goes only to its provider and origin (step 11) | the key file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled; the host adds the key only to that provider's `POST` to that origin (host 19.4) | S63, S64, S65, S66 |
+| No mod sees a credential | the ChatGPT tokens, the judge keys and the `claude` path are app files that reach the host only through the in-process `AccountSource`; the commands of 19.5 are `main` only; no `ModView`, `Status` or event holds one | S67, 19.8 |
+| A judge key goes only to its provider and origin | the key file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled; the host adds the key only to that provider's `POST` to that origin (host 19.4) | S63, S64, S65, S66 |
 | No driver in a release | the `compile_error!` of section 10 | `cargo build --release --features driver` fails |
 
 `tauri.conf.json`:
@@ -2451,16 +2413,16 @@ Realises: – (what the app provides to and needs from the other subsystems)
 | Item | To | Form |
 |---|---|---|
 | The program `watane-app [--home <dir>] [--port <n>]` | participants, journey tests | section 1 |
-| `POST /api/publish`, `GET /api/releases` (step 3); `/api/search` (step 4); `/api/fetch` (step 5) | `dev` (`watane-dev publish`, `search`, `new --from`, `add <release>`) | section 8 |
+| `POST /api/publish`, `GET /api/releases`; `/api/search`; `/api/fetch` | `dev` (`watane-dev publish`, `search`, `new --from`, `add <release>`) | section 8 |
 | The answers to the confirmations of `host` (install, new grant) and `dist` (signature), in process | `host`, `dist` | section 9.2 |
 | The grant words | the consent view; `dev` may print the same words | section 4 |
 | The driver protocol | the journey tests J2 to J4 | section 10 |
-| `AccountSource` (`openai_token`, `judge`, `claude_binary`), handed over by `Confirm::accounts`; `Confirm::consent` (the three agent consents), in process (step 11) | `host` | 19.1 to 19.4 |
-| The agent consents and the grants to start Claude Code, in words (step 11) | the consent view; `dev` may print the grant words | 4, 19.2 |
+| `AccountSource` (`openai_token`, `judge`, `claude_binary`), handed over by `Confirm::accounts`; `Confirm::consent` (the three agent consents), in process | `host` | 19.1 to 19.4 |
+| The agent consents and the grants to start Claude Code, in words | the consent view; `dev` may print the grant words | 4, 19.2 |
 
 ### Needs
 
-Each subsystem's TECHNICAL.md is the contract for its API (D-A3). The app
+Each subsystem's TECHNICAL.md is the contract for its API. The app
 uses host's and dist's API as written there and defines no version of its
 own. Items marked **asked of host** or **asked of dist** are not there yet.
 
@@ -2477,10 +2439,10 @@ From **host** (`../host/TECHNICAL.md` sections 2, 3, 8, 10 to 12):
   Requester }) -> Answer`, with `Requester { App, LocalApi }` and `Answer {
   Approve { withhold: Vec<(LocalName, Grant)> }, Deny }`. No answer in 600 s
   is `refused`.
-- W37, **asked of host** (host 12.1, stage 12): `Confirm::installed(&Installed {
+- W37, **asked of host** (host 12.1): `Confirm::installed(&Installed {
   requester, new, updated })`, called once after each install that wrote the
   catalog, any requester; a default body that does nothing (5.4).
-- Step 5: `plan_with(Vec<Source>, Vec<Bind>) -> Plan`; `Bind { consumer,
+- `plan_with(Vec<Source>, Vec<Bind>) -> Plan`; `Bind { consumer,
   provider, to }`; `PlanEntry.binds`, `InstalledMod.binds` (host 2.4, 4.5).
 - `plan(Vec<Source>) -> Plan` with `Source { Folder(PathBuf), Release {
   package: Package, entry: Entry } }`; `Plan::entries`, `missing`;
@@ -2489,7 +2451,7 @@ From **host** (`../host/TECHNICAL.md` sections 2, 3, 8, 10 to 12):
   `functions`; `set_toolset`, `remove_toolset`, `toolsets`, `issue_token -> Token`, `tokens`,
   `end_token -> bool`.
 - `PlanEntry`, `Change`, `MissingProvider`, `InstalledMod`, `GrantState`,
-  `LinkView`; their `release` and `origin` are ReleaseRef text (D-A1).
+  `LinkView`; their `release` and `origin` are ReleaseRef text.
 - `LocalName` (1 to 24 bytes, host 3.2), `ToolsetName`, `Handle`, each with
   `parse`; `TokenInfo`, `TokenId`.
 - `serve(port, extra_api) -> Served`: `Served.port`, `page_url`, `mcp_url`,
@@ -2503,7 +2465,7 @@ From **host** (`../host/TECHNICAL.md` sections 2, 3, 8, 10 to 12):
   `watane_pkg::{Grant, Provider}`; a body limit that an `extra_api` route
   sets for itself (`/api/publish` takes 64 MiB, host's guard is 64 KiB).
 
-Step 11, from **host** (`../host/TECHNICAL.md` 12.1, 19.4, 19.7), all there:
+For the agent layer, from **host** (host TECHNICAL 12.1, 19.4, 19.7):
 
 | Host gives | The app uses it in |
 |---|---|
@@ -2522,12 +2484,12 @@ Arc<dyn Confirm>, Options)`, `identity`, `fingerprint`, `own`,
 `own_confirmed`, `backup`, `restore` (refused while the own channel holds a
 statement), `confirm_own`, `set_name`, `publish(Vec<u8>) -> Published`,
 `site_dir`, `set_site_url`, `own_link`, `follow`, `unfollow`, `refresh`,
-`followed`, `fetch(&ReleaseRef) -> Fetched` (D-A1), `open_link(&Link) ->
+`followed`, `fetch(&ReleaseRef) -> Fetched`, `open_link(&Link) ->
 Fetched`; the types `Confirm`, `Decision`, `SignRequest`, `Statement`,
 `Link`, `ChannelView`, `Status`, `Outcome`, `Change`, `Fetched`,
 `Published`, `DistError`; the re-exports `PublicKey` (`fingerprint()`),
 `EntryId`, `Entry` (`bytes()`), `Package` (`as_bytes()`), `Release`.
-From **node** (`../node/TECHNICAL.md` 3, 7; stage G): `Node::open`,
+From **node** (node TECHNICAL 3, 7): `Node::open`,
 `dist`, `net`, `machine`, the call wrappers of 9.8, `installed`, `search`
 -> `NodeHit`, `join`, `own_hints`, `confirm_own_hint`, `Options`,
 `Machine`, `OwnHint`, `NodeError`, `words::{net_on, dht_on, relay_add,
@@ -2535,9 +2497,9 @@ join_asked}`; through `node::net`: `Net::set_options`, `pair_code`,
 `answer_join`, `devices`, `remove_device`, `set_role`, `set_expiry`,
 `node_key`, `events`, `NodeKey` (short form), `PairCode`, `Role`,
 `DeviceList`, `Event`, `NetError` (net 3). Through `node::dist`: dist's
-`NoIdentity` and `identity()` as an `Option` (dist S8).
+`NoIdentity` and `identity()` as an `Option`.
 
-**Asked of dist**: the re-export of `watane_pkg::ReleaseRef`. Step 5:
+**Asked of dist**: the re-export of `watane_pkg::ReleaseRef`,
 `Fetched.link`, `Query.origin`, and `fetch` through provider bases (dist 3,
 5.11).
 
@@ -2548,72 +2510,11 @@ and builds `fake-gh` for the local GitHub stand-in (dev 15.4). `tests/it/j5.rs`
 invokes `watane-dev new --from` and `add --release`. Both use the workspace
 binary helpers in `tests/support/dev.rs`.
 
-## 16. Questions for spec/
-
-Realises: –
-
-Each answer is the one this spec uses.
-
-1. **Grant words** (spec/TECHNICAL.md section 9, step 2) are not designed.
-   Answer: section 4 of this file. Point section 9 here.
-2. **F-APP-5 "origin"** can mean the page origin or the release a mod
-   derives from. Answer: the details show both; the release as "Made from"
-   (step 5, 9.7, W24).
-3. **Owner of the dist routes of the local API.** Section 5 says
-   `watane-dev` asks the home host to publish, search and fetch, but `host`
-   cannot depend on `dist`. Answer: the app owns these routes (section 8)
-   and hands them to `host.serve` (HOST-F-38). Name the app in section 5.
-4. **One error body for the local API.** Decided (D-A5):
-   `{"error": {"code", "message"}}` for host's and the app's routes.
-5. **Where journey tests live** (section 9, any step). Answer: J2, J3 and
-   J4 in `app/tests/`, because they drive the app; J1 in `dev`.
-6. **"Uses only the subsystems in its Depends on cell"** (section 2).
-   Answer: `pkg` and `log` types come through host's and dist's re-exports.
-7. **`*.localhost` resolves to `::1` first on macOS.** Moved to host: it
-   listens on `127.0.0.1` and `::1` (host 8.1).
-8. **A confirmation with no answer.** Decided (W19): it is a no. Closing
-   the consent view, quitting, or 600 s without an answer denies
-   (APP-F-18, section 6.1, host 12.1).
-9. **F-INST-2 and partial approval.** Host S21 approves a plan with one
-   grant withheld. Answer: the consent view has a checkbox per grant,
-   checked at load. F-INST-2 should say that the participant can withhold
-   each grant.
-10. **How the app shows own machines** (net Q3, step 8). Answer: the
-    machines view of 9.8: each machine's short key, role, this machine and
-    anchor marks, online or last seen for other machines, and the last pull
-    from it, from `net`'s events in memory. No heads count per machine: `net` gives none
-    in D1, and the last pull says how current a machine keeps this one.
-11. **Turning own machines on is no consent request.** W32 asks for a
-    consent per endpoint that someone else runs. Answer: the relay and the
-    DHT go through the consent view (`Request::Reach`); turning on, which
-    reaches only the local network and paired machines, is a switch in
-    `main` under the text of `node` 7, like a grant give-back (host 4.4).
-12. **The registered client of Sign in with ChatGPT** (19.1). Closed (S210):
-    no registration by anyone. OpenAI's self-serve flow issues a client to
-    each install at its first sign-in (19.1, Registration); the issuer,
-    `SCOPES`, `RESOURCE` and the registration constants are in `chatgpt.rs`,
-    and tests replace the issuer with the stand-in of 19.6.
-13. **Which mod is a checked provider** (19.4). agentic-harness 5 and 10
-    say the judge key is entered on the manager page of "that checked
-    provider", but gave no mark by which the app can tell a checked provider
-    from an unchecked one: both are `mods:claude-code` and hold a Claude Code
-    grant. Answer (S241, collective-stack P11, D005): the mark is a top-level
-    `judge = true` in `mod.toml` (pkg 4.2). The rule of 19.4 is
-    `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`
-    and `show_section = kept_key || can_enter_or_replace`, so a mod that is
-    not a Claude Code provider can hold a judge key, and providers made
-    before the mark keep the section. A section on a mod that never asks for the `judge`
-    account (host 19.4) widens nothing the participant did not enter.
-    Narrowed by the human (D005, 2026-12-01): the mark is for the one mod
-    that keeps a judge key (a judge mod, such as the Jev mod); a mod that
-    uses a judge carries no mark, holds no key and calls the judge mod's
-    interface with a `Call` grant (pkg 4.5). The host is unchanged.
-
-## 17. Step 10: a mod as manager (stage J)
+## 17. A mod as manager
 
 Realises: F-APP-9, APP-F-70, APP-F-71, APP-F-72, APP-F-73, APP-F-74, APP-F-75
 
-Designed in S73 (W35; host 6.10). The app's own manager (5.3, 5.4)
+It follows W35 and host 6.10. The app's own manager (5.3, 5.4)
 stays as it is: a native view on the same host functions. This section
 adds what a managing mod needs from the app: the words of the grant, the
 consent requests a manager starts, and the windows its reductions close.
@@ -2622,8 +2523,8 @@ the app only through the host's `Confirm` (host 12.1).
 
 ### 17.1 Requirements
 
-The stage J requirements are APP-F-70 to APP-F-75 in
-`FUNCTIONAL.md`, Step 10.
+The requirements are APP-F-70 to APP-F-75 in `FUNCTIONAL.md`, A mod as
+manager.
 
 ### 17.2 Words
 
@@ -2631,7 +2532,7 @@ A new row of section 4:
 
 | Grant | `kind` | `text` |
 |---|---|---|
-| manage (step 10) | `manage` | `Manage your mods: see every mod and its grants, turn mods off, withdraw grants, and ask you to add, turn on or remove mods` |
+| manage | `manage` | `Manage your mods: see every mod and its grants, turn mods off, withdraw grants, and ask you to add, turn on or remove mods` |
 
 `GrantKind` gains `Manage`; `GrantLine.key` is `manage` (pkg 5.1). The
 details switch of 5.3 withdraws and gives it back like any grant, with the
@@ -2681,14 +2582,14 @@ restarts or the mod is enabled. `Withdraw` keeps `Grant withdrawn by
 
 ```rust
 // Request::Install and Request::Pick gain, with #[serde(default)]:
-//     asked_by: Option<Asker>,                      // step 10: the manager that asked
+//     asked_by: Option<Asker>,                      // the manager that asked
 // Absent askers are omitted when serialized to preserve earlier request JSON.
 pub enum Request {
     // ... the variants of 6.2, and:
-    /// Step 10 (17.3): an enable, a grant or a removal that a manager asks for.
+    /// 17.3: an enable, a grant or a removal that a manager asks for.
     Manage { asked_by: Asker, action: ManageAction, target: Target,
              grant: Option<GrantLine>, users: Vec<String> },
-    /// S82 (host Q30): a manager names a link of a channel this home does not read.
+    /// (host Q30): a manager names a link of a channel this home does not read.
     Read { asked_by: Asker, link: String, release: String },
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2718,14 +2619,14 @@ lines for `manage`.
 | `manage`, `grant` | `<asker name> asks to give <target name> a grant` | the target; the grant line, with no checkbox |
 | `manage`, `remove` | `<asker name> asks to remove <target name>` | the target; `Its data is kept. Installing it again brings it back.`; `Used by: <users>` when not empty |
 | `manage`, `remove_data` | `<asker name> asks to remove <target name> and delete its data` | the target; `Its data is deleted. This cannot be undone.`; when a folder root is bound or kept, `This also deletes the files in its Watane folder.`; `Used by: <users>` when not empty |
-| `read` (S82) | `<asker name> asks to read <link>` | the first line; `To install <release>, this home reads the channel of this link. It has not read it before.` |
+| `read` | `<asker name> asks to read <link>` | the first line; `To install <release>, this home reads the channel of this link. It has not read it before.` |
 
 The `Manage` request carries `folder_files: bool` (default false). For `remove_data`, the app sets it when the installed target has a bound or kept folder root; the consent page uses it for the folder deletion sentence.
 
 A `Read` request takes only `Approve` with no `withheld`, or `Deny`, as
 `Manage` does.
 
-**Stop asks** (S82, host Q32, answered b). Every request with `asked_by`
+**Stop asks** (host Q32). Every request with `asked_by`
 (`install`, `pick`, `manage`, `read`) shows a third button, `Deny and stop
 asks from <asker name>`, after `Deny`. It is not gated by the 800 ms rule
 (it only reduces) and never has the focus at load. A click sends
@@ -2766,15 +2667,15 @@ Ivy's index, as `tests/it/find.rs` does.
 | `folder_line_new_unchecked`, `folder_update_keeps_binding`, `folder_detail_path_and_keep_words`, `folder_give_reattaches` | new import unchecked; confirmed and automatic updates keep grant and path; detail shows kept path and delete-data words; give-back reattaches (F-RUN-13, F-INST-5, F-INST-11) | literal UI text and `InstalledMod` path |
 | `followed_read_words` (`tests/it/followed_read.rs`) | new line unchecked and withheld on approve | submitted decision; F-RUN-14 |
 | `scope_escaped_in_consent_and_manager` (`tests/it/scope.rs`) | new Env line unchecked, matching names and no values; isolated literal scope text appears on install and manager consent | consent and manager DOM; F-VAULT-4/5 |
-| `consent::tests` (J) | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
-| `words::tests` (J) | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
-| `tests/it/gui_shell.rs` (J) | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |
-| `tests/it/manage.rs` (J) | S43 to S48 | below |
-| `tests/it/j10.rs` (J) | J10 on the real app: the steps of spec/FUNCTIONAL.md J10 with the fixtures above | the window labels the driver reports; the consent DOM text; `<home>/generations/<active-id>/mods/` and `<home>/app/main` read with `std::fs`; Desk's page DOM text |
+| `consent::tests` | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
+| `words::tests` | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
+| `tests/it/gui_shell.rs` | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |
+| `tests/it/manage.rs` | S43 to S48 | below |
+| `tests/it/j10.rs` | J10 on the real app: the steps of spec/FUNCTIONAL.md J10 with the fixtures above | the window labels the driver reports; the consent DOM text; `<home>/generations/<active-id>/mods/` and `<home>/app/main` read with `std::fs`; Desk's page DOM text |
 
 Scenarios of `tests/it/manage.rs`:
 
-- **Grant notification** (S113). Hold the response of a real Desk request
+- **Grant notification**. Hold the response of a real Desk request
   while withdrawing its `manage` grant. The same page receives the
   notification, the held response can settle, and its next call settles
   with a result or `not_granted`. Withdrawal closes the pending consent;
@@ -2821,14 +2722,6 @@ Scenarios of `tests/it/manage.rs`:
   With Notes's call grant withdrawn, `request-grant` shows the grant line;
   approve gives it back.
 
-### 17.6 Build plan
-
-Stage J is listed in section 12; its row is repeated here for reference:
-
-| Stage | Builds | Needs | Fake until then | Done when |
-|---|---|---|---|---|
-| J Own manager (step 10) | 17.2 to 17.4; `HostConfirm::{manage, reduced}`; the consent page's `manage` request and `asked_by` line; `tests/it/manage.rs`, `tests/it/j10.rs`, the fixture `desk-ui` | host stage 11 (and through it pkg stage 11); app stage I (S74: the main mod, the menu); app stage D (a chosen index) | none: the `Manage` request is tested in stage A style through the driver's `ask` | S43 to S48 and J10 pass; every earlier suite passes |
-
 ### 17.7 Security properties
 
 | Property | Enforced by | Test |
@@ -2839,7 +2732,7 @@ Stage J is listed in section 12; its row is repeated here for reference:
 | A manager cannot open a window over a consent | `OpenPage` opens nothing while `Broker::current` is some | S82 Open page |
 | A manager has no app command | it has no window of its own beyond `mod-<local>`; section 14 holds for it as for any mod | S6 |
 
-## 19. The agent layer (step 11)
+## 19. The agent layer
 
 Realises: APP-F-80, APP-F-81, APP-F-82, APP-F-83, APP-F-84, APP-F-85, APP-F-86, APP-F-87
 
@@ -2854,9 +2747,9 @@ API route. It adds Tauri commands for `main` only (19.5), and implements
 host's in-process trait `AccountSource` (host 19.4), the one way the host
 reaches a token, a key or the `claude` path (APP-F-87).
 
-Requirements: APP-F-80 to APP-F-87, `FUNCTIONAL.md`, Agent layer (step 11).
+Requirements: APP-F-80 to APP-F-87, `FUNCTIONAL.md`, Agent layer.
 
-> 0.2.0: built in A4; until then the code does what this section says in
+> For a mod on `watane:host@0.1.0` the code does what this section says in
 > 0.1.0 words. Under `watane:host@0.2.0` (`spec/design/S434.md` 1.1, 1.3) the
 > host streams, `stream-sink`, `stream-producer`, `https-stream` and the
 > chain rule of host 19.6 are gone. A start returns at once with a `progress`
@@ -2930,8 +2823,7 @@ cause, also on a registration.
    issuer, authorization, token and JWKS endpoints, from one issuer constant)
    and listens on `127.0.0.1` (never `localhost`), for one request, on the port
    above. The redirect URI is `http://127.0.0.1:<port>/auth/callback`
-   (`CALLBACK_PATH`, the exact path OpenAI requires; human answer SIWC-PATH,
-   2026-11-30); the listener answers nothing else (404) and closes after the
+   (`CALLBACK_PATH`, the exact path OpenAI requires); the listener answers nothing else (404) and closes after the
    first matching request or after 5 minutes. `state`, `nonce` and PKCE, not
    the path, make the answer this attempt's own.
 2. **Request.** The authorization URL carries `response_type=code`, the client
@@ -2939,7 +2831,7 @@ cause, also on a registration.
    scopes of `SCOPES` in `chatgpt.rs` (`openid profile email offline_access
    resource.invoke chatgpt.tokens.use.direct`; a scope outside that constant is
    never sent), `resource=https://api.openai.com/v1` (`RESOURCE`),
-   `code_challenge` (S256 of a 32-byte random `code_verifier`),
+   `code_challenge` (the SHA-256 of a 32-byte random `code_verifier`),
    `code_challenge_method=S256`, and a random `state` and `nonce` of 16 bytes
    each. The app opens it in the participant's browser with `open::that`, from
    Rust.
@@ -2982,7 +2874,7 @@ cause, also on a registration.
    no plan (`plan` `null` in the view model and in `chatgpt_sign_in`). Then,
    after every check passed, the app prints one stderr line (the local log,
    section 1) naming the keys of the claims and of the auth object, sorted,
-   never a value; a failed attempt prints none. Accepted risk (S238, deputy):
+   never a value; a failed attempt prints none. Accepted risk :
    the claim names come from the issuer's signed token, so a compromised
    issuer could put sensitive text in a claim name and it would reach this
    local log; no attacker of the Agent layer boundary short of the issuer
@@ -3033,10 +2925,10 @@ keeps the file and fails that call only, with the error `unavailable` (never
 `no-account`, which means no sign-in): the call returns host's `AccountError::Unavailable(<cause>)`, and the host ends that stream `failed("account unavailable: <m>")` (host 19.4).
 A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind of failure (a
 fixed text such as `network error`, `timeout` or `issuer status 503`): never a token, a response
-body or a header of the token endpoint (S111 adversary, RISK).
+body or a header of the token endpoint (RISK).
 
-> 0.2.0: built in A4; until then the code ends the stream as this section says.
-> A refresh that fails ends the pending `accounts.send` of the `openai` account
+> For a mod on `watane:host@0.1.0` the code ends the stream as this section says.
+> Under `watane:host@0.2.0`, a refresh that fails ends the pending `accounts.send` of the `openai` account
 > with its error (`failed("account unavailable: <m>")` or `no-account`, as host 19.4 and 19.8 map it); the future of that send
 > resolves with the error, and no stream remains (`spec/design/S434.md` 1.3).
 
@@ -3058,8 +2950,8 @@ https://api.openai.com/v1/models`; this section widens nothing there.
 
 ### 19.2 Consent words and where consents live
 
-S172 adds the ephemeral profile questions of agentic-harness TECHNICAL 2.1,
-8 and 15 to the same consent window. `AgentWhat` gains
+The ephemeral profile questions of agentic-harness TECHNICAL 2.1, 8 and 15
+use the same consent window. `AgentWhat` has
 `ProfileManager { code }`, `ProfileAccess { client, profile, reach }` and
 `ProfileChange { profile, text: Option<String> }`; `None` is removal.
 The host supplies the code from the bound page connection, resolves the
@@ -3110,7 +3002,7 @@ published one (section 4). `<folder>` is the folder as the host resolved it.
 `<functions>` is the toolset's calls by their MCP tool names (the names of
 `tools_list`, 7), separated by `, `, in the order of the toolset, every one of
 them: the host stores every name the question covers, so the participant sees
-every name before `Approve` (V5, HOST-F-75; review r1 of S103, F1.4). Each name is
+every name before `Approve` (V5, HOST-F-75). Each name is
 set with `textContent`; a long list wraps or scrolls in the view, it is never cut. The page shows
 the question first, then `Approve` and `Deny` as for any request (6.3): the
 800 ms gate, the focus on `Deny`, no form. The request takes only `Approve`
@@ -3127,8 +3019,8 @@ Profile questions serialize as `{"kind":"profile_manager","code":..}`,
 `consent_get` adds `title` and `question` (the words above, written once in Rust)
 to the view of an `agent` request, and the page sets both with `textContent`.
 
-> 0.2.0: built in A4; until then the code does what the next paragraph says.
-> A start that needs a consent returns at once, as every start does
+> For a mod on `watane:host@0.1.0` the code does what the paragraph before says.
+> Under `watane:host@0.2.0`, a start that needs a consent returns at once, as every start does
 > (`spec/design/S434.md` 1.3): its `progress` stream tells `consent-pending(what)`
 > once, and its future resolves with the start's result when the person
 > answers, or with `consent-refused(what)` after a `Deny`. `HostConfirm::consent`
@@ -3167,7 +3059,8 @@ as an answer; the row disappears and the next ask goes to the consent view.
 ends the streams and closes the handles that depend on it
 (agentic-harness 8). The consent view of 6 keeps no copy.
 
-> 0.2.0: built in A4; until then the code ends streams. The host's fences end
+> For a mod on `watane:host@0.1.0` the code ends streams. Under
+> `watane:host@0.2.0`, the host's fences end
 > what depends on the consent: a start waiting for it, a `session` or
 > `toolset` resource, and a pipe (`spec/design/S434.md`, The model, item 2).
 > No item reaches a consumer after the withdrawal (HOST-F-68).
@@ -3186,8 +3079,8 @@ both (no interface name or provider in them). The details switch withdraws and
 gives them back like any grant (`grant_withdraw`, `grant_give`); a withdrawal
 ends the mod's agent streams (host 19.3).
 
-> 0.2.0: built in A4; until then the code ends the mod's agent streams. A
-> withdrawal ends the mod's `session` resources and pending starts by fences.
+> For a mod on `watane:host@0.1.0` the code ends the mod's agent streams.
+> Under `watane:host@0.2.0`, a withdrawal ends the mod's `session` resources and pending starts by fences.
 
 ### 19.3 The `claude` binary setting
 
@@ -3234,13 +3127,12 @@ The key of a checked provider's judge is entered on the page that the manager
 shows for that provider, never in the provider's own page (agentic-harness 5;
 N10).
 
-- **Which mods.** One eligibility rule (S241, D005), with `granted_http`
+- **Which mods.** One eligibility rule (D005), with `granted_http`
   (the mod holds at least one `Http` grant), `declared_judge` (its installed
   `mod.toml` has `judge = true`, pkg 4.2, read with `Mod::judge`),
-  `granted_claude` (it holds `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`,
-  section 16, Q13) and `kept_key` (a key file exists for it). The mark is
-  for the one mod that keeps the judge key (pkg 4.2, D005 as narrowed on
-  2026-12-01); a mod that uses a judge calls that mod's interface with a
+  `granted_claude` (it holds `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`)
+  and `kept_key` (a key file exists for it). The mark is
+  for the one mod that keeps the judge key (pkg 4.2, D005); a mod that uses a judge calls that mod's interface with a
   `Call` grant and gets no section of its own:
   `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`;
   `show_section = kept_key || can_enter_or_replace`. `judge_set` checks the
@@ -3254,10 +3146,8 @@ N10).
   whether a key is kept, its origin when it is, the granted `Http` hosts when
   `can_enter_or_replace` holds (else empty), and `declared_judge`. An empty
   `hosts` list means the page offers removal only.
-  Reader compatibility: the mark is a new `mod.toml` key, and app and dev
-  versions before S241 refuse a `mod.toml` with `judge` (unknown key, pkg
-  4.2); a mod that declares a judge needs an app and a `watane-dev` from S241
-  on.
+  Reader compatibility: an app or a `watane-dev` that does not know the
+  `judge` key refuses a `mod.toml` with it (unknown key, pkg 4.2).
   The section sits in the details of 5.3.4, after `Agents`, headed `Judge key`.
 - **Entering.** Two fields, `Judge origin` (text, `https://host[:port]`) and
   `Key` (password type, `autocomplete=off`), and the button `Save key`. The
@@ -3274,8 +3164,8 @@ N10).
   The list of granted addresses is shown as
   `This mod can reach: <hosts>.` An origin whose address does not match
   that list shows `This mod cannot reach <origin>. Choose one of the
-  addresses this mod can reach (<hosts>). The port must match too.` (S247:
-  the section's words say "this mod", since a judge mod need not be a
+  addresses this mod can reach (<hosts>). The port must match too.` (The
+  section's words say "this mod", since a judge mod need not be a
   Claude Code provider.)
   `Save key` is disabled until the origin and key are both ready.
 - **Origin parse.** One parse, the one host 19.4 uses for the same check:
@@ -3323,9 +3213,9 @@ N10).
   The notice is sent also when no file existed. A replacement sends the same
   notice after publishing the new key.
 
-  > 0.2.0: built in A4; until then the code ends judge streams. The judge's
-  > request leaves through `accounts.send` with the account `judge` (until ST7b
-  > retires it, `spec/design/S434.md` 1.3, section 5); the notice ends the
+  > For a mod on `watane:host@0.1.0` the code ends judge streams. Under
+  > `watane:host@0.2.0` the judge's request leaves through `accounts.send`
+  > with the account `judge` (`spec/design/S434.md` 1.3, section 5); the notice ends the
   > pending sends of that account by a fence, and the host adds the key only
   > for the entered origin as today.
 - **Uninstalling.** `mod_remove` of a mod that has a key file deletes it before
@@ -3336,14 +3226,14 @@ N10).
   (startup step 6.1). The cleanup
   fails closed: a `judge` folder with a mode wider than 0700, or an I/O error
   in the cleanup, fails step 6.1 and the app starts failed (APP-F-2). Only a
-  local program of the same user can cause it (S122, 2026-11-25).
+  local program of the same user can cause it.
 - **`AccountSource::judge(provider)`** returns the stored `{key, origin}` for
   that exact identity, or `AccountError::NoAccount`; it never matches by prefix or
   case-folding. A file whose `origin` field does not parse again by `watane_host::judge_origin`, or a mode wider than 0600, is `AccountError::NoAccount`.
 
 ### 19.5 Commands
 
-Added to section 7, window `main`, stage L. Each records no secret in the driver
+In section 7, window `main`. Each records no secret in the driver
 log (the arguments `key` of `judge_set` are logged as `<redacted>`).
 
 | Command | Arguments | Result |
@@ -3361,7 +3251,7 @@ log (the arguments `key` of `judge_set` are logged as `<redacted>`).
 null` (19.3). The shared origin parse returns `bad_request`. Other failed input
 checks use `bad_input`, an unreachable OpenAI is `unavailable`, and an I/O
 error is `io`. `build.rs` and
-`capabilities/main.json` list the commands in stage L (section 14).
+`capabilities/main.json` list these commands (section 14).
 
 ### 19.6 Tests
 
@@ -3383,13 +3273,13 @@ judge origin for the judge key (dev 18), for S65.
 
 | Test | Checks | Oracle |
 |---|---|---|
-| `accounts::tests` (L) | the three file writes are atomic (a killed `.tmp` leaves the old file) and 0600/0700; an unknown `version`, bad JSON or a wide mode is not used; `judge` matches the identity exactly (`local/x` is not `x`; case and prefix differ); the file name of an identity | the files read with `std::fs` |
-| `chatgpt::tests` (L) | the authorization URL holds the S256 challenge of the verifier, `state`, `nonce`, `resource`, only the scopes of `SCOPES`, and the registration fields exactly when no client id is kept; the redirect is `http://127.0.0.1:<port>/auth/callback`; the listener refuses another path, a wrong `state` and a second request; a tampered ID token, a wrong `iss`, `aud` or `nonce`, an expired one and an `alg` other than RS256 each fail the check and write nothing; a refresh holds the lock: two concurrent calls make one refresh request | the issuer stand-in's request log, the file |
-| `claude_bin::tests` (L) | the version parse and comparison (`2.1.295` ok, `2.1.9` too old, `2.2.0` ok, `10.0.0` ok, a suffix ignored); a timeout kills the process group; each failure's words | literal strings |
-| `words::tests` (L, step 11) | `words::agent_consent` for each `what`; the two grant rows; `grant_short` of both; the map of `watane_host::judge_origin`'s result to the page line: accepted (a lone trailing `/`, upper case, port 443) and refused (another path, a query, a fragment, userinfo, `http`, trailing dot) origins | literal strings |
-| `consent::tests` (L) | `Agent` takes `Approve` with no withheld and no choice, or `Deny`; `stop` is `WrongAnswer` | the answers submitted |
-| `tests/it/gui_shell.rs` (L, step 11) | through the driver's `ask`: an `agent` request of each `what` shows its title and question, hostile folder, origin and function names as text, and no stop button; an install with `agents_via` shows `Uses Claude Code through <provider>.` | `eval` of the consent DOM text |
-| `tests/it/agent.rs` (L) | S54 to S68 | below; S58 and S60 run on the real host with host's fixtures `claude` (copied with a page added) and `claude-front` and host's shell script `fake-claude`, chosen through `claude_binary_pick` |
+| `accounts::tests` | the three file writes are atomic (a killed `.tmp` leaves the old file) and 0600/0700; an unknown `version`, bad JSON or a wide mode is not used; `judge` matches the identity exactly (`local/x` is not `x`; case and prefix differ); the file name of an identity | the files read with `std::fs` |
+| `chatgpt::tests` | the authorization URL holds the SHA-256 challenge of the verifier, `state`, `nonce`, `resource`, only the scopes of `SCOPES`, and the registration fields exactly when no client id is kept; the redirect is `http://127.0.0.1:<port>/auth/callback`; the listener refuses another path, a wrong `state` and a second request; a tampered ID token, a wrong `iss`, `aud` or `nonce`, an expired one and an `alg` other than RS256 each fail the check and write nothing; a refresh holds the lock: two concurrent calls make one refresh request | the issuer stand-in's request log, the file |
+| `claude_bin::tests` | the version parse and comparison (`2.1.295` ok, `2.1.9` too old, `2.2.0` ok, `10.0.0` ok, a suffix ignored); a timeout kills the process group; each failure's words | literal strings |
+| `words::tests` | `words::agent_consent` for each `what`; the two grant rows; `grant_short` of both; the map of `watane_host::judge_origin`'s result to the page line: accepted (a lone trailing `/`, upper case, port 443) and refused (another path, a query, a fragment, userinfo, `http`, trailing dot) origins | literal strings |
+| `consent::tests` | `Agent` takes `Approve` with no withheld and no choice, or `Deny`; `stop` is `WrongAnswer` | the answers submitted |
+| `tests/it/gui_shell.rs` | through the driver's `ask`: an `agent` request of each `what` shows its title and question, hostile folder, origin and function names as text, and no stop button; an install with `agents_via` shows `Uses Claude Code through <provider>.` | `eval` of the consent DOM text |
+| `tests/it/agent.rs` | S54 to S68 | below; S58 and S60 run on the real host with host's fixtures `claude` (copied with a page added) and `claude-front` and host's shell script `fake-claude`, chosen through `claude_binary_pick` |
 
 Scenarios of `tests/it/agent.rs`:
 
@@ -3434,8 +3324,8 @@ Scenarios of `tests/it/agent.rs`:
   after `Save key` the file exists, 0600, and `judge(<id>)` returns it. After
   withdrawing Claude Code, the page still shows the origin and `Remove key`.
   Removing the key then deletes the file and the section disappears.
-- **S63b Judge key for a declared judge** (APP-F-86; S241). A fixture mod
-  that imports `https-stream` (> 0.1.0, removed in A4 (S434 1.1): in 0.2.0 it
+- **S63b Judge key for a declared judge** (APP-F-86). A fixture mod
+  that imports `https-stream` (`watane:host@0.1.0`; under 0.2.0 it
   sends with `accounts.send`) but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
   section with empty fields. Two states without `Http` differ: with a kept
@@ -3475,14 +3365,6 @@ Scenarios of `tests/it/agent.rs`:
 - An account file of version 1 reads `Not signed in` with its cause, and the
   next sign-in is a registration that replaces it.
 
-### 19.7 Build plan
-
-Stage L is listed in section 12; its row is repeated here for reference:
-
-| Stage | Builds | Needs | Fake until then | Done when |
-|---|---|---|---|---|
-| L Agent layer (step 11) | 19.1 to 19.5; the `AccountSource` implementation; `Request::Agent`; `ModView.consents`, `.judge`, `PlanMod.agents_via`; the two grant rows; Settings groups `ChatGPT` and `Claude Code`; `tests/it/agent.rs` and the rows of 19.6 | host stages A3 (consents), A4 (`openai`), A5 (`judge`) of host 19; pkg for the two grants; dev 18 for S65 | the host's `AccountSource` and `Confirm::consent` are driven by test doubles until host A3 to A5 land | S54 to S68 pass; every earlier suite passes; `static_config` lists the commands |
-
 ### 19.8 Security properties
 
 | Property | Enforced by | Test |
@@ -3492,7 +3374,7 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
 | A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
 | A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | S65, S66 |
-| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (0.2.0, A4: the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
+| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (under 0.2.0 the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |
 
 ## Not designed yet

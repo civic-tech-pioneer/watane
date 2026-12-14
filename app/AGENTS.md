@@ -49,8 +49,8 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When a sibling is missing
 
-Follow TECHNICAL.md section 12: stage A needs no sibling (`src/fake.rs`,
-the driver's `ask`). If a sibling's API differs from section 15, adapt only
+The consent views are testable without a sibling through the driver's
+`ask` (TECHNICAL.md section 10). If a sibling's API differs from section 15, adapt only
 `src/core.rs` and `src/confirm.rs`. If an item is missing, stub it there
 with code `unavailable` and record it in `NOTES.md`; never build it here.
 

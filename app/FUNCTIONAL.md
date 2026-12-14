@@ -2,11 +2,10 @@
 
 What the app does, free of implementation. "The app" is the desktop
 application of FUNCTIONAL.md section 1. Ids `APP-F-<n>`. Each `Traces:`
-line cites spec/FUNCTIONAL.md. Step 1 needs nothing from the app (J1 uses a
-preview). Steps 4 and 5 are sketched only, so that no design blocks them.
-The main mod and the manager (stage I, W36) are designed and not built.
+line cites spec/FUNCTIONAL.md. J1 needs nothing from the app (it uses a
+preview).
 
-## Step 2: Run together
+## Run together
 
 ### Start and library (serves V1)
 
@@ -45,7 +44,7 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-23** The participant must be able to open, disable, enable and remove each mod, withdraw each grant, including the any-host grant, and give back a withdrawn or withheld grant. A page whose call is not granted shows `not granted` with the host's message. Traces: F-INST-5, J2.
 - **APP-F-24** When the participant removes a mod, the app must ask whether to delete its data, with "keep data" as the default. Traces: F-INST-5.
 
-### Main mod and manager (stage I) (serves V1)
+### Main mod and manager (serves V1)
 
 - **APP-F-62** At start, the app must open the window of the main mod when one is set and enabled, and otherwise the main window with the manager. Traces: F-APP-1, F-APP-7, J10.
 - **APP-F-63** The participant must be able to make any installed mod with a page the main mod, and to unset it, in the details of that mod. When no main mod is set and a mod that proposes itself as main is installed new, whether the participant, a local program or a managing mod asked for the install, the app must make it the main mod, and the consent view for that install must say that it becomes the start window: `<name> opens when watane starts, in place of the manager.` An update must never make a mod main. The library must mark the main mod with `Opens at start`. When the main mod is removed, no mod is main. Traces: F-APP-7.
@@ -66,18 +65,18 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-26** When the participant asks for a token for a toolset and an agent handle, the app must get one from the host and show it once, with the MCP address of the toolset. Traces: F-AGENT-2, W6.
 - **APP-F-27** The app must list the active tokens without their secret, and end a token when the participant asks. Traces: F-AGENT-2.
 
-### Agent layer (step 11) (serves V1, V5)
+### Agent layer (serves V1, V5)
 
 - **APP-F-80** The participant must be able to sign in with their ChatGPT account in Settings. The app must open the participant's browser at OpenAI, accept the answer only on a loopback address that it listens on for that one attempt, and keep the result on this device. Settings must say `Signed in with ChatGPT` with the plan when the sign-in carried one, or `Not signed in`; a refused or failed attempt shows its cause, never beside the waiting line, and the browser page then says the sign-in did not finish; a refusal of the kept sign-in by OpenAI reads `Signed out: OpenAI no longer accepts this sign-in. Sign in again.` also after a restart. Traces: F-AGENT-5, J11.
 - **APP-F-81** The participant must be able to sign out in Settings. After that no mod must be able to use the account, and the sessions that use it must end. A sign-in that cannot be renewed must show as signed out, with the cause. Traces: F-AGENT-5, F-AGENT-7.
-- **APP-F-82** When a mod first asks to start agents in a folder, to use the participant's ChatGPT plan, or to let agents call a toolset, the consent view must ask, naming the mod that began the call, in the words `Let <mod> have agents work in <folder> (<profile>, through <provider>)?` (`<profile>` is the profile of the launch and `<provider>` the mod whose request waits; with no profile the words are `Let <mod> have agents work in <folder> (through <provider>)?`), `Let <mod> use your ChatGPT plan?` and `Let <mod>'s agents call: <functions>?`. The consent view must never make the mod wait for the answer inside a call: the start returns at once, tells the mod once that a consent is pending, and finishes when the participant answers (0.2.0, A4; until then the call has already returned and the host tells the mod once); a denial must change nothing and must be asked again next time. Traces: F-AGENT-7, F-APP-4, J11.
+- **APP-F-82** When a mod first asks to start agents in a folder, to use the participant's ChatGPT plan, or to let agents call a toolset, the consent view must ask, naming the mod that began the call, in the words `Let <mod> have agents work in <folder> (<profile>, through <provider>)?` (`<profile>` is the profile of the launch and `<provider>` the mod whose request waits; with no profile the words are `Let <mod> have agents work in <folder> (through <provider>)?`), `Let <mod> use your ChatGPT plan?` and `Let <mod>'s agents call: <functions>?`. The consent view must never make the mod wait for the answer inside a call: the start returns at once, tells the mod once that a consent is pending, and for a mod on `watane:host@0.2.0`, finishes when the participant answers; a denial must change nothing and must be asked again next time. Traces: F-AGENT-7, F-APP-4, J11.
 - **APP-F-83** The details of a mod must list the consents it holds, each in the words of its question, and the participant must be able to withdraw each one. A withdrawal must end what depends on it. Traces: F-AGENT-7, F-INST-5, J11.
 - **APP-F-84** The grants to start Claude Code must read in words in the consent view and in the details of a mod, `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` and `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` The plan of every mod whose calls reach either grant must say `Uses Claude Code through <provider>.` Traces: F-AGENT-5, F-INST-1, J11.
 - **APP-F-85** The participant must be able to choose the `claude` program in Settings. The app must refuse a program older than the minimum version, with the version found and the version needed, and keep none until a good one is chosen. Traces: F-AGENT-5.
 - **APP-F-86** On the page that the manager shows for a checked provider, the participant must be able to enter a key and the origin of the provider's judge, see that a key is kept and for which origin (never the key), and remove it. The origin must show next to the key before it is saved and must never be filled in from the provider. A kept key remains visible by its origin and removable after the participant withdraws a grant needed to use it. Removing the key, or removing the provider, must delete it. Traces: F-AGENT-9.
 - **APP-F-87** No mod must be able to read a sign-in, a key or the `claude` path: they stay in the app and reach the host in process only. Traces: F-AGENT-5, F-AGENT-9, F-RUN-4.
 
-## Step 3: Publish (serves V2, V4, V6)
+## Identity and publish (serves V2, V4, V6)
 
 - **APP-F-28** At the first start, the app must create the identity of the participant, with no network contact. Traces: F-APP-2, J3.
 - **APP-F-29** The app must show the identity as the profile name and the key fingerprint. The participant must be able to set the profile name, after consent, and the web address of the site folder. The app must show the site folder and the link to the own channel. Traces: F-PUB-1, F-PUB-3, J3.
@@ -90,7 +89,7 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-36** The app must refresh each followed channel at start, every 10 minutes and on request. Traces: F-PUB-6, F-QUAL-1.
 - **APP-F-37** If a refresh, a fetch or a verification fails, then the app must show the channel or the release with the cause that dist names. Followed-channel rows show the party label and `Read <ago>`, `Couldn't read: <plain words>` for a failed read, or `Compromised` for a compromised channel. App TECHNICAL 9.3 defines the plain words. Compromised rows explain why the channel cannot be trusted and how to ask for a new link. The Updates card keeps the complete cause of a failed read and leads with the compromise when both apply. The row text omits the base URL and raw status tokens. Following a channel or adding an index disables its button with `aria-busy="true"` and `Following…` or `Adding…` until it settles, then restores the button on success or error. Errors use plain Display text, with each cause once and no Debug or serde diagnostics. A failed index read says `Could not read <index>: <cause>` using its name, else its fingerprint. Mod refresh notices use the same channel name and cause text. A wrong-channel follow names both the served and expected parties, using stored profiles, `you` for the own identity, else fingerprints. Only the latest main-window action may set its error line; a fast retry clears an earlier failure and an older pending failure cannot return. Traces: F-PUB-7, F-QUAL-3, J3.
 
-## Step 4: Find (serves V2, V6)
+## Find (serves V2, V6)
 
 - **APP-F-38** The participant must be able to add an index from a link, and to use a followed channel as an index, see each chosen index with its name, fingerprint, state and the number of mods it lists, and drop it. The app must add no index by itself. With only an empty own index, its row is hidden and the add-an-index hint shows alone; a live own listing or include, or another chosen index, shows the own row again. Traces: F-FIND-2, J4, W23.
 - **APP-F-43** The participant must be able to search the chosen indexes by words, by publisher and by interface. Each result must show the mod's name, summary and version, its publisher by profile name and fingerprint with "signature verified" (or "compromised", APP-F-44), and the indexes that list it with their notes. An empty search reads `No mods found`. Duplicate direct/through provenance reads once as `listed by Ivy through Alice`; own-index provenance reads `listed by you`. Traces: F-FIND-3, F-FIND-4, F-APP-3, J4.
@@ -100,7 +99,7 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-39** When a refresh reports a new version that asks for no new grant, the app must ask the host to update with no consent view. When a version asks for a new grant, the app must show the plan in the consent view. A declined update reads `You declined the update to <version>.`; other failures read `Update to <version> failed: <cause>`. Compromise and withdrawal notices take priority. The offer names new grants as `Install <version> — asks for: <text>, <text>` even after a restart; an offer without new grants reads `Install <version>`. Traces: F-INST-7, J4.
 - **APP-F-40** When a refresh reports a withdrawn installed version, the app must tell the participant and offer the newest version that is not withdrawn. Own withdrawn releases read `Withdrawn: <reason>`; another publisher's release reads `Withdrawn by the publisher: <reason>`. Invalid withdrawal reasons use dist's cause: `invalid character count` reads `Give a reason of 1 to 280 characters.`; others read `This reason cannot be used: <cause>.` Traces: F-INST-8, J4.
 
-## Step 5: Build on (serves V2)
+## Build on (serves V2)
 
 - **APP-F-41** When a provider of a mod to install cannot be fetched, the app must show the cause and the released mods of the chosen indexes and followed channels that fit in its place, verified and not compromised, and bind the one the participant picks only after the install consent shows that bind. Every party in picks, binds, grants, origins and index/search views uses its locally stored profile name even if not followed; the own identity reads `you`. With no fitting mod, or no pick, nothing is installed. Traces: F-BUILD-3, W26, J5.
 - **APP-F-42** The app must show the release a mod was made from as the publisher's claim, in the details, the install consent and the release signature, and list the mods made from an installed release as far as the chosen indexes list them. An installed derived mod shows `Installed` and no install button. Traces: F-BUILD-1, F-BUILD-4, W24.
@@ -108,7 +107,7 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-48** When a local program asks for a release by its link, the app must fetch and verify it and answer with the package, and must install, grant, sign and follow nothing. A request with both/neither link and release (including both null) answers 400 `bad_request`, `give link or release`. Non-JSON or wrong-shaped bodies answer 400 `bad_request`, `give link or release: <serde cause>`, keeping the rejection body text. A wrong method on an app API route answers 405 `method_not_allowed` in the common JSON error envelope. Traces: F-BUILD-1, F-BUILD-2, F-AGENT-4.
 - **APP-F-49** After it installs a release of a publisher that it does not follow, the app must follow that publisher's channel when it has a link. A declined Find install follows nothing. Traces: F-INST-7, F-INST-8, J5.
 
-## Step 8: Own machines (serves V1, V4)
+## Own machines (serves V1, V4)
 
 "Own machines" are the participant's machines that `net` connects (spec
 F-OWN). "The anchor" is the home that holds the identity; a "replica"
@@ -127,7 +126,7 @@ holds none (W33). A machine is named by its short key (8 characters).
 - **APP-F-60** After a restore, the identity view must show the heads of the own channel that own machines report, each with its machine and position, as claims to pick from. The app must confirm the own channel only after the participant picks one, and must offer no pick for a forked head. Traces: F-APP-6, W18.
 - **APP-F-61** No mod and no local program must reach any function of this step: no local API route and no mod window command turns machines on, pairs, removes, or changes a relay or the DHT. Traces: F-AGENT-4, F-OWN-7.
 
-## Step 10: A mod as manager (serves V1, V5)
+## A mod as manager (serves V1, V5)
 
 - **APP-F-70** The grant to manage must read in words in the consent view and in the details of a mod, like every other grant. Traces: F-INST-9, F-APP-5, J10.
 - **APP-F-71** Each request of a managing mod must show in the consent view, which must name that mod, with its publisher or "local", as the one who asks. The app must act on it only after the participant approves. Traces: F-INST-11, F-APP-4, F-AGENT-4, J10.
@@ -136,12 +135,14 @@ holds none (W33). A machine is named by its short key (8 characters).
 - **APP-F-74** When a managing mod disables a mod or closes its page, the app must close that mod's window, and the details of a disabled mod must say which mod turned it off, until the app restarts. Traces: F-INST-10, F-APP-9, J10.
 - **APP-F-75** When the participant denies a request, closes the consent view or does not answer in 10 minutes, nothing must change, and the managing mod must learn that the request was denied. Traces: F-INST-11, W19.
 
+## One plan and saved configurations (serves V1, V5)
+
 - **APP-F-88** The app must show every mod, provider binding and grant in one plan and ask for one decision. Withholding a grant without an optional mark names the mods it may stop; withholding an optional grant does not. Traces: F-INST-13, F-INST-16.
 - **APP-F-89** The app must ask in the consent window before signing a saved configuration, name any invalid or differing part at import, and offer updates on startup without changing a saved file. Only a participant-started new-home import may reuse signed consent. Traces: F-CONF-1 to F-CONF-4, F-INST-15.
 
 ## Acceptance scenarios
 
-Each scenario is a test (TECHNICAL.md section 9 names the test).
+Each scenario is a test (TECHNICAL.md section 11 names the test).
 
 **S1 Empty start** (APP-F-1, APP-F-3, APP-F-4). Given a new home, when the
 app starts, then the library shows no mod entry, the header shows two mark
@@ -340,7 +341,7 @@ view lists the full machine's hint with its seq; a publish is refused
 until the participant picks it; then the next release has the next seq.
 
 **S36 No outside path** (APP-F-61). The hostile page's calls of every
-command of stage G are refused; no local API route names machines,
+command of own machines are refused; no local API route names machines,
 relays or the DHT.
 
 **S37 Start in the main mod** (APP-F-62, APP-F-63). Given a home with
@@ -422,8 +423,9 @@ holds no token (it keeps this install's ChatGPT client, TECHNICAL 19.1).
 **S58 A consent for an agent** (APP-F-82). Given a mod that asks to start
 agents in a new folder, when it asks, the consent view reads `Let <mod>
 have agents work in <folder> (<profile>, through <provider>)?` and the
-mod's call has already returned (0.2.0, A4: the start has returned at once with
-`consent-pending` told once, and finishes when the participant answers); when
+mod's call has already returned (under `watane:host@0.2.0` the start has
+returned at once with `consent-pending` told once, and finishes when the
+participant answers); when
 the participant denies, nothing is kept and the next ask shows the view again.
 
 **S60 Consents in the details** (APP-F-83, APP-F-84). Given S58 approved,
