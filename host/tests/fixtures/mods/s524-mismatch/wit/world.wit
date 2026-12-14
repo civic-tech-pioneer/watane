@@ -1,0 +1,6 @@
+package mods:s524-mismatch@0.1.0;
+interface api { run: async func() -> u32; }
+world s524-mismatch {
+  import mods:s524-maker/api@0.1.0;
+  export api;
+}

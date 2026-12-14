@@ -301,34 +301,160 @@ fn linked_resource_shape_is_valid(
             && linked_session_result(&actual_results[0], provider))
 }
 
+fn linked_resource_methods_match(
+    caller: &Component,
+    provider: &Component,
+    resource_name: &str,
+    visited: &std::collections::BTreeSet<String>,
+    link_interface: Option<&str>,
+) -> bool {
+    let Some((interface_name, name)) = resource_name.rsplit_once('.') else {
+        return false;
+    };
+    let methods = |component: &Component| {
+        let engine = component.engine();
+        component
+            .component_type()
+            .imports(engine)
+            .chain(component.component_type().exports(engine))
+            .find_map(|(id, item)| {
+                if id != interface_name {
+                    return None;
+                }
+                let ComponentItem::ComponentInstance(interface) = item.ty else {
+                    return None;
+                };
+                Some(
+                    interface
+                        .exports(engine)
+                        .filter_map(|(method, item)| {
+                            let ComponentItem::ComponentFunc(func) = item.ty else {
+                                return None;
+                            };
+                            let belongs = ["[method]", "[static]", "[constructor]"]
+                                .iter()
+                                .any(|kind| method.starts_with(&format!("{kind}{name}.")))
+                                || method == format!("[constructor]{name}");
+                            belongs.then(|| (method.to_string(), func))
+                        })
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            })
+    };
+    let (Some(left), Some(right)) = (methods(caller), methods(provider)) else {
+        return false;
+    };
+    let mut visited = visited.clone();
+    visited.insert(resource_name.to_owned());
+    left.iter().all(|(name, a)| {
+        right.get(name).is_some_and(|b| {
+            a.async_() == b.async_()
+                && a.params().len() == b.params().len()
+                && a.results().len() == b.results().len()
+                && a.params().zip(b.params()).all(|((an, at), (bn, bt))| {
+                    an == bn
+                        && linked_type_matches_inner(
+                            &at,
+                            &bt,
+                            caller,
+                            provider,
+                            &visited,
+                            link_interface,
+                        )
+                })
+                && a.results().zip(b.results()).all(|(at, bt)| {
+                    linked_type_matches_inner(&at, &bt, caller, provider, &visited, link_interface)
+                })
+        })
+    })
+}
+
+#[cfg(test)]
 fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Component) -> bool {
+    linked_type_matches_inner(a, b, caller, provider, &Default::default(), None)
+}
+
+fn linked_type_matches_for_link(
+    a: &Type,
+    b: &Type,
+    caller: &Component,
+    provider: &Component,
+    interface: &str,
+) -> bool {
+    linked_type_matches_inner(a, b, caller, provider, &Default::default(), Some(interface))
+}
+
+fn linked_type_matches_inner(
+    a: &Type,
+    b: &Type,
+    caller: &Component,
+    provider: &Component,
+    visited: &std::collections::BTreeSet<String>,
+    link_interface: Option<&str>,
+) -> bool {
     let same_resource = |a, b| {
         let left = linked_resource_name(caller, a);
-        left.is_some() && left == linked_resource_name(provider, b)
+        left.as_ref().is_some_and(|name| {
+            Some(name) == linked_resource_name(provider, b).as_ref()
+                && (link_interface != name.rsplit_once('.').map(|(interface, _)| interface)
+                    || visited.contains(name)
+                    || linked_resource_methods_match(
+                        caller,
+                        provider,
+                        name,
+                        visited,
+                        link_interface,
+                    ))
+        })
     };
     let same_optional = |a: Option<Type>, b: Option<Type>| match (a, b) {
-        (Some(a), Some(b)) => linked_type_matches(&a, &b, caller, provider),
+        (Some(a), Some(b)) => {
+            linked_type_matches_inner(&a, &b, caller, provider, visited, link_interface)
+        }
         (None, None) => true,
         _ => false,
     };
     match (a, b) {
         (Type::Own(a), Type::Own(b)) | (Type::Borrow(a), Type::Borrow(b)) => same_resource(*a, *b),
-        (Type::List(a), Type::List(b)) => linked_type_matches(&a.ty(), &b.ty(), caller, provider),
+        (Type::List(a), Type::List(b)) => {
+            linked_type_matches_inner(&a.ty(), &b.ty(), caller, provider, visited, link_interface)
+        }
         (Type::Map(a), Type::Map(b)) => {
-            linked_type_matches(&a.key(), &b.key(), caller, provider)
-                && linked_type_matches(&a.value(), &b.value(), caller, provider)
+            linked_type_matches_inner(
+                &a.key(),
+                &b.key(),
+                caller,
+                provider,
+                visited,
+                link_interface,
+            ) && linked_type_matches_inner(
+                &a.value(),
+                &b.value(),
+                caller,
+                provider,
+                visited,
+                link_interface,
+            )
         }
         (Type::Record(a), Type::Record(b)) => {
             a.fields().len() == b.fields().len()
                 && a.fields().zip(b.fields()).all(|(a, b)| {
-                    a.name == b.name && linked_type_matches(&a.ty, &b.ty, caller, provider)
+                    a.name == b.name
+                        && linked_type_matches_inner(
+                            &a.ty,
+                            &b.ty,
+                            caller,
+                            provider,
+                            visited,
+                            link_interface,
+                        )
                 })
         }
         (Type::Tuple(a), Type::Tuple(b)) => {
             a.types().len() == b.types().len()
-                && a.types()
-                    .zip(b.types())
-                    .all(|(a, b)| linked_type_matches(&a, &b, caller, provider))
+                && a.types().zip(b.types()).all(|(a, b)| {
+                    linked_type_matches_inner(&a, &b, caller, provider, visited, link_interface)
+                })
         }
         (Type::Variant(a), Type::Variant(b)) => {
             a.cases().len() == b.cases().len()
@@ -337,7 +463,7 @@ fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Compon
                     .all(|(a, b)| a.name == b.name && same_optional(a.ty, b.ty))
         }
         (Type::Option(a), Type::Option(b)) => {
-            linked_type_matches(&a.ty(), &b.ty(), caller, provider)
+            linked_type_matches_inner(&a.ty(), &b.ty(), caller, provider, visited, link_interface)
         }
         (Type::Result(a), Type::Result(b)) => {
             same_optional(a.ok(), b.ok()) && same_optional(a.err(), b.err())
@@ -345,26 +471,50 @@ fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Compon
         (Type::Future(a), Type::Future(b)) => same_optional(a.ty(), b.ty()),
         (Type::Stream(a), Type::Stream(b)) => same_optional(a.ty(), b.ty()),
         (Type::FixedLengthList(a), Type::FixedLengthList(b)) => {
-            a.len() == b.len() && linked_type_matches(&a.ty(), &b.ty(), caller, provider)
+            a.len() == b.len()
+                && linked_type_matches_inner(
+                    &a.ty(),
+                    &b.ty(),
+                    caller,
+                    provider,
+                    visited,
+                    link_interface,
+                )
         }
         _ => a == b,
     }
 }
 
+#[cfg(test)]
 fn linked_resource_declaration_matches(
     expected: &ComponentItem,
     actual: &ComponentItem,
     caller: &Component,
     provider: &Component,
 ) -> bool {
+    linked_resource_declaration_matches_inner(expected, actual, caller, provider, None)
+}
+
+fn linked_resource_declaration_matches_inner(
+    expected: &ComponentItem,
+    actual: &ComponentItem,
+    caller: &Component,
+    provider: &Component,
+    link_interface: Option<&str>,
+) -> bool {
     match (expected, actual) {
-        (ComponentItem::Resource(a), ComponentItem::Resource(b)) => {
-            linked_type_matches(&Type::Own(*a), &Type::Own(*b), caller, provider)
-        }
+        (ComponentItem::Resource(a), ComponentItem::Resource(b)) => linked_type_matches_inner(
+            &Type::Own(*a),
+            &Type::Own(*b),
+            caller,
+            provider,
+            &Default::default(),
+            link_interface,
+        ),
         (ComponentItem::Type(a), ComponentItem::Type(b))
             if matches!(a, Type::Own(_) | Type::Borrow(_)) =>
         {
-            linked_type_matches(a, b, caller, provider)
+            linked_type_matches_inner(a, b, caller, provider, &Default::default(), link_interface)
         }
         _ => false,
     }
@@ -882,6 +1032,7 @@ fn incompatible_link_export_components(
             format!("{export}.{name}: subscription/outlet type mismatch")
         }
     };
+    let link_interface = if require_async { import } else { export };
     for (name, item) in expected_interface.exports(engine) {
         let expected = match item.ty {
             ComponentItem::ComponentFunc(expected) => expected,
@@ -895,11 +1046,12 @@ fn incompatible_link_export_components(
                     else {
                         return Some(type_mismatch(name));
                     };
-                    if !linked_resource_declaration_matches(
+                    if !linked_resource_declaration_matches_inner(
                         &ComponentItem::Type(expected),
                         &actual,
                         expected_component,
                         actual_component,
+                        Some(link_interface),
                     ) {
                         return Some(type_mismatch(name));
                     }
@@ -913,11 +1065,12 @@ fn incompatible_link_export_components(
                 else {
                     return Some(type_mismatch(name));
                 };
-                if !linked_resource_declaration_matches(
+                if !linked_resource_declaration_matches_inner(
                     &ComponentItem::Resource(expected),
                     &actual,
                     expected_component,
                     actual_component,
+                    Some(link_interface),
                 ) {
                     return Some(type_mismatch(name));
                 }
@@ -953,7 +1106,13 @@ fn incompatible_link_export_components(
                 .map(|(_, ty)| ty)
                 .zip(actual.params().map(|(_, ty)| ty))
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, expected_component, actual_component)
+                    linked_type_matches_for_link(
+                        &expected,
+                        &actual,
+                        expected_component,
+                        actual_component,
+                        link_interface,
+                    )
                 })
             || expected.params().len() != actual.params().len()
             || expected.results().len() != actual.results().len()
@@ -961,7 +1120,13 @@ fn incompatible_link_export_components(
                 .results()
                 .zip(actual.results())
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, expected_component, actual_component)
+                    linked_type_matches_for_link(
+                        &expected,
+                        &actual,
+                        expected_component,
+                        actual_component,
+                        link_interface,
+                    )
                 })
         {
             return Some(if require_async {
@@ -1423,6 +1588,87 @@ mod tests {
             super::incompatible_call_export_components(&guest_defined, link, &provider, link),
             Some(format!("provider export type mismatch at {link}.session")),
             "a guest-defined resource cannot cross a link"
+        );
+    }
+
+    #[test]
+    fn s524_maker_resource_methods_match_holder_import() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let maker = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-maker/logic.wasm"),
+        )
+        .unwrap();
+        let holder = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-holder/logic.wasm"),
+        )
+        .unwrap();
+        assert!(super::linked_resource_methods_match(
+            &holder,
+            &maker,
+            "mods:s524-maker/api@0.1.0.counter",
+            &Default::default(),
+            Some("mods:s524-maker/api@0.1.0"),
+        ));
+        let mismatch = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-mismatch/logic.wasm"),
+        )
+        .unwrap();
+        assert!(!super::linked_resource_methods_match(
+            &mismatch,
+            &maker,
+            "mods:s524-maker/api@0.1.0.counter",
+            &Default::default(),
+            Some("mods:s524-maker/api@0.1.0"),
+        ));
+        let result = |component: &wasmtime::component::Component, imported: bool| {
+            let component_type = component.component_type();
+            let item = if imported {
+                component_type.get_import(&engine, "mods:s524-maker/api@0.1.0")
+            } else {
+                component_type.get_export(&engine, "mods:s524-maker/api@0.1.0")
+            }
+            .unwrap();
+            let ComponentItem::ComponentInstance(api) = item.ty else {
+                panic!("API is an instance")
+            };
+            let ComponentItem::ComponentFunc(func) =
+                api.get_export(&engine, "make-nested").unwrap().ty
+            else {
+                panic!("make-nested is a function")
+            };
+            func.results().next().unwrap()
+        };
+        assert!(!super::linked_type_matches_for_link(
+            &result(&mismatch, true),
+            &result(&maker, false),
+            &mismatch,
+            &maker,
+            "mods:s524-maker/api@0.1.0",
+        ));
+        assert!(super::linked_type_matches_for_link(
+            &result(&maker, false),
+            &result(&maker, false),
+            &maker,
+            &maker,
+            "mods:s524-maker/api@0.1.0",
+        ));
+        let link = "mods:s524-maker/api@0.1.0";
+        assert_eq!(
+            super::incompatible_call_export_components(&mismatch, link, &maker, link),
+            Some(format!("provider export type mismatch at {link}.counter"))
+        );
+        assert_eq!(
+            super::incompatible_call_export_components(
+                &holder,
+                "mods:s524-maker/api@0.1.0",
+                &maker,
+                "mods:s524-maker/api@0.1.0"
+            ),
+            None
         );
     }
 

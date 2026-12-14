@@ -1,5 +1,5 @@
 wit_bindgen::generate!({ path: "../../mods/s524-maker/wit", world: "s524-maker", generate_all });
-use exports::mods::s524_maker::api::{Counter as CounterRes, Guest, GuestCounter};
+use exports::mods::s524_maker::api::{Bundle, Counter as CounterRes, Guest, GuestCounter};
 use std::sync::atomic::{AtomicU32, Ordering};
 static DROPPED: AtomicU32 = AtomicU32::new(0);
 struct Counter(u32);
@@ -24,6 +24,9 @@ impl Guest for Maker {
     }
     async fn make(start: u32) -> CounterRes {
         CounterRes::new(Counter(start))
+    }
+    async fn make_nested(start: u32) -> Vec<Bundle> {
+        vec![Bundle { item: CounterRes::new(Counter(start)) }]
     }
 }
 export!(Maker);
