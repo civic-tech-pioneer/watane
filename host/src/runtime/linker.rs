@@ -1085,8 +1085,15 @@ pub(super) fn linker(
         };
         let mut interface = linker.instance(&import.to_string())?;
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::Resource(_) = item.ty {
-                link_mod_resource(&mut interface, &import.to_string(), name)?;
+            if let ComponentItem::Resource(resource) = item.ty {
+                let defining = super::linked_resource_name(component, resource)
+                    .and_then(|identity| {
+                        identity
+                            .rsplit_once('.')
+                            .map(|(interface, _)| interface.to_owned())
+                    })
+                    .unwrap_or_else(|| import.to_string());
+                link_mod_resource(&mut interface, &defining, name)?;
             }
             if let ComponentItem::ComponentFunc(func) = item.ty {
                 let import = import.clone();

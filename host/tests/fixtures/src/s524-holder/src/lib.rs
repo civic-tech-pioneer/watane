@@ -20,5 +20,13 @@ impl exports::mods::s524_holder::api::Guest for Holder {
         value
     }
     async fn empty() -> bool { HELD.with(|held| held.borrow().is_none()) }
+    async fn pass() -> u32 {
+        let counter = mods::s524_maker::api::make(11).await;
+        HELD.with(|held| *held.borrow_mut() = Some(counter));
+        let counter = HELD.with(|held| held.borrow_mut().take()).expect("counter missing");
+        let value = mods::s524_sink::api::take(counter).await;
+        assert!(HELD.with(|held| held.borrow().is_none()));
+        value
+    }
 }
 export!(Holder);
