@@ -12,6 +12,8 @@ requirement or section states the rule for a 0.1.0 mod; a note "For a 0.2.0 mod"
 
 ## 0. Capabilities
 
+Each capability has a charter (`<capability>/VISION.md`) under `VISION.md`: what belongs in it, and what belongs elsewhere.
+
 | Capability | Responsibility | Offers to the others | Code | TECHNICAL sections |
 |---|---|---|---|---|
 | [catalog](catalog/FUNCTIONAL.md) | the homes, the catalog of installed mods, their plans, installs, grants, binds and releases, and the requests of a manager | the installed mods, their links, grants and binds, read by the runtime at each call; a plan and its install for the edge and the app | `src/home.rs`, `src/catalog.rs`, `src/manage.rs` | 2.4, 3, 4, 5, 6.10 |

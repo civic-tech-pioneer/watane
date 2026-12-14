@@ -4,7 +4,8 @@
 1. `../spec/VISION.md`, `../spec/FUNCTIONAL.md`, `../spec/TECHNICAL.md`: the whole.
 2. `VISION.md`, then the indexes `FUNCTIONAL.md` and `TECHNICAL.md` here: they name the
    capabilities (`catalog`, `runtime`, `edge`, `agent`, `claude`) and what they share. Then the
-   `FUNCTIONAL.md` and `TECHNICAL.md` of each capability your work touches, in its folder. A
+   `VISION.md` (its charter: what belongs there), `FUNCTIONAL.md` and `TECHNICAL.md` of each
+   capability your work touches, in its folder. A
    `TECHNICAL n.m` citation resolves in the one document that holds section n.m (index, section 20).
 3. `../pkg/` and `../log/` specs: the types that the host uses (TECHNICAL.md section 17).
 4. Reference only, never copied: `../colos/skeleton/crates/colos-runtime`,
