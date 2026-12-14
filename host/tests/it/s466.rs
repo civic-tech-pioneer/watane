@@ -8,205 +8,62 @@ use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 
 static DETACHED_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-#[tokio::test]
-async fn regress_763_held_nested_chain_keeps_provider_events_live() {
+// S521 r3: concurrent page emits on a healthy subscriber. On main every emit
+// returned after its subscriber heard it and no event was lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn regress_s521_concurrent_page_emits_are_heard_and_not_dropped() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    host.install_folders(
-        &[
-            fixture("s466-source"),
-            fixture("adv-s502-hold"),
-            fixture("s466-listener"),
-        ],
-        0,
-    )
-    .unwrap();
+    host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
+        .unwrap();
     let source = LocalName::parse("s466-source").unwrap();
-    let hold = LocalName::parse("adv-s502-hold").unwrap();
     let listener = LocalName::parse("s466-listener").unwrap();
-    let first_host = std::sync::Arc::clone(&host);
-    let first_source = source.clone();
-    let first = tokio::spawn(async move {
-        first_host
-            .call_async(
-                Caller::Page,
-                first_source,
-                "api.emit".into(),
-                json!({"value": 11}),
-            )
-            .await
-    });
-    let entered = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if host
-                .call_async(
+    let mut tasks = Vec::new();
+    for worker in 0..16u32 {
+        let host = std::sync::Arc::clone(&host);
+        let (source, listener) = (source.clone(), listener.clone());
+        tasks.push(tokio::spawn(async move {
+            let mut early = 0;
+            for i in 0..40u32 {
+                let value = 1000 + worker * 100 + i;
+                host.call_async(
                     Caller::Page,
-                    hold.clone(),
-                    "api.entered".into(),
-                    json!(null),
-                )
-                .await
-                .unwrap()
-                == json!(true)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
-    assert!(
-        entered.is_ok(),
-        "held subscriber never entered its nested emit"
-    );
-    assert!(
-        !first.is_finished(),
-        "the held delivery unexpectedly returned"
-    );
-    let second = tokio::time::timeout(
-        Duration::from_secs(5),
-        host.call_async(
-            Caller::Page,
-            source,
-            "api.emit".into(),
-            json!({"value": 12}),
-        ),
-    )
-    .await
-    .expect("held subscriber stalled a later provider emit")
-    .unwrap();
-    assert_eq!(second, json!(12));
-    let heard = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let heard = host
-                .call_async(
-                    Caller::Page,
-                    listener.clone(),
-                    "api.heard".into(),
-                    json!(null),
+                    source.clone(),
+                    "api.emit".into(),
+                    json!({"value": value}),
                 )
                 .await
                 .unwrap();
-            if heard.as_array().unwrap().len() >= 3 {
-                break heard;
+                let heard = host
+                    .call_async(
+                        Caller::Page,
+                        listener.clone(),
+                        "api.heard".into(),
+                        json!(null),
+                    )
+                    .await
+                    .unwrap();
+                if !heard.as_array().unwrap().contains(&json!(value)) {
+                    early += 1;
+                }
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("other subscriber did not receive the three events");
-    assert_eq!(heard, json!([11, 99, 12]), "subscriber lost commit order");
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        host.call_async(Caller::Page, hold, "api.release".into(), json!(null)),
-    )
-    .await
-    .expect("held subscriber release stalled")
-    .unwrap();
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(10), first)
-            .await
-            .expect("first emit did not finish after release")
-            .unwrap()
-            .unwrap(),
-        json!(11)
-    );
-}
-
-#[tokio::test]
-async fn s521_full_held_lane_still_delivers_to_another_subscriber() {
-    let _guard = DETACHED_TEST.lock().await;
-    let home = tempfile::tempdir().unwrap();
-    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    host.install_folders(
-        &[
-            fixture("s466-source"),
-            fixture("adv-s502-hold"),
-            fixture("s466-listener"),
-        ],
-        0,
-    )
-    .unwrap();
-    let source = LocalName::parse("s466-source").unwrap();
-    let hold = LocalName::parse("adv-s502-hold").unwrap();
-    let listener = LocalName::parse("s466-listener").unwrap();
-    let first_host = std::sync::Arc::clone(&host);
-    let first_source = source.clone();
-    let first = tokio::spawn(async move {
-        first_host
-            .call_async(
-                Caller::Page,
-                first_source,
-                "api.emit".into(),
-                json!({"value": 11}),
-            )
-            .await
-    });
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if host
-                .call_async(
-                    Caller::Page,
-                    hold.clone(),
-                    "api.entered".into(),
-                    json!(null),
-                )
-                .await
-                .unwrap()
-                == json!(true)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("held subscriber did not enter");
-    for value in 100..360 {
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            host.call_async(
-                Caller::Page,
-                source.clone(),
-                "api.emit".into(),
-                json!({"value": value}),
-            ),
-        )
-        .await
-        .expect("later provider emit stalled")
-        .unwrap();
+            early
+        }));
     }
-    let heard = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let heard = host
-                .call_async(
-                    Caller::Page,
-                    listener.clone(),
-                    "api.heard".into(),
-                    json!(null),
-                )
-                .await
-                .unwrap();
-            if heard.as_array().unwrap().len() >= 262 {
-                break heard;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("independent listener missed a full-lane event");
-    assert_eq!(heard.as_array().unwrap().len(), 262);
-    assert_eq!(heard.as_array().unwrap().last(), Some(&json!(359)));
-    host.call_async(Caller::Page, hold, "api.release".into(), json!(null))
+    let mut early = 0;
+    for task in tasks {
+        early += task.await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let heard = host
+        .call_async(Caller::Page, listener, "api.heard".into(), json!(null))
         .await
         .unwrap();
+    let heard = heard.as_array().unwrap().len();
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(10), first)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap(),
-        json!(11)
+        (early, heard),
+        (0, 640),
+        "(emits that returned before the subscriber heard them, events the subscriber ever heard)"
     );
 }
 

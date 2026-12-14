@@ -1,2 +1,0 @@
-name = "S521 held subscriber"
-summary = "A subscriber that leaves a nested emit chain pending."

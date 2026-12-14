@@ -50,12 +50,6 @@ struct Effects {
     events: Vec<(LocalName, EventRecord, u8)>,
     manages: Vec<crate::manage::Effect>,
 }
-#[derive(Default)]
-struct InvokeControl {
-    cancel: Option<Arc<crate::CallInterrupt>>,
-    completion_token: Option<Arc<AtomicBool>>,
-}
-
 pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
@@ -163,7 +157,6 @@ impl Chain {
 #[derive(Clone)]
 pub(crate) struct Invocation {
     pub(crate) chain: Arc<Chain>,
-    ready_token: Arc<AtomicBool>,
     pub(crate) local: LocalName,
     pub(crate) identity: String,
     pub(crate) depth: u32,
@@ -354,21 +347,13 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
-    let (start_drainer, commit_token) = if chain.publish {
-        let (start, token) = host.events.enqueue(inv, &events, changed, true);
-        (start, Some(token))
-    } else {
-        (false, None)
-    };
+    let start_drainer = chain.publish && host.events.enqueue(inv, &events, changed);
     queued.events.extend(
         events
             .into_iter()
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
     drop(queued);
-    if let Some(token) = commit_token {
-        host.events.ready_batch(&token);
-    }
     // The root call may already have drained this job. One background worker
     // per emitter handles its later commits, away from the guest actor thread.
     if start_drainer {
@@ -1056,7 +1041,6 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     register(host, &chain);
     let invocation = Invocation {
         chain: Arc::clone(&chain),
-        ready_token: Arc::new(AtomicBool::new(false)),
         identity: identity_of(&snapshot, &local),
         local,
         depth: 0,
@@ -1066,17 +1050,8 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         origin_gen,
         via: None,
     };
-    let result = invocation.invoke_with_cancel(
-        &who,
-        &function,
-        args,
-        subscription,
-        internal,
-        InvokeControl {
-            cancel,
-            completion_token: None,
-        },
-    );
+    let result =
+        invocation.invoke_with_cancel(&who, &function, args, subscription, internal, cancel);
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -1285,15 +1260,13 @@ impl Invocation {
             return Ok(value);
         }
         let (nested, linked_interface) = self.nested_target(interface)?;
-        let result = nested.invoke(
+        nested.invoke(
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             Args::Json(args),
             false,
             false,
-        );
-        self.chain.host.events.ready_invocation(&nested);
-        result
+        )
     }
 
     pub(super) fn nested_values(
@@ -1304,14 +1277,12 @@ impl Invocation {
         cancel: Arc<crate::CallInterrupt>,
     ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
         let (nested, linked_interface) = self.nested_target(interface)?;
-        let result = nested.invoke_values(
+        nested.invoke_values(
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             values,
             cancel,
-        );
-        self.chain.host.events.ready_invocation(&nested);
-        result
+        )
     }
     fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
         let current = self
@@ -1375,7 +1346,6 @@ impl Invocation {
             })?;
         let nested = Self {
             chain: Arc::clone(&self.chain),
-            ready_token: Arc::new(AtomicBool::new(false)),
             local: provider.clone(),
             identity: target.map(|m| m.identity.clone()).unwrap_or_default(),
             depth: self.depth.saturating_add(1),
@@ -1386,14 +1356,6 @@ impl Invocation {
             via: Some(interface.clone()),
         };
         Ok((nested, linked_interface.clone()))
-    }
-
-    fn invoke_collect_responder<T>(&self, responder: &Self, invoke: impl FnOnce() -> T) -> T {
-        let result = invoke();
-        // The responder's task-return events must be ready even if the
-        // collector's surrounding chain remains held.
-        self.chain.host.events.ready_invocation(responder);
-        result
     }
 
     /// A collect of the collector's own outlet (9.4): the joined answers.
@@ -1446,7 +1408,6 @@ impl Invocation {
                 }
                 let nested = Self {
                     chain: Arc::clone(&self.chain),
-                    ready_token: Arc::new(AtomicBool::new(false)),
                     local: m.local.clone(),
                     identity: m.identity.clone(),
                     depth: self.depth.saturating_add(1),
@@ -1500,16 +1461,13 @@ impl Invocation {
                     answers.extend(list);
                     Ok(())
                 };
-                let result = self.invoke_collect_responder(&nested, || {
-                    nested.invoke(
-                        &Who::Caller(Caller::Mod(self.local.clone())),
-                        &format!("{}.{function}", link.interface),
-                        Args::Json(args.clone()),
-                        true,
-                        false,
-                    )
-                });
-                match result {
+                match nested.invoke(
+                    &Who::Caller(Caller::Mod(self.local.clone())),
+                    &format!("{}.{function}", link.interface),
+                    Args::Json(args.clone()),
+                    true,
+                    false,
+                ) {
                     Ok(Value::Array(list)) => append(list)?,
                     Ok(Value::Object(mut result)) if result.len() == 1 => {
                         match result.remove("ok") {
@@ -1550,14 +1508,7 @@ impl Invocation {
         subscription: bool,
         internal: bool,
     ) -> Result<Value, CallError> {
-        self.invoke_with_cancel(
-            caller,
-            name,
-            args,
-            subscription,
-            internal,
-            InvokeControl::default(),
-        )
+        self.invoke_with_cancel(caller, name, args, subscription, internal, None)
     }
 
     fn invoke_with_cancel(
@@ -1567,7 +1518,7 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-        control: InvokeControl,
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<Value, CallError> {
         let mark = self
             .chain
@@ -1581,13 +1532,13 @@ impl Invocation {
             .lock()
             .expect("immediate effects lock")
             .len();
-        if control.cancel.as_ref().is_some_and(|cancel| cancel.load()) {
+        if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
             return Err(CallError::new(
                 CallCode::Cancelled,
                 "page connection closed",
             ));
         }
-        let result = self.invoke_inner(caller, name, args, subscription, internal, control);
+        let result = self.invoke_inner(caller, name, args, subscription, internal, call_cancel);
         if result.is_err() {
             self.chain.rollback_immediate(immediate_mark);
             let mut log = self
@@ -1695,17 +1646,7 @@ impl Invocation {
         values: Vec<wasmtime::component::Val>,
         cancel: Arc<crate::CallInterrupt>,
     ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
-        match self.invoke_inner(
-            caller,
-            name,
-            Args::Vals(values),
-            false,
-            false,
-            InvokeControl {
-                cancel: Some(cancel),
-                completion_token: None,
-            },
-        )? {
+        match self.invoke_inner(caller, name, Args::Vals(values), false, false, Some(cancel))? {
             InvokeValue::Async {
                 identity, values, ..
             } => Ok((identity, values)),
@@ -1722,7 +1663,7 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-        control: InvokeControl,
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
@@ -1948,9 +1889,7 @@ impl Invocation {
             ..self.clone()
         };
         if compiled.async_model {
-            let frame_cancel = control
-                .cancel
-                .unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
             let param_types: Vec<_> = function.ty.params().map(|(_, ty)| ty).collect();
             let inbound = match caller {
                 Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
@@ -1975,7 +1914,6 @@ impl Invocation {
                 timer_requested: false,
                 firing_consumed: false,
                 invocation,
-                completion_token: control.completion_token,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
                 refusal: super::Refusal::new(Arc::clone(&frame_cancel)),
@@ -2111,7 +2049,7 @@ impl Invocation {
         effects.manages.extend(manages);
         if chain.publish {
             // Enqueue before releasing the mod lock; no invocation waits here.
-            let _ = host.events.enqueue(self, &events, changed, false);
+            host.events.enqueue(self, &events, changed);
         }
         effects.events.extend(
             events
@@ -2125,8 +2063,8 @@ impl Invocation {
 // Queue coordination never covers a Wasm call or a wait for a mod lock.
 #[derive(Default)]
 pub(crate) struct Deliveries {
-    pending: Arc<Mutex<Pending>>,
-    wake: Arc<Condvar>,
+    pending: Mutex<Pending>,
+    wake: Condvar,
 }
 impl std::fmt::Debug for Deliveries {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2136,34 +2074,6 @@ impl std::fmt::Debug for Deliveries {
 #[derive(Default)]
 struct Pending {
     emitters: BTreeMap<LocalName, Emitter>,
-    dispatch_active: bool,
-    subscribers: BTreeMap<LocalName, SubscriberQueue>,
-    subscriber_workers: usize,
-    next_delivery_sequence: u128,
-    #[cfg(test)]
-    after_invoke: Option<SubscriberInvokeHook>,
-}
-#[cfg(test)]
-struct SubscriberInvokeHook {
-    local: LocalName,
-    arrived: Arc<std::sync::Barrier>,
-    resume: Arc<std::sync::Barrier>,
-}
-const SUBSCRIBER_QUEUE_LIMIT: usize = 256;
-const SUBSCRIBER_WORKER_LIMIT: usize = 256;
-#[derive(Default)]
-struct SubscriberQueue {
-    work: VecDeque<SubscriberWork>,
-    active_job: Option<Arc<Job>>,
-    completion_token: Option<Arc<AtomicBool>>,
-}
-struct SubscriberWork {
-    invocation: Invocation,
-    function: String,
-    emitter: LocalName,
-    event: EventRecord,
-    sequence: u128,
-    counted: bool,
 }
 #[derive(Default)]
 struct Emitter {
@@ -2198,110 +2108,29 @@ impl Job {
 }
 struct Delivery {
     chain: Arc<Chain>,
-    sequence: u128,
     emitter: LocalName,
     event: EventRecord,
     hop: u8,
     accepted: Arc<AtomicBool>,
-    // Link candidates at commit, including disabled or ungranted subscribers.
-    // Live enabled/grant/link state is checked again at dispatch.
-    recipients: BTreeMap<LocalName, u64>,
-    ready_token: Arc<AtomicBool>,
-    // `state.commit` events must wait for the effects lock to be released,
-    // even when a detached chain's root is already ready.
-    commit_ready_token: Arc<AtomicBool>,
-    requires_commit_ready: bool,
 }
 impl Pending {
-    fn accept_subscriber(&mut self, mut work: SubscriberWork) -> Result<bool, Box<SubscriberWork>> {
-        let local = work.invocation.local.clone();
-        let job = Arc::clone(&work.invocation.chain.job);
-        let can_start = self.subscriber_workers < SUBSCRIBER_WORKER_LIMIT;
-        let lane = self.subscribers.entry(local).or_default();
-        if lane.work.len() >= SUBSCRIBER_QUEUE_LIMIT || (lane.active_job.is_none() && !can_start) {
-            return Err(Box::new(work));
-        }
-        let start = lane.active_job.is_none();
-        work.counted = start
-            || lane
-                .active_job
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &job))
-            || (lane
-                .completion_token
-                .as_ref()
-                .is_some_and(|token| token.load(Ordering::Acquire))
-                && lane.work.is_empty());
-        if work.counted {
-            job.pending.fetch_add(1, Ordering::Release);
-        }
-        if start {
-            lane.active_job = Some(job);
-            self.subscriber_workers += 1;
-        }
-        lane.work.push_back(work);
-        Ok(start)
-    }
-
-    fn take_ready(&mut self) -> Option<Delivery> {
-        if self.dispatch_active {
-            return None;
-        }
-        let mut heads: Vec<_> = self
-            .emitters
-            .iter()
-            .filter_map(|(local, emitter)| {
-                if emitter.active {
-                    return None;
-                }
-                let head = emitter.events.front()?;
-                Some((local.clone(), head.sequence))
-            })
-            .collect();
-        heads.sort_by_key(|(_, sequence)| *sequence);
-        let mut blocked: BTreeMap<LocalName, u128> = BTreeMap::new();
-        let mut selected = None;
-        for (local, _) in heads {
-            let head = self
-                .emitters
-                .get(&local)
-                .and_then(|emitter| emitter.events.front())
-                .expect("a selected emitter has a head");
-            let ready = if head.requires_commit_ready {
-                head.commit_ready_token.load(Ordering::Acquire)
-            } else {
-                head.chain.ready.load(Ordering::Acquire) || head.ready_token.load(Ordering::Acquire)
-            };
-            if !ready
-                || head.recipients.keys().any(|name| {
-                    blocked
-                        .get(name)
-                        .is_some_and(|sequence| *sequence < head.sequence)
+    fn take_ready(
+        &mut self,
+        chain: &Arc<Chain>,
+        background_emitter: Option<&LocalName>,
+    ) -> Option<Delivery> {
+        self.emitters.iter_mut().find_map(|(_local, emitter)| {
+            if emitter.active
+                || !emitter.events.front().is_some_and(|e| {
+                    e.chain.ready.load(Ordering::Acquire)
+                        && (Arc::ptr_eq(&e.chain.job, &chain.job) || background_emitter.is_some())
                 })
             {
-                for queued in &self.emitters[&local].events {
-                    for name in queued.recipients.keys() {
-                        blocked
-                            .entry(name.clone())
-                            .and_modify(|sequence: &mut u128| {
-                                *sequence = (*sequence).min(queued.sequence)
-                            })
-                            .or_insert(queued.sequence);
-                    }
-                }
-                continue;
+                return None;
             }
-            selected = Some(local);
-            break;
-        }
-        let local = selected?;
-        let emitter = self
-            .emitters
-            .get_mut(&local)
-            .expect("selected emitter is registered");
-        self.dispatch_active = true;
-        emitter.active = true;
-        emitter.events.pop_front()
+            emitter.active = true;
+            emitter.events.pop_front()
+        })
     }
 }
 struct Publication {
@@ -2310,194 +2139,8 @@ struct Publication {
     messages: Vec<(Arc<AtomicBool>, String)>,
 }
 impl Deliveries {
-    fn enqueue_subscriber(&self, work: SubscriberWork) {
-        let local = work.invocation.local.clone();
-        let mut pending = self
-            .pending
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        let start = match pending.accept_subscriber(work) {
-            Ok(start) => start,
-            Err(work) => {
-                drop(pending);
-                eprintln!(
-                    "watane: event {}.{} sequence {} from {} to {} failed: limit: subscriber delivery queue full",
-                    work.event.interface, work.event.function, work.sequence, work.emitter, local
-                );
-                return;
-            }
-        };
-        drop(pending);
-        if start {
-            let worker_local = local.clone();
-            let worker_pending = Arc::clone(&self.pending);
-            let worker_wake = Arc::clone(&self.wake);
-            if let Err(error) = std::thread::Builder::new()
-                .name("watane-subscriber".into())
-                .spawn(move || {
-                    Self::run_subscriber(worker_pending, worker_wake, &worker_local);
-                })
-            {
-                eprintln!(
-                    "watane: could not start subscriber delivery worker for {local}: {error}"
-                );
-                let mut pending = self
-                    .pending
-                    .lock()
-                    .expect("lock poisoned: another thread panicked while holding it");
-                if let Some(lane) = pending.subscribers.get_mut(&local) {
-                    for dropped in lane.work.drain(..) {
-                        if dropped.counted {
-                            dropped
-                                .invocation
-                                .chain
-                                .job
-                                .pending
-                                .fetch_sub(1, Ordering::Release);
-                        }
-                    }
-                    lane.active_job = None;
-                }
-                pending.subscriber_workers -= 1;
-                self.wake.notify_all();
-            }
-        }
-    }
-
-    fn run_subscriber(pending_queue: Arc<Mutex<Pending>>, wake: Arc<Condvar>, local: &LocalName) {
-        loop {
-            let completion = Arc::new(AtomicBool::new(false));
-            let work = {
-                let mut pending = pending_queue
-                    .lock()
-                    .expect("lock poisoned: another thread panicked while holding it");
-                let lane = pending
-                    .subscribers
-                    .get_mut(local)
-                    .expect("worker lane registered");
-                match lane.work.pop_front() {
-                    Some(work) => {
-                        lane.active_job = Some(Arc::clone(&work.invocation.chain.job));
-                        lane.completion_token = Some(Arc::clone(&completion));
-                        work
-                    }
-                    None => {
-                        lane.active_job = None;
-                        lane.completion_token = None;
-                        pending.subscriber_workers -= 1;
-                        return;
-                    }
-                }
-            };
-            let subscriber = Arc::clone(&work.invocation.chain);
-            let host = Arc::clone(&subscriber.host);
-            let result = work.invocation.invoke_with_cancel(
-                &Who::Caller(Caller::Mod(work.emitter.clone())),
-                &work.function,
-                Args::Json(work.event.args.clone()),
-                true,
-                false,
-                InvokeControl {
-                    cancel: None,
-                    completion_token: Some(Arc::clone(&completion)),
-                },
-            );
-            #[cfg(test)]
-            {
-                let hook = {
-                    let mut pending = pending_queue
-                        .lock()
-                        .expect("lock poisoned: another thread panicked while holding it");
-                    if pending
-                        .after_invoke
-                        .as_ref()
-                        .is_some_and(|hook| hook.local == *local)
-                    {
-                        pending.after_invoke.take()
-                    } else {
-                        None
-                    }
-                };
-                if let Some(hook) = hook {
-                    hook.arrived.wait();
-                    hook.resume.wait();
-                }
-            }
-            // Sync exports and refusals that exit before actor admission have
-            // no actor reply to mark the token.
-            completion.store(true, Ordering::Release);
-            take_and_apply(&host, &subscriber, result.is_ok());
-            let manages = std::mem::take(
-                &mut subscriber
-                    .effects
-                    .lock()
-                    .expect("lock poisoned: another thread panicked while holding it")
-                    .manages,
-            );
-            host.apply_manage(manages);
-            host.events.ready(&subscriber);
-            if let Err(error) = result {
-                let code = if error.message.starts_with("subscription returned ") {
-                    super::linker::refusal_case(error.code).to_owned()
-                } else {
-                    format!("{:?}", error.code)
-                };
-                eprintln!(
-                    "watane: event {}.{} from {} to {} failed: {code}: {}",
-                    work.event.interface, work.event.function, work.emitter, local, error.message
-                );
-            }
-            let job = Arc::clone(&subscriber.job);
-            let counted = work.counted;
-            // Dispatch follow-on events while the task still holds Host,
-            // then release every worker Host reference before waking its caller.
-            host.events
-                .drain(&host, &subscriber, Some(&work.emitter), false);
-            drop(work);
-            drop(subscriber);
-            drop(host);
-            let _pending = pending_queue
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
-            if counted {
-                job.pending.fetch_sub(1, Ordering::Release);
-            }
-            wake.notify_all();
-        }
-    }
-
-    fn enqueue(
-        &self,
-        invocation: &Invocation,
-        events: &[EventRecord],
-        changed: bool,
-        commit_batch: bool,
-    ) -> (bool, Arc<AtomicBool>) {
+    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) -> bool {
         let chain = &invocation.chain;
-        let recipients: Vec<_> = {
-            let catalog = chain
-                .host
-                .catalog
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
-            events
-                .iter()
-                .map(|event| {
-                    catalog
-                        .mods
-                        .iter()
-                        .filter(|m| {
-                            m.links.iter().any(|link| {
-                                matches!(link.kind, LinkKind::Subscribe)
-                                    && link.provider.as_ref() == Some(&invocation.local)
-                                    && link.provider_interface.as_ref() == Some(&event.interface)
-                            })
-                        })
-                        .filter_map(|m| catalog.install_of(&m.local).map(|g| (m.local.clone(), g)))
-                        .collect::<BTreeMap<_, _>>()
-                })
-                .collect()
-        };
         let mut pending = self
             .pending
             .lock()
@@ -2505,16 +2148,13 @@ impl Deliveries {
         // `finish` sets ready under this same lock. A detached commit cannot
         // miss the root drain by racing its last check of the queue.
         let detached = chain.ready.load(Ordering::Acquire);
-        let first_sequence = pending.next_delivery_sequence;
-        pending.next_delivery_sequence += events.len() as u128;
-        let commit_ready_token = Arc::new(AtomicBool::new(false));
         let emitter = pending
             .emitters
             .entry(invocation.local.clone())
             .or_default();
         let mut messages = Vec::new();
         chain.job.pending.fetch_add(events.len(), Ordering::Release);
-        for ((index, event), recipients) in events.iter().enumerate().zip(recipients) {
+        for event in events {
             let accepted = Arc::new(AtomicBool::new(false));
             messages.push((
                 Arc::clone(&accepted),
@@ -2522,15 +2162,10 @@ impl Deliveries {
             ));
             emitter.events.push_back(Delivery {
                 chain: Arc::clone(chain),
-                sequence: first_sequence + index as u128,
                 emitter: invocation.local.clone(),
                 event: event.clone(),
                 hop: invocation.hop,
                 accepted,
-                recipients,
-                ready_token: Arc::clone(&invocation.ready_token),
-                commit_ready_token: Arc::clone(&commit_ready_token),
-                requires_commit_ready: commit_batch,
             });
         }
         if changed {
@@ -2557,16 +2192,7 @@ impl Deliveries {
             false
         };
         self.wake.notify_all();
-        (start_drainer, commit_ready_token)
-    }
-
-    fn ready_batch(&self, token: &Arc<AtomicBool>) {
-        let _pending = self
-            .pending
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        token.store(true, Ordering::Release);
-        self.wake.notify_all();
+        start_drainer
     }
 
     fn drainer_failed(&self, local: &LocalName) {
@@ -2596,7 +2222,7 @@ impl Deliveries {
                     }
                 }
             };
-            self.drain(host, &chain, Some(local), true);
+            self.drain(host, &chain, Some(local));
         }
     }
 
@@ -2609,15 +2235,6 @@ impl Deliveries {
         self.wake.notify_all();
     }
 
-    fn ready_invocation(&self, invocation: &Invocation) {
-        let _pending = self
-            .pending
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        invocation.ready_token.store(true, Ordering::Release);
-        self.wake.notify_all();
-    }
-
     fn finish(&self, host: &Host, chain: &Arc<Chain>) {
         let pending = self
             .pending
@@ -2627,16 +2244,10 @@ impl Deliveries {
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
         drop(pending);
-        self.drain(host, chain, None, false);
+        self.drain(host, chain, None);
     }
 
-    fn drain(
-        &self,
-        host: &Host,
-        chain: &Arc<Chain>,
-        background_emitter: Option<&LocalName>,
-        detached: bool,
-    ) {
+    fn drain(&self, host: &Host, chain: &Arc<Chain>, background_emitter: Option<&LocalName>) {
         let mut pending = self
             .pending
             .lock()
@@ -2687,28 +2298,17 @@ impl Deliveries {
                 }
             }
             self.wake.notify_all();
-            if !detached && chain.job.published() {
+            if chain.job.published() {
                 return;
             }
             // This chain's deliveries are done, but an earlier call of the same mod
             // still owns the queue head. Its unfinished event batch must not hold
             // this call's reply; a changed-only batch can publish out of order.
-            if !detached && chain.job.complete() {
+            if chain.job.complete() {
                 return;
             }
-            if detached
-                && pending
-                    .emitters
-                    .values()
-                    .all(|emitter| emitter.events.is_empty())
-            {
-                return;
-            }
-            let next = pending.take_ready();
+            let next = pending.take_ready(chain, background_emitter);
             let Some(delivery) = next else {
-                if background_emitter.is_some() && !detached {
-                    return;
-                }
                 pending = self
                     .wake
                     .wait(pending)
@@ -2726,7 +2326,6 @@ impl Deliveries {
                 .get_mut(&delivery.emitter)
                 .expect("a delivery names a registered emitter")
                 .active = false;
-            pending.dispatch_active = false;
             delivery.chain.job.pending.fetch_sub(1, Ordering::Release);
             self.wake.notify_all();
         }
@@ -2748,12 +2347,11 @@ fn process(delivery: &Delivery) {
         return;
     }
     delivery.accepted.store(true, Ordering::Release);
-    let current = Arc::new(
-        host.catalog
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .clone(),
-    );
+    let current = host
+        .catalog
+        .lock()
+        .expect("lock poisoned: another thread panicked while holding it")
+        .clone();
     let mut subscribers: Vec<_> = current
         .mods
         .iter()
@@ -2761,12 +2359,6 @@ fn process(delivery: &Delivery) {
         .collect();
     subscribers.sort_by(|a, b| a.local.cmp(&b.local));
     for m in subscribers {
-        let Some(&generation) = delivery.recipients.get(&m.local) else {
-            continue;
-        };
-        if current.install_of(&m.local) != Some(generation) {
-            continue;
-        }
         for link in m.links.iter().filter(|l| {
             matches!(l.kind, LinkKind::Subscribe)
                 && l.provider.as_ref() == Some(emitter)
@@ -2781,7 +2373,7 @@ fn process(delivery: &Delivery) {
             job.deliveries.store(count + 1, Ordering::Relaxed);
             let subscriber = Arc::new(Chain {
                 host: Arc::clone(host),
-                snapshot: Arc::clone(&current),
+                snapshot: Arc::new(current.clone()),
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
                 publish: true,
@@ -2803,7 +2395,6 @@ fn process(delivery: &Delivery) {
             register(host, &subscriber);
             let invocation = Invocation {
                 chain: Arc::clone(&subscriber),
-                ready_token: Arc::new(AtomicBool::new(false)),
                 local: m.local.clone(),
                 identity: m.identity.clone(),
                 depth: 0,
@@ -2813,14 +2404,36 @@ fn process(delivery: &Delivery) {
                 origin_gen: current.install_of(&m.local),
                 via: None,
             };
-            host.events.enqueue_subscriber(SubscriberWork {
-                invocation,
-                function: format!("{}.{}", link.interface, event.function),
-                emitter: emitter.clone(),
-                event: event.clone(),
-                sequence: delivery.sequence,
-                counted: false,
-            });
+            let result = invocation.invoke(
+                &Who::Caller(Caller::Mod(emitter.clone())),
+                &format!("{}.{}", link.interface, event.function),
+                Args::Json(event.args.clone()),
+                true,
+                false,
+            );
+            take_and_apply(host, &subscriber, result.is_ok());
+            // The effects of a delivery apply after its invoke (6.10).
+            let manages = std::mem::take(
+                &mut subscriber
+                    .effects
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it")
+                    .manages,
+            );
+            host.apply_manage(manages);
+            // Nested calls have also released their locks before these events run.
+            host.events.ready(&subscriber);
+            if let Err(error) = result {
+                let code = if error.message.starts_with("subscription returned ") {
+                    super::linker::refusal_case(error.code).to_owned()
+                } else {
+                    format!("{:?}", error.code)
+                };
+                eprintln!(
+                    "watane: event {}.{} from {emitter} to {} failed: {code}: {}",
+                    event.interface, event.function, m.local, error.message
+                );
+            }
         }
     }
 }
@@ -2833,1091 +2446,13 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn adv_s521_first_successor_after_invoke_keeps_page_job_pending() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let previous = test_chain(&host, Vec::new());
-        let page = test_chain(&host, Vec::new());
-        let listener = LocalName::parse("listener").unwrap();
-        let work = SubscriberWork {
-            invocation: Invocation {
-                chain: Arc::clone(&page),
-                ready_token: Arc::new(AtomicBool::new(false)),
-                local: listener.clone(),
-                identity: "local/listener".into(),
-                depth: 0,
-                hop: 0,
-                link: false,
-                origin: "local/listener".into(),
-                origin_gen: None,
-                via: None,
-            },
-            function: "changes.ping".into(),
-            emitter: LocalName::parse("source").unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            sequence: 1,
-            counted: false,
-        };
-        let mut pending = Pending {
-            subscriber_workers: 1,
-            ..Pending::default()
-        };
-        pending.subscribers.insert(
-            listener.clone(),
-            SubscriberQueue {
-                work: VecDeque::new(),
-                active_job: Some(Arc::clone(&previous.job)),
-                completion_token: Some(Arc::new(AtomicBool::new(true))),
-            },
-        );
-        assert_eq!(pending.accept_subscriber(work).ok(), Some(false));
-        let admitted = pending
-            .subscribers
-            .get(&listener)
-            .unwrap()
-            .work
-            .front()
-            .unwrap();
-        assert!(
-            admitted.counted,
-            "first successor was uncounted after the old invoke ended"
-        );
-        assert_eq!(page.job.pending.load(Ordering::Acquire), 2);
-        page.job.pending.fetch_sub(1, Ordering::Release);
-        assert!(
-            !page.job.complete(),
-            "page job returned before its first delivery"
-        );
-    }
-
-    #[tokio::test]
-    async fn s521_actor_completion_counts_delivery_before_worker_wakes() {
-        use serde_json::json;
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
-        host.install_folders(
-            &[fixtures.join("s466-source"), fixtures.join("s466-listener")],
-            0,
-        )
-        .unwrap();
-        let source = LocalName::parse("s466-source").unwrap();
-        let listener = LocalName::parse("s466-listener").unwrap();
-        let arrived = Arc::new(std::sync::Barrier::new(2));
-        let resume = Arc::new(std::sync::Barrier::new(2));
-        host.events.pending.lock().unwrap().after_invoke = Some(SubscriberInvokeHook {
-            local: listener.clone(),
-            arrived: Arc::clone(&arrived),
-            resume: Arc::clone(&resume),
-        });
-        let first_host = Arc::clone(&host);
-        let first_source = source.clone();
-        let first = tokio::spawn(async move {
-            first_host
-                .call_async(
-                    crate::Caller::Page,
-                    first_source,
-                    "api.emit".into(),
-                    json!({"value": 11}),
-                )
-                .await
-        });
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            tokio::task::spawn_blocking(move || arrived.wait()),
-        )
-        .await
-        .expect("subscriber invoke did not complete")
-        .unwrap();
-        let later_host = Arc::clone(&host);
-        let later_source = source.clone();
-        let mut later = tokio::spawn(async move {
-            later_host
-                .call_async(
-                    crate::Caller::Page,
-                    later_source,
-                    "api.emit".into(),
-                    json!({"value": 12}),
-                )
-                .await
-        });
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let queued = host
-                    .events
-                    .pending
-                    .lock()
-                    .unwrap()
-                    .subscribers
-                    .get(&listener)
-                    .is_some_and(|lane| !lane.work.is_empty());
-                if queued {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("later event did not reach subscriber lane");
-        let early = tokio::time::timeout(Duration::from_millis(200), &mut later).await;
-        tokio::task::spawn_blocking(move || resume.wait())
-            .await
-            .unwrap();
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(10), first)
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap(),
-            json!(11)
-        );
-        let returned_early = early.is_ok();
-        let later_result = match early {
-            Ok(result) => result,
-            Err(_) => tokio::time::timeout(Duration::from_secs(10), later)
-                .await
-                .unwrap(),
-        };
-        assert_eq!(later_result.unwrap().unwrap(), json!(12));
-        assert!(
-            !returned_early,
-            "page returned before its first queued delivery"
-        );
-        assert_eq!(
-            host.call_async(
-                crate::Caller::Page,
-                listener,
-                "api.heard".into(),
-                Value::Null
-            )
-            .await
-            .unwrap(),
-            json!([11, 12])
-        );
-    }
-
-    #[tokio::test]
-    async fn s521_subscriber_linked_after_commit_gets_no_old_event() {
-        use serde_json::json;
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
-        host.install_folders(&[fixtures.join("s466-source")], 0)
-            .unwrap();
-        let source = LocalName::parse("s466-source").unwrap();
-        let listener = LocalName::parse("s466-listener").unwrap();
-        let chain = test_chain(&host, Vec::new());
-        let invocation = Invocation {
-            chain: Arc::clone(&chain),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            local: source.clone(),
-            identity: "local/s466-source".into(),
-            depth: 0,
-            hop: 0,
-            link: false,
-            origin: "local/s466-source".into(),
-            origin_gen: None,
-            via: None,
-        };
-        let event = EventRecord {
-            interface: "mods:s466-source/changes@0.1.0".parse().unwrap(),
-            function: "counted".into(),
-            args: json!({"value": 11}),
-        };
-        host.events.enqueue(&invocation, &[event], false, false);
-        assert!(
-            host.events.pending.lock().unwrap().emitters[&source].events[0]
-                .recipients
-                .is_empty()
-        );
-        host.install_folders(&[fixtures.join("s466-listener")], 0)
-            .unwrap();
-        host.events.finish(&host, &chain);
-        assert_eq!(
-            host.call_async(
-                crate::Caller::Page,
-                listener.clone(),
-                "api.heard".into(),
-                Value::Null
-            )
-            .await
-            .unwrap(),
-            json!([])
-        );
-        host.call_async(
-            crate::Caller::Page,
-            source,
-            "api.emit".into(),
-            json!({"value": 12}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            host.call_async(
-                crate::Caller::Page,
-                listener,
-                "api.heard".into(),
-                Value::Null
-            )
-            .await
-            .unwrap(),
-            json!([12])
-        );
-    }
-
-    #[tokio::test]
-    async fn s521_reinstalled_subscriber_does_not_inherit_old_event() {
-        use serde_json::json;
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
-        host.install_folders(
-            &[fixtures.join("s466-source"), fixtures.join("s466-listener")],
-            0,
-        )
-        .unwrap();
-        let source = LocalName::parse("s466-source").unwrap();
-        let listener = LocalName::parse("s466-listener").unwrap();
-        let old_generation = host.catalog.lock().unwrap().install_of(&listener).unwrap();
-        let chain = test_chain(&host, Vec::new());
-        let invocation = Invocation {
-            chain: Arc::clone(&chain),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            local: source.clone(),
-            identity: "local/s466-source".into(),
-            depth: 0,
-            hop: 0,
-            link: false,
-            origin: "local/s466-source".into(),
-            origin_gen: None,
-            via: None,
-        };
-        let event = EventRecord {
-            interface: "mods:s466-source/changes@0.1.0".parse().unwrap(),
-            function: "counted".into(),
-            args: json!({"value": 11}),
-        };
-        host.events.enqueue(&invocation, &[event], false, false);
-        assert_eq!(
-            host.events.pending.lock().unwrap().emitters[&source].events[0].recipients[&listener],
-            old_generation
-        );
-        host.remove(&listener, false).unwrap();
-        host.install_folders(&[fixtures.join("s466-listener")], 0)
-            .unwrap();
-        assert_ne!(
-            host.catalog.lock().unwrap().install_of(&listener),
-            Some(old_generation)
-        );
-        host.events.finish(&host, &chain);
-        assert_eq!(
-            host.call_async(
-                crate::Caller::Page,
-                listener.clone(),
-                "api.heard".into(),
-                Value::Null
-            )
-            .await
-            .unwrap(),
-            json!([])
-        );
-        host.call_async(
-            crate::Caller::Page,
-            source,
-            "api.emit".into(),
-            json!({"value": 12}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            host.call_async(
-                crate::Caller::Page,
-                listener,
-                "api.heard".into(),
-                Value::Null
-            )
-            .await
-            .unwrap(),
-            json!([12])
-        );
-    }
-
-    #[test]
-    fn s521_subscriber_admission_bounds_workers_and_lanes() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let chain = test_chain(&host, Vec::new());
-        let work = |subscriber: &str| SubscriberWork {
-            invocation: Invocation {
-                chain: Arc::clone(&chain),
-                ready_token: Arc::new(AtomicBool::new(false)),
-                local: LocalName::parse(subscriber).unwrap(),
-                identity: format!("local/{subscriber}"),
-                depth: 0,
-                hop: 0,
-                link: false,
-                origin: format!("local/{subscriber}"),
-                origin_gen: None,
-                via: None,
-            },
-            function: "changes.ping".into(),
-            emitter: LocalName::parse("source").unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            sequence: 0,
-            counted: false,
-        };
-        let mut pending = Pending {
-            subscriber_workers: SUBSCRIBER_WORKER_LIMIT - 1,
-            ..Pending::default()
-        };
-        assert_eq!(
-            pending.accept_subscriber(work("worker-256")).ok(),
-            Some(true)
-        );
-        assert_eq!(pending.subscriber_workers, 256);
-        drop(pending.accept_subscriber(work("worker-257")).unwrap_err());
-        assert_eq!(pending.subscriber_workers, 256);
-
-        let held = LocalName::parse("held").unwrap();
-        pending.subscribers.insert(
-            held.clone(),
-            SubscriberQueue {
-                work: std::iter::repeat_with(|| work("held"))
-                    .take(SUBSCRIBER_QUEUE_LIMIT)
-                    .collect(),
-                active_job: Some(Arc::clone(&chain.job)),
-                completion_token: None,
-            },
-        );
-        let listener = LocalName::parse("listener").unwrap();
-        pending.subscribers.insert(
-            listener.clone(),
-            SubscriberQueue {
-                work: VecDeque::new(),
-                active_job: Some(Arc::clone(&chain.job)),
-                completion_token: None,
-            },
-        );
-        drop(pending.accept_subscriber(work("held")).unwrap_err());
-        assert_eq!(pending.subscribers.get(&held).unwrap().work.len(), 256);
-        assert_eq!(
-            pending.accept_subscriber(work("listener")).ok(),
-            Some(false)
-        );
-        assert_eq!(pending.subscribers.get(&listener).unwrap().work.len(), 1);
-        assert_eq!(pending.subscriber_workers, 256);
-    }
-
-    #[test]
-    fn s521_nested_readiness_is_scoped_to_one_invocation() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let chain = test_chain(&host, Vec::new());
-        let local = LocalName::parse("emitter").unwrap();
-        let invocation = |token| Invocation {
-            chain: Arc::clone(&chain),
-            ready_token: token,
-            local: local.clone(),
-            identity: "local/emitter".into(),
-            depth: 1,
-            hop: 0,
-            link: true,
-            origin: "local/emitter".into(),
-            origin_gen: None,
-            via: None,
-        };
-        let first = invocation(Arc::new(AtomicBool::new(false)));
-        let second = invocation(Arc::new(AtomicBool::new(false)));
-        let delivery = |invocation: &Invocation| Delivery {
-            chain: Arc::clone(&chain),
-            sequence: 0,
-            emitter: local.clone(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::new(),
-            ready_token: Arc::clone(&invocation.ready_token),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        {
-            let mut pending = host.events.pending.lock().unwrap();
-            let events = &mut pending.emitters.entry(local.clone()).or_default().events;
-            events.push_back(delivery(&first));
-            events.push_back(delivery(&second))
-        };
-        host.events.ready_invocation(&first);
-        let mut pending = host.events.pending.lock().unwrap();
-        assert!(pending.take_ready().is_some());
-        pending.emitters.get_mut(&local).unwrap().active = false;
-        pending.dispatch_active = false;
-        assert!(pending.take_ready().is_none());
-        assert!(!second.ready_token.load(Ordering::Acquire));
-    }
-
-    #[test]
-    fn adv_s521_two_emitters_keep_one_subscribers_commit_order() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let chain = test_chain(&host, Vec::new());
-        chain.ready.store(true, Ordering::Release);
-        let earlier = LocalName::parse("z-emitter").unwrap();
-        let later = LocalName::parse("a-emitter").unwrap();
-        let delivery = |emitter: LocalName, sequence| Delivery {
-            chain: Arc::clone(&chain),
-            sequence,
-            emitter,
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::new(),
-            ready_token: Arc::new(AtomicBool::new(true)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        // Enqueue in commit order, then drain once both heads are ready.
-        pending
-            .emitters
-            .entry(earlier.clone())
-            .or_default()
-            .events
-            .push_back(delivery(earlier.clone(), 0));
-        pending
-            .emitters
-            .entry(later.clone())
-            .or_default()
-            .events
-            .push_back(delivery(later, 1));
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            earlier,
-            "one subscriber must see the earlier commit before the later one"
-        );
-    }
-
-    #[test]
-    fn s521_later_job_dispatches_earlier_foreign_emitter_first() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let earlier = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        let make = |chain: Arc<Chain>, emitter: &str, sequence| Delivery {
-            chain,
-            sequence,
-            emitter: LocalName::parse(emitter).unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::from([(LocalName::parse("shared-listener").unwrap(), 1)]),
-            ready_token: Arc::new(AtomicBool::new(true)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        pending
-            .emitters
-            .entry(LocalName::parse("z-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(Arc::clone(&earlier), "z-emitter", 0));
-        pending
-            .emitters
-            .entry(LocalName::parse("a-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(Arc::clone(&later), "a-emitter", 1));
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            LocalName::parse("z-emitter").unwrap()
-        );
-        pending
-            .emitters
-            .get_mut(&LocalName::parse("z-emitter").unwrap())
-            .unwrap()
-            .active = false;
-        pending.dispatch_active = false;
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            LocalName::parse("a-emitter").unwrap()
-        );
-    }
-
-    #[test]
-    fn s521_unready_earlier_emitter_keeps_commit_order() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let chain = test_chain(&host, Vec::new());
-        let earlier = LocalName::parse("z-emitter").unwrap();
-        let later = LocalName::parse("a-emitter").unwrap();
-        let delivery = |emitter: LocalName, sequence, ready| Delivery {
-            chain: Arc::clone(&chain),
-            sequence,
-            emitter,
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::from([(LocalName::parse("shared-listener").unwrap(), 1)]),
-            ready_token: Arc::new(AtomicBool::new(ready)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        pending
-            .emitters
-            .entry(earlier.clone())
-            .or_default()
-            .events
-            .push_back(delivery(earlier, 0, false));
-        pending
-            .emitters
-            .entry(later.clone())
-            .or_default()
-            .events
-            .push_back(delivery(later.clone(), 1, true));
-        assert!(pending.take_ready().is_none());
-        assert_eq!(pending.emitters.get(&later).unwrap().events.len(), 1);
-    }
-
-    #[test]
-    fn adv_s521_non_head_event_reordered_for_shared_subscriber() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let held = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        later.ready.store(true, Ordering::Release);
-        let held_token = Arc::new(AtomicBool::new(false));
-        let make =
-            |chain: Arc<Chain>, local: &str, sequence, subscriber: &str, token: Arc<AtomicBool>| {
-                Delivery {
-                    chain,
-                    sequence,
-                    emitter: LocalName::parse(local).unwrap(),
-                    event: EventRecord {
-                        interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                        function: "ping".into(),
-                        args: Value::Null,
-                    },
-                    hop: 0,
-                    accepted: Arc::new(AtomicBool::new(false)),
-                    recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
-                    ready_token: token,
-                    commit_ready_token: Arc::new(AtomicBool::new(false)),
-                    requires_commit_ready: false,
-                }
-            };
-        let mut pending = Pending::default();
-        let x = pending
-            .emitters
-            .entry(LocalName::parse("x-emitter").unwrap())
-            .or_default();
-        x.events.push_back(make(
-            Arc::clone(&held),
-            "x-emitter",
-            0,
-            "listener-b",
-            Arc::clone(&held_token),
-        ));
-        x.events.push_back(make(
-            Arc::clone(&held),
-            "x-emitter",
-            1,
-            "listener-a",
-            Arc::clone(&held_token),
-        ));
-        pending
-            .emitters
-            .entry(LocalName::parse("y-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(
-                later,
-                "y-emitter",
-                2,
-                "listener-a",
-                Arc::new(AtomicBool::new(false)),
-            ));
-        let taken = pending.take_ready().map(|d| (d.emitter, d.sequence));
-        assert!(
-            taken.is_none(),
-            "listener-a would hear commit {taken:?} before x-emitter's commit 1"
-        );
-    }
-
-    #[test]
-    fn s521_later_queued_event_does_not_block_earlier_disjoint_commit() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let held = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        later.ready.store(true, Ordering::Release);
-        let make = |chain: Arc<Chain>, local: &str, sequence, subscriber: &str| Delivery {
-            chain,
-            sequence,
-            emitter: LocalName::parse(local).unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        let x = pending
-            .emitters
-            .entry(LocalName::parse("x-emitter").unwrap())
-            .or_default();
-        x.events
-            .push_back(make(Arc::clone(&held), "x-emitter", 0, "listener-a"));
-        x.events.push_back(make(held, "x-emitter", 2, "listener-b"));
-        pending
-            .emitters
-            .entry(LocalName::parse("y-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(later, "y-emitter", 1, "listener-b"));
-        assert_eq!(
-            pending.take_ready().map(|d| (d.emitter, d.sequence)),
-            Some((LocalName::parse("y-emitter").unwrap(), 1)),
-            "B's earlier commit was blocked by X's later queued event"
-        );
-    }
-
-    #[test]
-    fn adv_s521_disjoint_subscriber_progresses_past_unready_head() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let held = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        later.ready.store(true, Ordering::Release);
-        let make = |chain: Arc<Chain>, local: &str, sequence, subscriber: &str| Delivery {
-            chain,
-            sequence,
-            emitter: LocalName::parse(local).unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        pending
-            .emitters
-            .entry(LocalName::parse("x-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(held, "x-emitter", 0, "listener-a"));
-        pending
-            .emitters
-            .entry(LocalName::parse("y-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(Arc::clone(&later), "y-emitter", 1, "listener-b"));
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            LocalName::parse("y-emitter").unwrap(),
-            "an unready event for A blocked an independent delivery to B"
-        );
-    }
-
-    #[test]
-    fn adv_s521_disjoint_subscriber_progresses_past_ready_foreign_head() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let earlier = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        earlier.ready.store(true, Ordering::Release);
-        later.ready.store(true, Ordering::Release);
-        let make = |chain: Arc<Chain>, local: &str, sequence, subscriber: &str| Delivery {
-            chain,
-            sequence,
-            emitter: LocalName::parse(local).unwrap(),
-            event: EventRecord {
-                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                function: "ping".into(),
-                args: Value::Null,
-            },
-            hop: 0,
-            accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::from([(LocalName::parse(subscriber).unwrap(), 1)]),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
-        };
-        let mut pending = Pending::default();
-        pending
-            .emitters
-            .entry(LocalName::parse("x-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(earlier, "x-emitter", 0, "listener-a"));
-        pending
-            .emitters
-            .entry(LocalName::parse("y-emitter").unwrap())
-            .or_default()
-            .events
-            .push_back(make(Arc::clone(&later), "y-emitter", 1, "listener-b"));
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            LocalName::parse("x-emitter").unwrap()
-        );
-        pending
-            .emitters
-            .get_mut(&LocalName::parse("x-emitter").unwrap())
-            .unwrap()
-            .active = false;
-        pending.dispatch_active = false;
-        assert_eq!(
-            pending.take_ready().unwrap().emitter,
-            LocalName::parse("y-emitter").unwrap()
-        );
-    }
-
-    #[test]
-    fn s521_detached_commit_batch_waits_for_effects_release() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let earlier = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        earlier.ready.store(true, Ordering::Release);
-        let early_local = LocalName::parse("z-emitter").unwrap();
-        let late_local = LocalName::parse("a-emitter").unwrap();
-        let commit_token = Arc::new(AtomicBool::new(false));
-        let make =
-            |chain: Arc<Chain>, emitter: LocalName, sequence, token: Arc<AtomicBool>| Delivery {
-                chain,
-                sequence,
-                emitter,
-                event: EventRecord {
-                    interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-                    function: "ping".into(),
-                    args: Value::Null,
-                },
-                hop: 0,
-                accepted: Arc::new(AtomicBool::new(false)),
-                recipients: BTreeMap::from([(LocalName::parse("shared-listener").unwrap(), 1)]),
-                ready_token: Arc::new(AtomicBool::new(false)),
-                commit_ready_token: token,
-                requires_commit_ready: true,
-            };
-        {
-            let mut pending = host.events.pending.lock().unwrap();
-            pending
-                .emitters
-                .entry(early_local.clone())
-                .or_default()
-                .events
-                .push_back(make(
-                    Arc::clone(&earlier),
-                    early_local.clone(),
-                    0,
-                    Arc::clone(&commit_token),
-                ));
-            pending
-                .emitters
-                .entry(late_local.clone())
-                .or_default()
-                .events
-                .push_back(make(
-                    Arc::clone(&later),
-                    late_local.clone(),
-                    1,
-                    Arc::new(AtomicBool::new(true)),
-                ));
-            assert!(pending.take_ready().is_none())
-        };
-        host.events.ready_batch(&commit_token);
-        let mut pending = host.events.pending.lock().unwrap();
-        assert_eq!(pending.take_ready().unwrap().emitter, early_local);
-        assert!(
-            earlier.ready.load(Ordering::Acquire),
-            "the root has already returned"
-        );
-        pending.emitters.get_mut(&early_local).unwrap().active = false;
-        pending.dispatch_active = false;
-        assert_eq!(pending.take_ready().unwrap().emitter, late_local);
-    }
-
-    #[test]
-    fn s521_collect_responder_return_releases_held_chain_event() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let held = test_chain(&host, Vec::new());
-        let later = test_chain(&host, Vec::new());
-        let inv = |chain: &Arc<Chain>, name: &str| Invocation {
-            chain: Arc::clone(chain),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            local: LocalName::parse(name).unwrap(),
-            identity: format!("local/{name}"),
-            depth: 1,
-            hop: 0,
-            link: false,
-            origin: format!("local/{name}"),
-            origin_gen: None,
-            via: None,
-        };
-        let collector = inv(&held, "collector");
-        let responder = inv(&held, "responder");
-        let event = EventRecord {
-            interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-            function: "ping".into(),
-            args: Value::Null,
-        };
-        collector.invoke_collect_responder(&responder, || {
-            host.events
-                .enqueue(&responder, std::slice::from_ref(&event), false, false);
-        });
-        host.events
-            .pending
-            .lock()
-            .unwrap()
-            .emitters
-            .get_mut(&responder.local)
-            .unwrap()
-            .events
-            .front_mut()
-            .unwrap()
-            .recipients
-            .insert(LocalName::parse("shared-listener").unwrap(), 1);
-        assert!(!held.ready.load(Ordering::Acquire));
-        let response_local = responder.local.clone();
-        let background_host = Arc::clone(&host);
-        let background_chain = Arc::clone(&held);
-        let background = std::thread::spawn(move || {
-            background_host.events.drain(
-                &background_host,
-                &background_chain,
-                Some(&response_local),
-                true,
-            );
-        });
-        let _ = host.events.enqueue(
-            &inv(&later, "later"),
-            std::slice::from_ref(&event),
-            false,
-            false,
-        );
-        host.events
-            .pending
-            .lock()
-            .unwrap()
-            .emitters
-            .get_mut(&LocalName::parse("later").unwrap())
-            .unwrap()
-            .events
-            .front_mut()
-            .unwrap()
-            .recipients
-            .insert(LocalName::parse("shared-listener").unwrap(), 1);
-        let (sent, received) = std::sync::mpsc::channel();
-        let later_host = Arc::clone(&host);
-        let worker = std::thread::spawn(move || {
-            later_host.events.finish(&later_host, &later);
-            sent.send(()).unwrap();
-        });
-        let returned = received.recv_timeout(Duration::from_secs(1)).is_ok();
-        // Release the synthetic responder even on the red implementation, so
-        // this regression leaves no background thread in the test binary.
-        host.events.ready_invocation(&responder);
-        background.join().unwrap();
-        worker.join().unwrap();
-        assert!(
-            returned,
-            "a collect responder's unready event held a later emitting call"
-        );
-    }
-
-    #[test]
-    fn adv_s521_drainer_exit_strands_detached_events() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        let x = test_chain(&host, Vec::new());
-        let d = test_chain(&host, Vec::new());
-        let y = test_chain(&host, Vec::new());
-        let inv = |chain: &Arc<Chain>, name: &str| Invocation {
-            chain: Arc::clone(chain),
-            ready_token: Arc::new(AtomicBool::new(false)),
-            local: LocalName::parse(name).unwrap(),
-            identity: format!("local/{name}"),
-            depth: 0,
-            hop: 0,
-            link: false,
-            origin: format!("local/{name}"),
-            origin_gen: None,
-            via: None,
-        };
-        let event = EventRecord {
-            interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
-            function: "ping".into(),
-            args: Value::Null,
-        };
-        let d_local = LocalName::parse("d-emitter").unwrap();
-        host.events.finish(&host, &d);
-        let _ = host.events.enqueue(
-            &inv(&x, "x-emitter"),
-            std::slice::from_ref(&event),
-            false,
-            false,
-        );
-        let (start, token) = host.events.enqueue(
-            &inv(&d, "d-emitter"),
-            std::slice::from_ref(&event),
-            false,
-            true,
-        );
-        {
-            let mut pending = host.events.pending.lock().unwrap();
-            for local in [LocalName::parse("x-emitter").unwrap(), d_local.clone()] {
-                pending
-                    .emitters
-                    .get_mut(&local)
-                    .unwrap()
-                    .events
-                    .front_mut()
-                    .unwrap()
-                    .recipients
-                    .insert(LocalName::parse("shared-listener").unwrap(), 1);
-            }
-        }
-        host.events.ready_batch(&token);
-        assert!(start);
-        let detached_host = Arc::clone(&host);
-        let detached_local = d_local.clone();
-        let detached = std::thread::spawn(move || {
-            detached_host
-                .events
-                .drain_detached_emitter(&detached_host, &detached_local);
-        });
-        let started_by = Instant::now() + Duration::from_secs(1);
-        loop {
-            if host
-                .events
-                .pending
-                .lock()
-                .unwrap()
-                .emitters
-                .get(&d_local)
-                .unwrap()
-                .detached
-                .is_empty()
-            {
-                break;
-            }
-            assert!(
-                Instant::now() < started_by,
-                "detached drainer did not start"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        // On the old implementation the drainer exits at X's unready head.
-        let checked_by = Instant::now() + Duration::from_millis(100);
-        while !detached.is_finished() && Instant::now() < checked_by {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(
-            !detached.is_finished(),
-            "detached drainer exited behind an earlier unready head"
-        );
-        host.events.finish(&host, &x);
-        let drained_by = Instant::now() + Duration::from_secs(3);
-        loop {
-            if host
-                .events
-                .pending
-                .lock()
-                .unwrap()
-                .emitters
-                .get(&d_local)
-                .unwrap()
-                .events
-                .is_empty()
-            {
-                break;
-            }
-            assert!(
-                Instant::now() < drained_by,
-                "D's detached event was left without a drainer"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        detached.join().unwrap();
-        let _ = host.events.enqueue(
-            &inv(&y, "y-emitter"),
-            std::slice::from_ref(&event),
-            false,
-            false,
-        );
-        let (sent, got) = std::sync::mpsc::channel();
-        let worker = Arc::clone(&host);
-        let worker = std::thread::spawn(move || {
-            worker.events.finish(&worker, &y);
-            let _ = sent.send(());
-        });
-        let returned = got.recv_timeout(Duration::from_secs(3)).is_ok();
-        let pending = host.events.pending.lock().unwrap();
-        let stranded = pending.emitters.get(&d_local).unwrap();
-        let empty = stranded.events.is_empty();
-        let queued = stranded.events.len();
-        let running = stranded.background_running;
-        drop(pending);
-        if returned {
-            worker.join().unwrap();
-        }
-        assert!(
-            returned && empty,
-            "D's detached event stranded ({} queued, drainer running: {}); later call returned: {returned}",
-            queued,
-            running
-        );
-    }
-
-    #[test]
-    fn s502_later_call_dispatches_foreign_ready_delivery_first() {
+    fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let earlier = test_chain(&host, Vec::new());
         let later = test_chain(&host, Vec::new());
         let local = LocalName::parse("emitter").unwrap();
         let delivery = |chain: Arc<Chain>| Delivery {
-            sequence: 0,
-            ready_token: Arc::new(AtomicBool::new(false)),
-            commit_ready_token: Arc::new(AtomicBool::new(false)),
-            requires_commit_ready: false,
             chain,
             emitter: local.clone(),
             event: EventRecord {
@@ -3927,7 +2462,6 @@ mod tests {
             },
             hop: 0,
             accepted: Arc::new(AtomicBool::new(false)),
-            recipients: BTreeMap::new(),
         };
         earlier.ready.store(true, Ordering::Release);
         later.ready.store(true, Ordering::Release);
@@ -3939,13 +2473,17 @@ mod tests {
             .events
             .push_back(delivery(Arc::clone(&earlier)));
 
-        let taken = pending.take_ready().unwrap();
+        assert!(pending.take_ready(&later, None).is_none());
+        let emitter = pending.emitters.get(&local).unwrap();
+        assert_eq!(emitter.events.len(), 1);
+        assert!(!emitter.active);
+
+        let taken = pending.take_ready(&later, Some(&local)).unwrap();
         assert!(Arc::ptr_eq(&taken.chain, &earlier));
         let emitter = pending.emitters.get_mut(&local).unwrap();
         emitter.active = false;
         emitter.events.push_back(delivery(Arc::clone(&later)));
-        pending.dispatch_active = false;
-        let taken = pending.take_ready().unwrap();
+        let taken = pending.take_ready(&later, None).unwrap();
         assert!(Arc::ptr_eq(&taken.chain, &later));
     }
 
@@ -5612,7 +4150,6 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
-            ready_token: Arc::new(AtomicBool::new(false)),
             chain: Arc::new(Chain {
                 host,
                 snapshot,
@@ -5678,7 +4215,6 @@ mod tests {
             })
         };
         let page = Invocation {
-            ready_token: Arc::new(AtomicBool::new(false)),
             chain: chain(None),
             local: LocalName::parse("signer-holder").unwrap(),
             identity: "local/signer-holder".into(),
@@ -5691,7 +4227,6 @@ mod tests {
         };
         assert_eq!(page.agent_origin_client(), None);
         let tool = Invocation {
-            ready_token: Arc::new(AtomicBool::new(false)),
             chain: chain(Some(AgentRun {
                 handle: "h".into(),
                 tool: "t".into(),

@@ -603,27 +603,15 @@ async fn ac1_validator_nested_calls_and_event_delivery_do_not_deadlock() {
     })
     .await
     .expect("nested calls and deliveries must not deadlock");
-    let received = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let received = host
-                .call_async(
-                    Caller::Page,
-                    LocalName::parse("recs").unwrap(),
-                    "api.received".into(),
-                    Value::Null,
-                )
-                .await
-                .unwrap();
-            if received.as_array().is_some_and(|events| events.len() >= 9) {
-                break received;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("nine subscriber events did not arrive");
     assert_eq!(
-        received,
+        host.call_async(
+            Caller::Page,
+            LocalName::parse("recs").unwrap(),
+            "api.received".into(),
+            Value::Null
+        )
+        .await
+        .unwrap(),
         json!([
             "Dune", "Dune", "Dune", "Dune", "Dune", "Dune", "Dune", "Dune", "Dune"
         ])
