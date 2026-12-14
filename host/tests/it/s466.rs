@@ -76,14 +76,26 @@ async fn adv_s502_held_nested_chain_stalls_provider_events() {
     .expect("held subscriber stalled a later provider emit")
     .unwrap();
     assert_eq!(second, json!(12));
-    let heard = host
-        .call_async(Caller::Page, listener, "api.heard".into(), json!(null))
-        .await
-        .unwrap();
-    assert!(
-        heard.as_array().unwrap().contains(&json!(12)),
-        "other subscriber missed the later event: {heard}"
-    );
+    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let heard = host
+                .call_async(
+                    Caller::Page,
+                    listener.clone(),
+                    "api.heard".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap();
+            if heard.as_array().unwrap().len() >= 3 {
+                break heard;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("other subscriber did not receive the three events");
+    assert_eq!(heard, json!([11, 99, 12]), "subscriber lost commit order");
     first.abort();
 }
 
