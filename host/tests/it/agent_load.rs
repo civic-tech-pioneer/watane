@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
-//! The load of stage A (TECHNICAL 15, "Budgets of stage A" and "V8 record"): 8 host streams
+//! The load of stage A (host/NOTES.md, build plan: "Budgets of stage A" and "V8 record"): 8 host streams
 //! of 100 items/s of 1 KiB through `relay` to a page, and the check that no release build
 //! holds `test-streams`.
 
@@ -229,7 +229,7 @@ fn ac12_a_release_build_holds_no_test_streams() {
     assert!(!text.contains("test-streams"), "{text}");
 }
 
-// ---- Stage B, the host part (TECHNICAL 15, "Budgets of stage B, the host part") ----------
+// ---- Stage B, the host part (host/NOTES.md, build plan: "Budgets of stage B, the host part") ---
 
 #[cfg(unix)] // Starts Unix Claude process groups.
 mod stage_b {

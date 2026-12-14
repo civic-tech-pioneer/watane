@@ -706,7 +706,7 @@ and its release encoding in `pkg/TECHNICAL.md` 4.5, 5.1 and 7.2 (pkg stage
 11); the manage fake and `manages` in `dev/TECHNICAL.md` 8.1 (dev stage
 13); the words, the consent requests and J10's tests in `app/TECHNICAL.md`
 17 (app stage J). J10 lives in `app/tests/it/j10.rs`. The human answered
-the six choices on 2026-11-16 (`host/TECHNICAL.md` 18, Q28 to Q33): a
+the six choices on 2026-11-16 (`host/NOTES.md`, Q28 to Q33): a
 removal that keeps the data, and an enable, are requests; a manager may
 install from a channel the home does not read, after a first consent to
 read its link; a manager may open or focus a page (`open-page`), never
