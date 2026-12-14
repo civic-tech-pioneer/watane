@@ -2738,6 +2738,48 @@ mod tests {
     }
 
     #[test]
+    fn adv_s521_two_emitters_keep_one_subscribers_commit_order() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        chain.ready.store(true, Ordering::Release);
+        let earlier = LocalName::parse("z-emitter").unwrap();
+        let later = LocalName::parse("a-emitter").unwrap();
+        let delivery = |emitter: LocalName| Delivery {
+            chain: Arc::clone(&chain),
+            emitter,
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+            ready: true,
+            ready_token: Arc::new(AtomicBool::new(true)),
+        };
+        let mut pending = Pending::default();
+        // Enqueue in commit order, then drain once both heads are ready.
+        pending
+            .emitters
+            .entry(earlier.clone())
+            .or_default()
+            .events
+            .push_back(delivery(earlier.clone()));
+        pending
+            .emitters
+            .entry(later.clone())
+            .or_default()
+            .events
+            .push_back(delivery(later));
+        assert_eq!(
+            pending.take_ready(&chain, None).unwrap().emitter,
+            earlier,
+            "one subscriber must see the earlier commit before the later one"
+        );
+    }
+
+    #[test]
     fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
