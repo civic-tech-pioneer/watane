@@ -2747,7 +2747,21 @@ mod tests {
         );
         assert!(pending.subscriber_workers <= SUBSCRIBER_WORKER_LIMIT);
         drop(pending);
-        first.abort();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(crate::Caller::Page, hold, "api.release".into(), Value::Null),
+        )
+        .await
+        .expect("held subscriber release stalled")
+        .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(10), first)
+                .await
+                .expect("first emit did not finish after release")
+                .unwrap()
+                .unwrap(),
+            json!(11)
+        );
     }
 
     #[test]

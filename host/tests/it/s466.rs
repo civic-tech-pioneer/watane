@@ -96,7 +96,21 @@ async fn adv_s502_held_nested_chain_stalls_provider_events() {
     .await
     .expect("other subscriber did not receive the three events");
     assert_eq!(heard, json!([11, 99, 12]), "subscriber lost commit order");
-    first.abort();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        host.call_async(Caller::Page, hold, "api.release".into(), json!(null)),
+    )
+    .await
+    .expect("held subscriber release stalled")
+    .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(10), first)
+            .await
+            .expect("first emit did not finish after release")
+            .unwrap()
+            .unwrap(),
+        json!(11)
+    );
 }
 
 fn fixture(name: &str) -> PathBuf {

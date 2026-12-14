@@ -2,6 +2,7 @@ package mods:adv-s502-hold@0.1.0;
 
 interface api {
   entered: async func() -> bool;
+  release: async func();
 }
 world adv-s502-hold {
   import mods:s466-source/api@0.1.0;

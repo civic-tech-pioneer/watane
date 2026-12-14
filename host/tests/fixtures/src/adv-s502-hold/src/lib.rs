@@ -5,11 +5,15 @@ use wit_bindgen::rt::async_support::yield_async;
 
 static ENTERED: AtomicBool = AtomicBool::new(false);
 static NESTED: AtomicBool = AtomicBool::new(false);
+static RELEASE: AtomicBool = AtomicBool::new(false);
 
 struct Guest;
 impl exports::mods::adv_s502_hold::api::Guest for Guest {
     async fn entered() -> bool {
         ENTERED.load(Ordering::Acquire)
+    }
+    async fn release() {
+        RELEASE.store(true, Ordering::Release);
     }
 }
 impl exports::mods::s466_source::changes::Guest for Guest {
@@ -18,9 +22,10 @@ impl exports::mods::s466_source::changes::Guest for Guest {
             let _ = mods::s466_source::api::emit(99).await;
             ENTERED.store(true, Ordering::Release);
         }
-        loop {
+        while !RELEASE.load(Ordering::Acquire) {
             yield_async().await;
         }
+        Ok(())
     }
 }
 export!(Guest);
