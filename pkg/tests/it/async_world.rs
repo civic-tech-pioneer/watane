@@ -1062,15 +1062,20 @@ world provider { export api; }";
 }
 
 #[test]
-fn s443_guest_resource_cannot_cross_link() {
+fn s524_guest_resource_crosses_link_and_lists_plain_methods() {
     let main = "package mods:asyncmod@0.1.0;
-interface api { resource private; give: func() -> private; }
+interface api {
+  enum gone-error { gone, other }
+  resource private {
+    plain: func() -> u32;
+    checked: func() -> result<u32, gone-error>;
+  }
+  give: func() -> option<list<private>>;
+}
 world asyncmod { export api; }";
-    refused(
-        main,
-        false,
-        None,
-        Rule::Export,
-        "api.give: a mod-defined resource never crosses a link",
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &["mods:asyncmod/api@0.1.0.[method]private.plain".to_owned()]
     );
 }
