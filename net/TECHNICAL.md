@@ -9,6 +9,8 @@ Stage N1 (section 9) created the crate and added it to the workspace.
 
 ## 1. Crate
 
+Realises: – (the crate that holds net)
+
 | Item | Value |
 |---|---|
 | Package | `watane-net`, lib `watane_net`, no binary |
@@ -44,6 +46,8 @@ net/
 Inner modules are private. Only `lib.rs` exports.
 
 ## 2. Dependencies
+
+Realises: – (what net builds on, each with its reason)
 
 Versions as on crates.io on 2026-11-14. Stage N1 pinned the three iroh
 crates to the exact releases that resolve together (2026-11-15). The
@@ -84,6 +88,8 @@ spreads short messages to the members of a topic. The node key is a plain
 Ed25519 key, so another transport can take it over without a new key.
 
 ## 3. Public API
+
+Realises: – (the facade node calls; the behaviour is in 5)
 
 ```rust
 /// The Ed25519 key of a node. Text form: 52 characters of z-base-32,
@@ -220,6 +226,8 @@ parse as a code. A `Corrupt`
 
 ## 4. Formats
 
+Realises: NET-F-2, NET-F-6, NET-F-9, NET-F-11, NET-F-14, NET-F-15, NET-F-16
+
 ### 4.1 Text forms
 
 ```abnf
@@ -320,7 +328,7 @@ holder's work too (`busy`).
 
 **Allowances.** Every peer has an allowance: which protocols and ops it may
 use, and its budget in bytes, connections and streams. An allowance of zero
-for a protocol means the peer may not use it at all. The allowance comes
+for a protocol means the peer is refused that protocol entirely. The allowance comes
 from the peer's class now, and from a grant from D2 on (a friend gets the
 granted channels, their packages, and a byte quota). There is no separate
 class check: a class only chooses an allowance.
@@ -433,6 +441,8 @@ private directory's access control and staging files have an owner-only
 DACL.
 
 ## 5. Behaviour
+
+Realises: NET-F-1, NET-F-3, NET-F-4, NET-F-5, NET-F-6, NET-F-7, NET-F-8, NET-F-9, NET-F-10, NET-F-11, NET-F-12, NET-F-13, NET-F-14, NET-F-16, NET-F-17, NET-F-18, NET-F-19, NET-F-20, NET-F-21, NET-F-22, NET-F-23, NET-F-24, NET-F-25, NET-F-26, NET-F-27, NET-F-28, NET-F-29, NET-F-30, NET-F-31, NET-F-32
 
 ### 5.1 Open
 
@@ -832,6 +842,8 @@ head only after the participant does (F-APP-6, NET-F-30).
 
 ## 6. Security properties
 
+Realises: – (the properties net holds; V5)
+
 | Property | Enforced by |
 |---|---|
 | The caller's identity comes from the transport | QUIC handshake; no request field names the caller |
@@ -856,6 +868,8 @@ link it dialed while it trusted it, until that link closes.
 
 ## 7. Test plan
 
+Realises: – (how each scenario is tested)
+
 - No test reaches the internet. Nodes bind to loopback, with mDNS off and
   addresses given directly. S11 starts iroh-relay in the test. The DHT
   switch is tested only as "off sends nothing"; a test of the DHT itself is
@@ -872,6 +886,8 @@ link it dialed while it trusted it, until that link closes.
 
 ## 8. Integration
 
+Realises: – (how node joins net and dist)
+
 The crate `node` (spec TECHNICAL 2) joins `dist` and `net`; neither knows
 the other. It implements `Holdings` over a `Dist` handle, opens `Net` with
 it, calls `told` after an own append and a raised head, and calls `need`
@@ -881,6 +897,8 @@ light machine and, with a flag, as a relay. `app` opens `node` in the
 participant's home. The step 8 design slice writes `node`'s own documents.
 
 ## 9. Build plan
+
+Realises: – (the order of the build)
 
 | Stage | Build | Done when |
 |---|---|---|
@@ -1071,12 +1089,16 @@ closes the step.
 
 ## 10. Provides to other subsystems
 
+Realises: – (what net offers node and the app)
+
 | To | What |
 |---|---|
 | `node` | `Net`, `Holdings`, `Why`, `Ingested`, `Role`, `Query`, `Hit`, `HeadInfo`, `Event`, `DeviceList` |
 | `app` (through `node`) | turn on and off, pairing code and join, `answer_join`, devices, roles, expiry, relays, the DHT switch; `Event` for the views |
 
 ## 11. Needs from other subsystems
+
+Realises: – (what net needs from the other subsystems)
 
 | From | What |
 |---|---|
@@ -1088,6 +1110,8 @@ closes the step.
 
 ## 12. Questions for the step 8 design slice
 
+Realises: – (questions met while designing)
+
 | # | Question | Proposal |
 |---|---|---|
 | Q1 | 5.4 and 5.8 rest on two library features: adding a file to the iroh-blobs store by reference, and wrapping a protocol handler in iroh's router. | Answered by N1 against iroh 1.4.1, iroh-blobs 0.105.0 and iroh-gossip 0.102.0: both are present. `ImportMode::TryReference` (`api::blobs::AddPathOptions`) leaves a 1 MiB file out of the store (`q1a_blobs_by_reference_keep_no_second_copy`; the store's redb file is preallocated at about 1 MiB whatever it holds, so the test measures growth and the `data/` directory, and a `Copy` import as the control). A wrapper `Gate<P: ProtocolHandler>` that checks `Connection::remote_id()` before it calls the inner `accept`, and forwards `shutdown`, works around `BlobsProtocol` and around `Gossip`, both in one `Router`; a refused node's download fails and the inner handler is not called (`q1b_a_wrapper_admits_a_connection_by_its_remote_key`). |
@@ -1098,6 +1122,8 @@ closes the step.
 | Q6 | (node Q3) Does a hint make a light machine pull any channel any machine tells? | **Answered (N3).** No: a full machine acts for any channel; a light machine only for a channel in `holdings.heads(None)` (5.7). |
 
 ## 13. Decisions of this subsystem
+
+Realises: – (the decisions in force, with their reasons)
 
 | # | Decision | Reason |
 |---|---|---|
@@ -1120,3 +1146,7 @@ closes the step.
 | ND-19 | With the DHT on, a machine publishes its addresses unfiltered. | The participant chose the DHT; with no relay, an address filter that publishes relay addresses only would publish nothing (S68). |
 | ND-13 | One connection per call in N1 and N2. From N3 an own machine keeps one connection to each other own machine, calls `hello` on it and syncs; a call to a machine with no kept connection still opens a connection for itself. | Sync, hints and `PeerUp`/`PeerDown` need a standing connection (5.2). |
 | ND-14 | A caller checks what it can without the holder: each entry decodes, is of the channel's author, starts at `from`, chains (`prev` is the id before) and is at most `limit` (at most 1000) in number; a `heads` answer holds each channel once and, when asked for some, exactly those; a `fork` pair is two entries of the channel at one seq with two ids. Anything else is `BadObject`. | NET-F-23, NET-F-24. The callee passes on what its holder returns, so a faulty holder shows at the caller. |
+
+## Not designed yet
+
+None: every requirement of FUNCTIONAL has a design above.
