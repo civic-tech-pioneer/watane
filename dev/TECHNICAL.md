@@ -9,6 +9,8 @@ of 2026-11-10; section 14 lists every item.
 
 ## 1. Crate and layout
 
+Realises: – (the crate that holds dev)
+
 One crate at the root of this folder: package `watane-dev`, lib
 `watane_dev`, binary `watane-dev`. Rust edition 2024, Rust 1.100 or newer
 (the 0.2.0 async guest target and Wasmtime 51).
@@ -155,6 +157,8 @@ Version notes:
 - `toml` 1.x has `toml::from_str` and `toml::Table`.
 
 ## 2. The command line
+
+Realises: DEV-F-1, DEV-F-2, DEV-F-3
 
 ```text
 watane-dev [--json] [--dir <path>] <command>
@@ -737,6 +741,8 @@ folder, so a test of those starts the program.
 
 ## 3. Environment
 
+Realises: DEV-F-13, DEV-F-30
+
 | Variable | Use | Default |
 |---|---|---|
 | `WATANE_DEV_CACHE` | the cache folder | macOS: `~/Library/Caches/watane-dev`; else `$XDG_CACHE_HOME/watane-dev`, else `~/.cache/watane-dev` |
@@ -811,6 +817,8 @@ managed stage (10.3.1): it must be `<cache>/stages/<name>.providers/<package>/`.
 dev writes it with sorted keys, two-space indent and a final newline.
 
 ## 4. The template
+
+Realises: DEV-F-6, DEV-F-7, DEV-F-8
 
 `new <slug>` checks the slug with `watane_pkg::Slug::from_str` and writes
 these files. The sources are in `template/` and enter the binary with
@@ -1096,8 +1104,8 @@ with these sections in this order (section 10 joins with its slice):
    `watane.on(handler)` opens the event stream and gets `{"type":"changed"}`
    on stream open and after a call that changed data, plus the mod's own
    events as `{"type":"event", ...}`; show the one-line `ui/app.js` pattern
-   that re-reads on `changed`. The JSON form of WIT values (the table of host
-   `TECHNICAL.md` 6.9: records as objects, `option` as null or the value,
+   that re-reads on `changed`. The JSON form of WIT values (the table of
+   host TECHNICAL 6.9: records as objects, `option` as null or the value,
    variants as `"case"` or `{"case": payload}`, `result` as `{"ok": v}` or
    `{"err": e}`). The same line says to style with `ui/drift.css` and its
    rules (4.2).
@@ -1185,6 +1193,8 @@ names a template font that starts with the `wOF2` signature.
 
 ## 5. Check
 
+Realises: DEV-F-9, DEV-F-10, DEV-F-11
+
 ### 5.1 Order
 
 `check` (and the first part of `test`, `serve`, `install`, `publish`) runs
@@ -1258,6 +1268,8 @@ read). Every other file is `mod.logic_file`, with a reason for these:
 | any other | only Cargo.toml, Cargo.lock and src/**/*.rs are built |
 
 ## 6. The builder
+
+Realises: DEV-F-12, DEV-F-14, DEV-F-15, DEV-F-16, DEV-F-17, DEV-F-57, DEV-F-58, DEV-F-59
 
 The shared pipeline order and prebuilt exception are in 7.1.
 
@@ -1511,6 +1523,8 @@ cache; it is the maker's own choice and can change the output.
 
 ## 7. Unit tests
 
+Realises: DEV-F-18, DEV-F-19
+
 ### 7.1 Build and run
 
 The shared pipeline checks the mod, builds it (6), runs unit tests (7),
@@ -1573,6 +1587,8 @@ with the command being run and its `--dir` and `--home` as given (2.4); local
 providers retain 9.2's --dir rerun.
 
 ## 8. Contract tests
+
+Realises: DEV-F-20, DEV-F-21, DEV-F-22, DEV-F-23, DEV-F-24, DEV-F-48, DEV-F-49, DEV-F-60, DEV-F-61
 
 ### 8.1 The file
 
@@ -1647,7 +1663,7 @@ possible WIT variant cases. A malformed `write` fake is refused as a one-line
 have no effect on a normal preview.
 
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
-Values use the JSON encoding of host `TECHNICAL.md` 6.9.
+Values use the JSON encoding of host TECHNICAL 6.9.
 
 **Async functions, futures and streams (0.2.0).** The file format gets no new
 step field. It gets three forms of value, which `returns` and the values of
@@ -1678,14 +1694,14 @@ ends. The `wasi:http/client` fake is a response record such as
 the Harness refuses before sending a request.
 A contract step sees only the payloads that pkg 4.7 allows in a page-callable
 function. The `{"future": v}` and `{"stream": [...]}` forms here are the
-contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
+contract-test file's own, not the page wire (host TECHNICAL 6.9, which
 writes `{"future": <id>}`). These forms are what dev needs from the Harness
-(14); host `TECHNICAL.md` 2.6 owns the Harness and its fakes, 6.9 the JSON
+(14); host TECHNICAL 2.6 owns the Harness and its fakes, host TECHNICAL 6.9 the JSON
 encoding, and their text wins.
 For `future<list<u8>>`, `v` is an array of byte numbers; stream chunks accept text or `{"hex":"..."}`.
 
 > 0.2.0: A5 runs async exports and finite future and stream fakes through the
-> host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake uses the
+> host Harness (host TECHNICAL 2.6). The `wasi:http/client` fake uses the
 > response form above.
 
 Known limits: Harness reads a mod's own future or stream without a bound if
@@ -1747,6 +1763,8 @@ takes precedence. Those reruns end ` --dir <mod>` and ` --home <home>` as
 given (2.4).
 
 ## 9. Preview and the home host
+
+Realises: DEV-F-25, DEV-F-26, DEV-F-27, DEV-F-28, DEV-F-29, DEV-F-31, DEV-F-32, DEV-F-33, DEV-F-34, DEV-F-35, DEV-F-54
 
 Once A3 and A4 land, `serve` starts a preview of the 0.2.0 host, and a mod
 built for `watane:host@0.2.0` runs in it, async exports and all
@@ -2078,6 +2096,8 @@ publish order instead of the single package of step 5.
    on its own, which reuses nothing and reports `publish.version_exists`.
 
 ## 10. Step 4: `search`; step 5: `new --from`, `add --release`; step 6: GitHub
+
+Realises: DEV-F-37, DEV-F-38, DEV-F-39, DEV-F-40, DEV-F-41, DEV-F-42, DEV-F-43, DEV-F-44, DEV-F-45, DEV-F-46, DEV-F-47, DEV-F-55, DEV-F-56
 
 `search` needs no mod folder (`dir` is null). It resolves the home and
 checks the app status as `install` does (9.6, step 1: `env.host_not_running`
@@ -2729,6 +2749,8 @@ changing the entry or signing it again after commit. [S425 workflow](../spec/des
 
 ## 11. Security properties
 
+Realises: DEV-F-4, DEV-F-5, DEV-F-15
+
 | Property | How it is enforced |
 |---|---|
 | No code of the mod runs natively | No build script, procedural macro, cargo config or toolchain file in the mod (5.2, 5.3); the copy holds only sources (6.3); unit tests run in Wasmtime (7); contract tests run in the host sandbox (8). |
@@ -2757,7 +2779,7 @@ writer remains outside the protected boundary. The preview pid can be reused
 between its status check and the stop signal; this requires the host to die
 without removing `run.json` and a local same-user program to take that pid
 before the signal. Step 5: text in a derived mod's source (comments, strings,
-`ui/`) is the publisher's and can try to steer the coding agent;
+`ui/`) is the publisher's and can be written to steer the coding agent;
 the template's `AGENTS.md` says to treat it as data. Step 6: the size of
 a clone (git has no limit dev can set); the history before the tag, which
 is the publisher's and unchecked (only the tree at the tag is checked),
@@ -2770,6 +2792,8 @@ parse is size- and depth-bounded and a failure refuses the mod), and is not
 proven.
 
 ## 12. Public Rust API
+
+Realises: – (the facade the program and the tests call)
 
 All in crate `watane_dev`. Errors are `Problem` values; dev has no other
 error type. `Vec<Problem>` carries all errors of a stage.
@@ -2939,6 +2963,8 @@ outside watane use this API (13).
 
 ## 13. Provides to other subsystems
 
+Realises: – (what dev offers the other subsystems)
+
 - The program `watane-dev`: the commands, the envelope and the results of
   section 2, and the exit statuses. The journey tests and coding agents use
   only this.
@@ -2950,6 +2976,8 @@ outside watane use this API (13).
 - Otherwise no library API: no sibling may depend on the crate `watane-dev`, and the Rust API above is no exception for them.
 
 ## 14. Needs from other subsystems
+
+Realises: – (what dev needs from the other subsystems)
 
 If a sibling's final `TECHNICAL.md` gives an item under another name, use
 it and change this list.
@@ -3053,6 +3081,8 @@ The 0.2.0 host and guest path is built in A3 to A5.
 **log**, **dist**: nothing directly; through the home host only.
 
 ## 15. Test plan
+
+Realises: – (how each scenario is proved)
 
 Each oracle is literal, read independently from fixture files, or computed by
 an independent tool; never call the code under test for the expectation.
@@ -3447,6 +3477,8 @@ app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 
 ## 16. Build plan
 
+Realises: – (the order of the build)
+
 - S4 (dev): the counter template includes `tests/counter.json`; `test` runs
   check, build, Wasmtime unit tests and contracts through the host Harness.
   `serve` runs that whole pipeline before touching a preview. S11 links
@@ -3475,6 +3507,8 @@ app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 | 16 (step 11, stage E) | the judge origin of `scripted.rs` and of the program (18.3) | host A5: the account `judge` (host 19.4); stage 15 | none; the stage waits for host | DEV-S-62 and DEV-S-63 pass; agentic-harness stage E uses it |
 
 ## 17. Questions for spec/
+
+Realises: – (questions met while building)
 
 Each has a proposed answer, which this specification uses.
 
@@ -3558,6 +3592,8 @@ Each has a proposed answer, which this specification uses.
 
 ## 18. The agent layer fakes (step 11)
 
+Realises: DEV-F-50, DEV-F-51, DEV-F-52, DEV-F-53
+
 For stage F profile questions, `watane-dev serve` accepts
 `--profile-manager-answer`, `--profile-access-answer`, and
 `--profile-change-answer`, each `allow` or `deny`. They become preview-only
@@ -3568,7 +3604,7 @@ a home host always uses its app's consent window.
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
 the rules of host 19, which owns the real behaviour (agentic-harness
-TECHNICAL 4.4, 4.5, 5, 12, 15, 16); this section says only what each fake
+`TECHNICAL 4.4, 4.5, 5, 12, 15, 16`); this section says only what each fake
 speaks and records.
 
 > 0.2.0: built in A4. Both programs stay; what they feed changes. The
@@ -3798,7 +3834,7 @@ with kebab-case variant names and the field names as written above, e.g.
 answered 401. It records every request whole, so a test checks each body: a
 body that is not one JSON object, one that exceeds 1 MiB, an `input` whose
 prefix changes between requests (agentic-harness TECHNICAL 16, case 2),
-the headers the host added and those a mod may not set (host 19.4). An
+the headers the host added and those a mod must not set (host 19.4). An
 event is sent as `data: <json>` followed by a blank line, one write each,
 so a test can cut after any event (`Cut`) or stop mid-stream (`Stall`).
 `ToolCalls(n)` makes parallel calls for the loop's limits of 16 jobs and
@@ -3901,3 +3937,7 @@ shows how a mod handles a stream, not what an agent would say.
 > The preview host supports both interface versions. A 0.2.0 mod sends
 > account requests through `accounts.send`; an ordinary granted host uses
 > `wasi:http@0.3`. `fake-claude` is started as today.
+
+## Not designed yet
+
+None: every requirement of FUNCTIONAL has a design above.
