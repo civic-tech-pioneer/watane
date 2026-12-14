@@ -579,6 +579,49 @@ mod tests {
     }
 
     #[test]
+    fn s524_borrow_returned_home_keeps_owned_entry() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(9, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(owned) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in")
+        };
+        let rep = ResourceDynamic::try_from_resource_any(owned, &mut holder)
+            .unwrap()
+            .rep();
+        let borrowed = ResourceDynamic::new_borrow(rep, payload)
+            .try_into_resource_any(&mut holder)
+            .unwrap();
+        let wire = relay
+            .lift_value(&mut holder, "holder", Val::Resource(borrowed), &[])
+            .unwrap();
+        let Val::Resource(back) = relay.lower_value(&mut maker, "maker", wire).unwrap() else {
+            panic!("real handle")
+        };
+        assert!(back.owned());
+        assert_eq!(relay.entries.len(), 1);
+        assert_eq!(relay.hands.len(), 1);
+        assert_eq!(
+            ResourceDynamic::try_from_resource_any(back, &mut maker)
+                .unwrap()
+                .rep(),
+            9
+        );
+    }
+
+    #[test]
     fn s524_withdraw_drains_admitted_object_creation() {
         use std::sync::mpsc;
         use std::time::Duration;
