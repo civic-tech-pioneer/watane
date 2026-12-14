@@ -192,9 +192,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   new `open(["t"])` asks with `functions` `["tool_api_a"]`. Likewise, with the
   first `tool` installed, when the participant grants it `Manage` (no update), the stored list
   becomes `[]` and `tool_api_a` is `unknown-tool` until a new consent.
-- **S69 A stream ends while deferred** (HOST-F-59; agentic-harness S32, R7;
-  built by stage A2, no test covers it before: today only a producer's
-  `close` delivers the items that are queued before `ended`). Given `relay` in
+- **S69 A stream ends while deferred** (HOST-F-59; agentic-harness S32, R7). Given `relay` in
   mode `defer` and a host stream from the test source, with `"a"` held as
   deferred batch `[1]` and `"b"` queued behind it. When the producer ends the
   stream (its `close`, its `cancel`, or the source ending with an outcome such

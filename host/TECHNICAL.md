@@ -47,7 +47,7 @@ path = "src/bin/watane.rs"
 
 [dependencies]
 watane-pkg = { path = "../pkg" }
-watane-log = { path = "../log" }            # added in stage 8 (section 15)
+watane-log = { path = "../log" }
 wasmtime = "48.0.11"                          # LTS line; default features
 wasmtime-wasi = "48.0.11"
 wit-parser = "0.254.2"                       # doc comments; version already resolved in Cargo.lock
@@ -61,8 +61,8 @@ redb = "4.5"
 blake3 = "1.8"
 base64 = "0.22"
 getrandom = "0.3"
-# A2 added the tokio feature `process` and a process-group crate. A4 (19.4) added
-# the HTTPS client of `https-stream`: one HTTP/1.1 connection per stream, made of
+# The tokio feature `process` and a process-group crate run `claude` (19.3). The HTTPS client of
+# `https-stream` (19.4): one HTTP/1.1 connection per stream, made of
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }   # TokioIo
 http-body-util = "0.1"                       # the body's frames, a `Full` request body
@@ -82,7 +82,7 @@ test-streams = []                            # test source, held consumer, clock
 tempfile = "3"                               # test homes; Harness uses getrandom
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 tower = { version = "0.5", features = ["util"] }
-rcgen = "0.14"                               # A4: the certificates of the test server of `https_stream.rs`
+rcgen = "0.14"                               # the certificates of the test server of `https_stream.rs`
 watane-host = { path = ".", features = ["test-streams"] }   # host's own tests (19.9)
 ```
 
@@ -108,7 +108,7 @@ target `wasm32-wasip2`.
 | `src/runtime/mod.rs` | engine, registry snapshot, the import check (sections 5.3, 6) |
 | `src/runtime/call.rs` | the call algorithm (6.6), event delivery (9.2) |
 | `src/runtime/linker.rs` | host interfaces, links, stubs, outlets, fakes |
-| `src/runtime/reader_stream.rs` | S460 provider reader channels, page presence, bounded write and end notifications (6.6) |
+| `src/runtime/reader_stream.rs` | provider reader channels, page presence, bounded write and end notifications (6.6) |
 | `src/runtime/limits.rs` | `Limits`, limiter, error classification |
 | `src/runtime/json.rs` | JSON to WIT values, JSON Schema, WIT type text |
 | `src/state.rs` | redb store and transactions (section 7) |
@@ -125,13 +125,13 @@ target `wasm32-wasip2`.
 | `src/bin/watane/scripted_openai.rs` | development CLI settings and lifetime of the scripted Responses child (19.9) |
 | `wit/host.wit` | the `watane:host` package (section 6.4; 19.1) |
 | `src/agent/mod.rs` | the host functions of `streams` and `timers` at the call (19.2, 19.6), the effects of a chain and their application after its commit |
-| `src/agent/streams.rs` | H1: stream table, FIFO per consumer, batches, backpressure, ends (19.2) |
-| `src/agent/claude/` (`launch.rs`, `run.rs`, `control.rs`, `init.rs`, `mod.rs`) and `src/agent/accounts.rs` | H2: launch parsing, flags, the process, stdin and stdout, `initialize` and `init` checks (19.3) |
-| `src/agent/https_stream.rs` | H3: `https-stream.start` at the call, one HTTPS connection per stream, SSE splitting, idle timeout, the account `openai` with its consent, the live-stream table for withdrawal, sign-out and a lost grant (19.4) |
+| `src/agent/streams.rs` | stream table, FIFO per consumer, batches, backpressure, ends (19.2) |
+| `src/agent/claude/` (`launch.rs`, `run.rs`, `control.rs`, `init.rs`, `mod.rs`) and `src/agent/accounts.rs` | launch parsing, flags, the process, stdin and stdout, `initialize` and `init` checks (19.3) |
+| `src/agent/https_stream.rs` | `https-stream.start` at the call, one HTTPS connection per stream, SSE splitting, idle timeout, the account `openai` with its consent, the live-stream table for withdrawal, sign-out and a lost grant (19.4) |
 | `src/agent/https_stream/preview.rs` | checked OpenAI streams through the preview's loopback fake (19.9) |
-| `src/agent/timers.rs` | H7: timers per mod in host state (19.6); H5 effects are in `src/runtime/call.rs` |
+| `src/agent/timers.rs` | timers per mod in host state (19.6); request effects are in `src/runtime/call.rs` |
 | `src/agent/consent.rs` | consents per origin client in `installed.json` (19.7) |
-| `src/agent/tools.rs` | H4: the handles, their toolset consents, tokens and jobs (19.5) |
+| `src/agent/tools.rs` | the handles, their toolset consents, tokens and jobs (19.5) |
 | `tests/*.rs`, `tests/fixtures/` | section 13 |
 
 ## 2. Public API
@@ -183,7 +183,7 @@ impl Host {
     pub fn grant(&self, local: &LocalName, grant: &Grant) -> Result<(), HostError>;   // only a declared grant
     pub fn revoke(&self, local: &LocalName, grant: &Grant) -> Result<(), HostError>;
     pub fn grant_folder(&self, local: &LocalName) -> Result<(), HostError>; // P16: native app only (4.4)
-    // step 11 (19.4, 19.7, 19.9)
+    // 19.4, 19.7, 19.9
     pub fn withdraw_consent(&self, local: &LocalName, consent: &Consent) -> Result<(), HostError>;
     pub fn account_changed(&self, account: &Account);
     pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; [] by default
@@ -193,13 +193,13 @@ impl Host {
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;   // a preview only
     #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_test_net(&self, net: TestNet);
-    #[cfg(feature = "test-streams")]   // 19.9, stage A1
+    #[cfg(feature = "test-streams")]   // 19.9
     pub fn test_stream(&self, consumer: TestConsumer) -> Result<TestStream, StreamError>;
     #[cfg(feature = "test-streams")]
     pub fn set_test_clock(&self, clock: TestClock);
     #[cfg(feature = "test-streams")]
     pub fn test_stats(&self) -> TestStats;
-    #[cfg(feature = "test-streams")]   // 19.9: S103 review r1
+    #[cfg(feature = "test-streams")]   // 19.9
     pub fn hold_agent_runs(&self) -> AgentHold;   // `waiting()`, `finished()`, `release()`; Drop releases
 
     // runtime (section 6)
@@ -231,7 +231,7 @@ impl Served {
 }
 
 pub fn default_home() -> Result<PathBuf, HostError>;       // section 3.1
-pub fn judge_origin(text: &str) -> Result<String, HostError>; // step 11 (19.4)
+pub fn judge_origin(text: &str) -> Result<String, HostError>; // 19.4
 pub struct RunInfo { pub watane: u32, pub pid: u32, pub port: u16, pub mode: String }  // Serialize, Deserialize
 impl RunInfo { pub fn read(home: &Path) -> Result<Option<RunInfo>, HostError>; }
 
@@ -407,13 +407,13 @@ run on the preview install path.
 | `tests/it/binds.rs` | S33 to S35: signed picks, persistence, bind-only updates, removal, validation, preview matching and local API rejection | literal binds, links, JSON, caller and confirmation count |
 | `tests/it/https_stream.rs` | S27: wrong host and scheme give `destination` without a socket; a granted HTTPS host succeeds | literal error and test server request count |
 | `tests/it/manage.rs` | S40 to S47 with `manager`, `counter`, `shelf`, `recs` in a participant home whose `Confirm` fake records `reduced`, `manage` and `install` calls and answers `manage` from a script; the harness rows of 6.10; `manager` refused at plan when the world lacks `manage` but the component imports it (5.3) | literal `mod-info` JSON; `installed.json` parsed as plain JSON; the fake's recorded calls; request ids matched by the regex `^[0-9a-f]{32}$`; page-bus messages read from `/events` of a served manager |
-| `tests/it/streams.rs` | agentic-harness cases 7, 36 and 51 (host parts) and 58, with `relay`, `latch` and the test streams of 19.9 (feature `test-streams`: `Host::test_stream`, `TestConsumer::Held`, `TestClock`; no H2 to H4): 19.2 and FUNCTIONAL S48 to S52; a page consumer through a served `relay` and a `reqwest` reader of `/events`; a page that stops reading is a reader that stops polling the body, with items of 64 KiB so the socket buffers fill | literal item numbers and bodies read from the consumer's state; `ended` lines; `TestStream::deliveries()` |
+| `tests/it/streams.rs` | agentic-harness cases 7, 36 and 51 (host parts) and 58, with `relay`, `latch` and the test streams of 19.9 (feature `test-streams`: `Host::test_stream`, `TestConsumer::Held`, `TestClock`, no `claude`, HTTPS or agent tools): 19.2 and FUNCTIONAL S48 to S52; a page consumer through a served `relay` and a `reqwest` reader of `/events`; a page that stops reading is a reader that stops polling the body, with items of 64 KiB so the socket buffers fill | literal item numbers and bodies read from the consumer's state; `ended` lines; `TestStream::deliveries()` |
 | `tests/it/requests.rs` | agentic-harness cases 20 and 21 with `relay`; the rows of 19.6 (limits, replacement, rollback); with `relay-front` for the nested rollback; FUNCTIONAL S53 to S56 | literal `fired` lines; `timers` table read from `state/state.redb` after `drop(host)`; a restart on the same home |
 | `tests/it/agent_tools.rs` | 19.5, 19.7, 10.2, 10.3; FUNCTIONAL S56 (agent), S60, S65, S68: a home whose `Confirm` fake holds each consent answer, the fake `claude` that copies fd 3, and `toolbox`, `toolbox-front`, `tool`, `tool-plus`, `manager`; `open` `not-granted`; the question's fields; `consent-pending` and `consent-refused`; the stored list in `installed.json`; annotations; keys and jobs; foreign and same-chain handles; the manager's functions; a gained function; `remove` and a `grant` of `Manage`; `--mcp-config=/dev/fd/3` and the token on `/mcp/agent` (listed tools, 403 on another route, 401 after `close` and after either mod ends, never in an item, argument or file); withdrawal | literal strings and JSON; `installed.json` parsed as plain JSON; the ended lines of `toolbox`; HTTP status codes |
-| `tests/it/agent_load.rs` (A1, `#[ignore = "slow: stage A budgets and V8"]`) | the load row of stage A (15): 8 `Host::test_stream(TestConsumer::Mod(relay))`, each forwarded by `relay.forward(up, down, false)` to a stream that a served page of `relay` opened on `/channel`; each body starts with its send time; 60 s at 100 items/s each; then `api.cancel` of one page stream from the page; then the `V8` run (15) again with `write` true | p95 item delay (send time to the `/channel` read); `cancel` channel call to its `stream-end` message; writer busy share and state bytes per item from two `Host::test_stats()` readings; every page stream's seqs read in order with no gap |
+| `tests/it/agent_load.rs` (`#[ignore = "slow: load budgets and V8"]`) | the load budgets (host/NOTES.md, build plan): 8 `Host::test_stream(TestConsumer::Mod(relay))`, each forwarded by `relay.forward(up, down, false)` to a stream that a served page of `relay` opened on `/channel`; each body starts with its send time; 60 s at 100 items/s each; then `api.cancel` of one page stream from the page; then the `V8` run (15) again with `write` true | p95 item delay (send time to the `/channel` read); `cancel` channel call to its `stream-end` message; writer busy share and state bytes per item from two `Host::test_stats()` readings; every page stream's seqs read in order with no gap |
 | `tests/it/verify.rs` | S31, S32 | a `watane_log::Log` on a temporary directory signs the body with `append(RELEASE_KIND, ..)`; the expected `ReleaseRef` text is built from `Log::identity()` and literals; bytes are changed by the test |
 
-S404 acceptance: a diamond provider graph and conflict; a required versus optional withheld grant and affected dependents; a failed late package stage leaves no node installed; crash at either side of the pointer rename recovers one complete generation; changed digest after consent refuses. S405 acceptance: same-home replay after revoke opens ordinary consent; a `Requester::Mod` install matching a file still calls `Confirm::install`; a new-home exact import uses the one-shot initial path.
+Install acceptance: a diamond provider graph and conflict; a required versus optional withheld grant and affected dependents; a failed late package stage leaves no node installed; crash at either side of the pointer rename recovers one complete generation; changed digest after consent refuses. Configuration import acceptance: same-home replay after revoke opens ordinary consent; a `Requester::Mod` install matching a file still calls `Confirm::install`; a new-home exact import uses the one-shot initial path.
 
 ## 14. Security properties
 
@@ -437,44 +437,43 @@ Realises: – (the security properties across capabilities; V5)
 | State is private | one table per identity; host functions touch only the calling mod's table (7) | runtime |
 | A collect asks only granted subscribers, and does not name them | the set of 9.2 step 4, read from the current catalog at each collect; the answer list carries no source (9.4) | S36 |
 | A collect cannot deadlock | collect links are cycle edges (4.2 step 8) | S38 |
-| Only a participant-started new-home import reuses signed consent | `install_initial_configuration` requires the app's one-shot confirmation bound to catalog revision 0, the initial empty home and plan digest; `LocalApi`, `Mod` and ordinary `install` never use it; continuing-home imports call `install_existing_configuration` and `Confirm::install` (4.3, 12.1; app 7, 9.4.1) | S405 replay and caller tests |
+| Only a participant-started new-home import reuses signed consent | `install_initial_configuration` requires the app's one-shot confirmation bound to catalog revision 0, the initial empty home and plan digest; `LocalApi`, `Mod` and ordinary `install` never use it; continuing-home imports call `install_existing_configuration` and `Confirm::install` (4.3, 12.1; app 7, 9.4.1) | configuration import replay and caller tests |
 | A manager only reduces on its own | reads and the three reductions are the only acting functions; each addition is an `Ask` that only the app decides; a manager-started install asks whenever its plan changes a mod, and a plan of only `Unchanged` entries installs nothing, asks nothing and follows nothing (6.10, 12.1; app 17.3) | S41 to S44 |
 | A manager acts only while it holds the grant | the grant check at each function and again before each effect; pending requests dropped when it loses the grant (6.10) | S45 |
 | A failed manager call changes nothing | manage effects join the chain only on the manager's success (6.10) | S46 |
 | A manager holds at most one request in the consent view | one pending request per manager (6.10); it may ask again after an answer, until the participant withdraws `Manage` | S44 |
 | A manager reaches no identity, signature or consent answer | `watane:host/manage` has no such function; the host never signs; only the app answers `Confirm` (W35) | review rule |
-| A network grant is bounded | HTTPS only: named `Http` grants use the exact host list; separately approved `HttpAny` resolves once, requires every answer to be public by 6.14, dials a checked address with TLS against the original name and no proxy, and uses preview fakes only (6.8, 19.4) | S27, S481 |
+| A network grant is bounded | HTTPS only: named `Http` grants use the exact host list; separately approved `HttpAny` resolves once, requires every answer to be public by 6.14, dials a checked address with TLS against the original name and no proxy, and uses preview fakes only (6.8, 19.4) | S27 |
 | A followed read is narrow | explicit-follow provenance, checked address and base path (6.14) | P21 host tests |
 | An environment grant is narrow | each read checks the live prefix and protected-name registry; previews have only fixture values (6.15) | P22 env contract tests |
 | A request scope belongs to its caller | current inbound Call frame and approved caller scope, empty otherwise (6.15) | P22 scope contract tests |
 | A preview never holds participant data | mode fixed in `home.json`; one host per home (3.1) | S2, S3 |
 | No path escapes `ui/` | path rules and canonical prefix (8.3) | pages |
-| A mod cannot widen `claude` past its launch | the grammar and one argument per value; `--restricted`; fixed flags; closed subagent keys; the host owns stdin; the `initialize` and `init` checks (19.3). Files: `src/agent/claude/launch.rs`, `init.rs`, `control.rs`, `run.rs` | A2: agentic-harness cases 12 to 17 |
-| A mod cannot run a denied skill by name | `slash-command` (19.3). File: `src/agent/claude/control.rs` | A2: case 11 |
-| A failing check cannot let a tool run | `onFailure: block` confirmed in `initialize` (19.3). Files: `init.rs`, `control.rs` | A2: cases 10, 14 |
-| "Safe" cannot widen the mode | a check is answered `none` or `deny`, never `allow` (19.3). File: `control.rs` | A2: case 15 |
-| Writes cannot plant code that runs later | the protected paths of the host's `--settings=` (19.3). File: `run.rs` | A2: case 18 |
-| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; MCP tokens on fd 3; handle names, not handles (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/https_stream.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | A2: S63, S67; A3: S68; A4 |
-| A plan token goes only to OpenAI's agent endpoints | the account binding of `openai`, the forbidden headers, no redirects (19.4); the preview binds the fake token to loopback with TLS name verification (19.9). Files: `src/agent/https_stream.rs`, `src/agent/https_stream/preview.rs` | A4: case 19 |
-| A judge key goes only to its judge | the binding of `judge`: identity, value, one origin parse, `POST`, `[http]`, no redirects, `no-account` (19.4). File: `https_stream.rs` | A5: cases 19, 33 |
-| A mod in the middle gains no authority | consent per origin client, carried with the chain by identity (19.7); a subscriber is its own origin client (19, Terms); the grants and the origin client checked again at apply (19.6); the firing-origin read confers no authority (19.6); a toolset consent covers only the functions it named, and `remove` or a `grant` of `Manage` drops that mod's names from it (19.5, 4.4); `remove` leaves no timer carrying the removed mod (4.4); a tool on borrowed authority opens no handle, stream or timer (19.5, Borrowed authority). Files: `src/agent/consent.rs`, `src/agent/mod.rs`, `src/runtime/call.rs`, `src/runtime/events.rs` | A3: S61, S62, S65, S66, S68 |
-| A stream has one consumer and cannot starve the host | consumer rules, byte budgets, the lag clock and the deferral backstop (19.2). File: `src/agent/streams.rs` | A1: cases 36, 51, 58 |
-| A repeated call changes nothing | job keys and numbered items (19.5, 19.2). Files: `tools.rs`, `streams.rs` | A1, A3 |
-| An ask shows the tool call that will run | the host serializes each `ask` and `check` from its own parsed value, with the call's `tool_use_id` and `expires-at`; no `claude` line passes as a host item (19.3). File: `control.rs` | A2 |
-| A rolled-back call has no outside effect | requests and stream effects ride up the chain and apply only after its durable commit; a deferred or failed call drops its own and those of the calls nested in it (19.6). File: `src/runtime/call.rs` | A1: cases 21, 36; S53 |
+| A mod cannot widen `claude` past its launch | the grammar and one argument per value; `--restricted`; fixed flags; closed subagent keys; the host owns stdin; the `initialize` and `init` checks (19.3). Files: `src/agent/claude/launch.rs`, `init.rs`, `control.rs`, `run.rs` | agentic-harness cases 12 to 17 |
+| A mod cannot run a denied skill by name | `slash-command` (19.3). File: `src/agent/claude/control.rs` | agentic-harness case 11 |
+| A failing check cannot let a tool run | `onFailure: block` confirmed in `initialize` (19.3). Files: `init.rs`, `control.rs` | agentic-harness cases 10, 14 |
+| "Safe" cannot widen the mode | a check is answered `none` or `deny`, never `allow` (19.3). File: `control.rs` | agentic-harness case 15 |
+| Writes cannot plant code that runs later | the protected paths of the host's `--settings=` (19.3). File: `run.rs` | agentic-harness case 18 |
+| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; MCP tokens on fd 3; handle names, not handles (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/https_stream.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | S63, S67, S68; `tests/it/https_stream.rs` |
+| A plan token goes only to OpenAI's agent endpoints | the account binding of `openai`, the forbidden headers, no redirects (19.4); the preview binds the fake token to loopback with TLS name verification (19.9). Files: `src/agent/https_stream.rs`, `src/agent/https_stream/preview.rs` | agentic-harness case 19 |
+| A judge key goes only to its judge | the binding of `judge`: identity, value, one origin parse, `POST`, `[http]`, no redirects, `no-account` (19.4). File: `https_stream.rs` | agentic-harness cases 19, 33 |
+| A mod in the middle gains no authority | consent per origin client, carried with the chain by identity (19.7); a subscriber is its own origin client (19, Terms); the grants and the origin client checked again at apply (19.6); the firing-origin read confers no authority (19.6); a toolset consent covers only the functions it named, and `remove` or a `grant` of `Manage` drops that mod's names from it (19.5, 4.4); `remove` leaves no timer carrying the removed mod (4.4); a tool on borrowed authority opens no handle, stream or timer (19.5, Borrowed authority). Files: `src/agent/consent.rs`, `src/agent/mod.rs`, `src/runtime/call.rs`, `src/runtime/events.rs` | S61, S62, S65, S66, S68 |
+| A stream has one consumer and cannot starve the host | consumer rules, byte budgets, the lag clock and the deferral backstop (19.2). File: `src/agent/streams.rs` | agentic-harness cases 36, 51, 58 |
+| A repeated call changes nothing | job keys and numbered items (19.5, 19.2). Files: `tools.rs`, `streams.rs` | `tests/it/streams.rs`, `tests/it/agent_tools.rs` |
+| An ask shows the tool call that will run | the host serializes each `ask` and `check` from its own parsed value, with the call's `tool_use_id` and `expires-at`; no `claude` line passes as a host item (19.3). File: `control.rs` | `tests/it/claude.rs` |
+| A rolled-back call has no outside effect | requests and stream effects ride up the chain and apply only after its durable commit; a deferred or failed call drops its own and those of the calls nested in it (19.6). File: `src/runtime/call.rs` | agentic-harness cases 21, 36; S53 |
 
 Not protected (spec §6): another program of the same user, which can read
 the home and call `/call` or `/events` with a forged `Origin`, and can write
 `runs/pids` naming a live group leader of that user with its true start time
 and boot id, which the host then kills at open, or plant `runs/` as a link to a
 folder it controls after the cleanup, or mount a file system under `runs/`
-that the cleanup walks or that stalls it (3.1 step 3; adversary S100 passes 13,
-14 and 16), or build a tree under `runs/` deeper than about 10,000 levels,
+that the cleanup walks or that stalls it (3.1 step 3), or build a tree under `runs/` deeper than about 10,000 levels,
 which can overflow `remove_dir_all` in the cleanup at open (same user, outside the
-mod sandbox; S100's adversary pass 17, accepted by the deputy); a
+mod sandbox; accepted); a
 compromised OS; a fault in Wasmtime; a privileged network change that adds
 `::1` after a host started without it (8.1): `[::1]:<port>` is then free for
-another program until the host restarts. Step 11 (agentic-harness TECHNICAL
+another program until the host restarts. For the agent layer (agentic-harness TECHNICAL
 14): the kernel is known by its slug; the host does not pin its publisher;
 `claude` itself within its limits; a prompt injection within what a
 launch allows; an allowed command word that the list of 19.3 misses, or a
@@ -487,22 +486,21 @@ grants are the participant's (W38, W39). The protected-reads answer rule
 (19.3) checks a file tool's path when `answer` is called; a link swapped
 between that check and the moment `claude` opens the file (by a sandboxed
 `Bash` under the shell grant, or another program) is not caught there, and
-the deny rules of the host's `--settings=` are the limit (S100's adversary;
-accepted by the product owner, S100-CAP). Resource use under a compromised
+the deny rules of the host's `--settings=` are the limit (accepted by the
+product owner). Resource use under a compromised
 `claude`: a process that keeps `claude`'s
 stdout open and never ends it (a `setsid` grandchild) keeps that run's reader
 thread, pipes and run folder until it exits; the stream itself still ends at a
 cancel, disable or app quit (accepted by the product owner). One
 stream's kept ask input (up to 64 asks of up to 4 MiB) can hold its origin
 client's whole 128 MiB budget, so the owner's other streams get `full` and end
-`lagging` (S100's seventh pass, accepted by the product owner). And
-(S100's eighth pass): each `claude` stdout line takes the host's chains gate
+`lagging` (accepted by the product owner). And each `claude` stdout line takes the host's chains gate
 and sums the pending pushes of every chain in flight, so a mod that keeps many
 chains with many queued pushes makes every line slower, and an apply that holds
 the gate delays them; a running per-origin total of pending push bytes would
-make it constant time. A cost, not a wrong decision; not built.
+make it constant time. A cost, not a wrong decision.
 
-Also accepted, not protected (deputy decisions S103 to S126):
+Also accepted, not protected (deputy decisions):
 a picked workspace path that another same-user program changes after the last
 canonical check, while a consent waits (19.3, Protected paths);
 a failed `timers_removed` inside a running host (a redb write fault, no crash)
@@ -540,7 +538,7 @@ Realises: – (what host offers the other subsystems)
 | `app` (W37) | `Confirm::installed`, `Installed` (12.1): one call after each install that wrote the catalog, any requester |
 | `dev` | the manage fakes of 6.10 under the `Fakes` key `watane:host/manage`; `Outcome.manages`, `ManageRecord` (2.6); `HOST_WIT` with `manage` |
 | `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins S5); `HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The S11 cut lists deferred Harness items. |
-| `pkg` | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` from stage A2 (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
+| `pkg` | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
 | `app` | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed, profile_manager_leases, end_profile_manager}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
 | `dev` | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; debug-only `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
@@ -574,7 +572,7 @@ PackageId, PublisherKey /* from_bytes([u8; 32]) */, ReleaseRef, Provider, Grant 
 Mod::read(dir) -> Result<Mod, ModError>;  mod.check_component() -> Result<(), ModError>;
 mod.{slug(), version(), name(), summary(), http_hosts(), origin() /* Option<&ReleaseRef> */, world(), grants()};
 mod.logic() -> Option<PathBuf>; mod.page() -> Option<PathBuf>;   // a part exists when Some
-World { exports, events, collects, calls, subscriptions: Vec<InterfaceName>, storage: bool, http: bool, manage: bool /* step 10 */ }
+World { exports, events, collects, calls, subscriptions: Vec<InterfaceName>, storage: bool, http: bool, manage: bool }
 pack(dir, false) -> Result<Package, PackageError>;
 package.{id() -> PackageId, unpack(dest) -> Result<Mod, PackageError>};
 RELEASE_KIND; Release::decode(&[u8]) -> Result<Release, ReleaseError>;
@@ -605,7 +603,7 @@ setting. P16: app supplies `FollowedKeySource` for public keys, optional bases a
 From `dev` (18): the programs `fake-claude` and `scripted-responses` for tests
 (no watane crate links `watane-dev`, spec §2).
 
-From `app`: an implementation of `Confirm` (from step 10 with `manage`
+From `app`: an implementation of `Confirm` (with `manage`
 and `reduced`, app 17), and routes for `dist` under `/api/`. From `dist`: nothing directly.
 
 ## Not designed yet

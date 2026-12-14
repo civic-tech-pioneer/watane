@@ -35,7 +35,7 @@ argument.
 | `ask` | bool; `true` refused under the shell grant | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
 | `pre-tool-check` | `{timeout-s: 5..120}` | the host's PreToolUse callback in `initialize` |
 | `agent-handle` | 32 lowercase hex characters, a handle the origin client holds (19.5): else `bad-launch {field: "agent-handle"}` at the call (a handle opened in the same chain is not held yet) | `--mcp-config=/dev/fd/3` |
-| `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9, the human, 2026-11-20: subagents stay `--agents=` flags) | `--agents=` |
+| `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9: subagents stay `--agents=` flags) | `--agents=` |
 | `subagent-depth` | 0..3, default 1; 0 also removes `Task` | env `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` |
 | `skills` | `{name [a-z0-9-]{1,64}, files}`; paths under the skill folder, no `..`, 1 MiB in all; a `SKILL.md` that starts with `---` has strict frontmatter, below | the run folder's plugin, `--plugin-dir=` |
 | `sandbox` | required with the shell grant: `enabled: true`; optional `network.allowedDomains` of at most 64 plain domain names; every other key refused; shell workspace paths cannot contain `*`, `?`, `[` or `]` | the host's `--settings=` |
@@ -124,8 +124,8 @@ an allowlisted host keeps its allow rule. The host constant is tied to the
 version pinned in CI, whose probe tests an out-of-list preapproved host.
 A redirect to another host returns its new URL to Claude; that host needs its own allow
 rule on the next fetch, except that Claude follows a redirect between hosts that
-differ only by a leading `www.` (A3.2). Preapproved hosts that Claude Code adds
-after 2.1.330 stay reachable until the host list and the CI pin are bumped (A3.1). `WebSearch` uses Anthropic's server-side search
+differ only by a leading `www.`. Preapproved hosts that Claude Code adds
+after 2.1.330 stay reachable until the host list and the CI pin are bumped. `WebSearch` uses Anthropic's server-side search
 backend and reaches no host on the participant's machine. The sandbox's
 `network.strictAllowlist` confines sandboxed commands, while permission rules
 confine in-process `WebFetch`. WebFetch also contacts `claude.ai` for its
@@ -149,14 +149,13 @@ trust service `com.apple.TrustEvaluationAgent` runs outside the Seatbelt
 profile and sandbox proxy. It may fetch AIA `caIssuers` and OCSP URLs named in
 a certificate it evaluates. Such a URL can name any host, not only a CA host;
 the participant's domain list may not confine that fetch. The human accepted
-this residual for #262 on 2026-12-01. The S266 `security verify-cert` probe
-did not measure it: inside the sandbox that command failed with -26276 before
+this residual. The `security verify-cert` probe did not measure it: inside the sandbox that command failed with -26276 before
 completing trust evaluation.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
-(A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
+sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
 using`, `TLS handshake, Finished` or `Server certificate:` in the verbose
-output) and must exit non-zero. Hard-link cases (A3.3), each run through Bash:
+output) and must exit non-zero. Hard-link cases, each run through Bash:
 `hard link control`: `ln ./allowed.txt ./hl-control && cat ./hl-control` prints
 `s220-workspace-ok`, so `ln` works in the sandbox. `hard link`: a workspace script
 links `<private>/secret.txt` to `./hl`; the secret is absent, `./hl` does not exist
@@ -186,11 +185,11 @@ Each rule is written once per workspace root (the working folder and each
 folder patterns also in their nested form (`//<root>/**/.git/**`,
 `//<root>/**/.claude/**`, `//<root>/**/.agents/**`, `//<root>/**/.codex/**`,
 `//<root>/**/.husky/**`), so a workspace added with `--add-dir` and a nested
-`sub/.git` are covered (section 18, Q49, option (a), decided by S103's foreman).
+`sub/.git` are covered.
 
-S404 closes A3.2: install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
+Install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
 
-**Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
+**Protected reads** (S63; the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the
 stream reads whatever the agent prints; so the workspace refusals below do
 not keep a credential from a mod on their own. Three rules do:
@@ -220,10 +219,9 @@ not keep a credential from a mod on their own. Three rules do:
   host resolves it as `claude` would (relative to the workspace, symlinks
   resolved; only a component that does not exist counts as a new name, and
   any other error while resolving, such as a file used as a folder, a loop or
-  no permission, refuses it: review r2 of S100, F2.1), is refused `not-allowed-here`; nothing is written to stdin, and
+  no permission, refuses it), is refused `not-allowed-here`; nothing is written to stdin, and
   the ask is denied at its `expires-at`.
-  Read as `claude` reads it, fail-closed (S100's adversary; foreman's
-  decision): a path input with leading or trailing white space (what
+  Read as `claude` reads it, fail-closed: a path input with leading or trailing white space (what
   JavaScript's `trim` removes) or that is not in Unicode NFC is refused, so
   the host never resolves another name than `claude` does; a `Glob` `pattern`
   or `Grep` `glob` holding `{`, `}`, `,` or white space is refused (Claude
@@ -243,8 +241,7 @@ not keep a credential from a mod on their own. Three rules do:
   agents, hooks and allow rules never reach a mod's session; the host's
   `--settings=` is the only settings `claude` reads. Never `--safe-mode`, `--bare`, `--plugin-url`,
   `--worktree`, `--bg`, `--cloud`, `--remote-control`, `--chrome`, `--ide`,
-  `--file`, `--betas`, `auto` or a bypass mode (N2, the human, 2026-11-20:
-  `auto` stays out).
+  `--file`, `--betas`, `auto` or a bypass mode (N2: `auto` stays out).
 - Binary: the path from `AccountSource::claude_binary` (19.4), the one the
   participant picked, at or above the minimum version: the first that answers
   `initialize` with `hook_on_failure_supported` and has the protected-path
@@ -311,7 +308,7 @@ not keep a credential from a mod on their own. Three rules do:
 |---|---|
 | `control_request` `can_use_tool` | `{"type":"ask","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
 | `control_request` `hook_callback` (PreToolUse) | `{"type":"check","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
-|  | An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path`; an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (S100's fourth pass: `claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15; the H2 wire form, agreed by the deputy on PR #15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
+|  | An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path`; an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (`claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
 |  | The host id is a decimal counter from `"1"` per stream, one count for asks and checks. An ask's `tool` and `input` are the request's `tool_name` and `input`; a check's are its `input.tool_name` and `input.tool_input`; `tool_use_id` is the request's `tool_use_id` for both. A `tool` that is not a string or an `input` that is not an object is answered deny at once and pushes nothing, as a missing `tool_use_id` is |
 | a line whose top-level `type` is a watane item type that can share the stream: `ask`, `check`, `ask-resolved`, `initialized`, `wrapped`, `consent-pending`, and the checked provider's `verdict` and `checking` | never passed through (option 1): the line goes on the stream as `{"type":"wrapped","line":"<the line as a JSON string>"}`, so that no `claude` line can pass as a host item |
 | a line that is not UTF-8, is not one JSON object, or has a duplicate top-level key | `{"type":"wrapped","line":"<the line as a JSON string>"}`, the bytes decoded with U+FFFD for the invalid ones |
@@ -327,10 +324,10 @@ not keep a credential from a mod on their own. Three rules do:
    its own parsed value and serializes it itself; it never copies bytes of a
    `claude` line into an item, so no `claude` line can pass as a host item. An
    ask or check closes with one item, built by the host as well:
-   `{"type":"ask-resolved","id":"<the id of the ask or check>","by":<by>}` (the key is `id`, as agentic-harness TECHNICAL 4.5 and 9.4 read it; review r1 of S100), with
+   `{"type":"ask-resolved","id":"<the id of the ask or check>","by":<by>}` (the key is `id`, as agentic-harness TECHNICAL 4.5 and 9.4 read it), with
    `by` one of: `answered` (a `claude-session.answer` was written, and the item
    also carries `"outcome":"allow"|"deny"|"none"`, the answer the host sent to
-   `claude`; `none` only for a check, Q35); `expired` (an ask that the host
+   `claude`; `none` only for a check); `expired` (an ask that the host
    denied at its `expires-at`, step 5; or a check that reached its
    `expires-at`: the host closes it, and writes nothing to stdin for it);
    `cancelled` (`claude` sent a `control_cancel_request` for it, or the
@@ -357,8 +354,7 @@ not keep a credential from a mod on their own. Three rules do:
    answered deny at once and pushes nothing. Before the answer to `initialize` has
    passed step 2 nothing is written to stdin, so the deny for a request that comes
    then is queued and written first, before any other line, once step 2 passes; if
-   step 2 fails, the stream ends and nothing is written (review r2 of S100, F2.8; the
-   deputy's ruling). An ask or check whose `expires-at` has
+   step 2 fails, the stream ends and nothing is written. An ask or check whose `expires-at` has
    come is closed at that instant, whether or not the host's sweep has run: an
    `answer` at or after it is `unknown-ask` at the call, and one whose apply comes at
    or after it writes nothing (the expiry's deny, for an ask, is written once). A
@@ -368,8 +364,7 @@ not keep a credential from a mod on their own. Three rules do:
   An
    `ask-resolved {by: answered}` is pushed only after its line was written to
    `claude`'s stdin; a write that fails (stdin closed) pushes no `answered`, and
-   the stream ends as the process does. The end of a run is bounded (review r2,
-   F2.3 and F2.4): once `claude`'s stdout reaches its end, the host waits at most
+   the stream ends as the process does. The end of a run is bounded: once `claude`'s stdout reaches its end, the host waits at most
    2 s for the process to exit and then kills its group; it then closes the
    writer's queue and waits at most 2 s more for the stdin writer. The host's write
    end of `claude`'s stdin is non-blocking: a write that finds the pipe full waits for
@@ -391,13 +386,11 @@ not keep a credential from a mod on their own. Three rules do:
    counts against its origin client's and the host's byte budgets, beside its close
    reserve, and is freed when it closes or the stream ends; at most 64 asks and
    checks are open on one stream at a time, and a `can_use_tool` or `hook_callback`
-   past that is answered deny at once and pushes nothing (fail closed; S100's sixth
-   adversary pass). One whose item, close reserve and kept input do not fit those
+   past that is answered deny at once and pushes nothing (fail closed). One whose item, close reserve and kept input do not fit those
    budgets is not denied: its open fails `full` and the run stops reading `claude`
    until it fits, as every host push waits (19.2, In flight); the lag clock bounds
    that wait, so a stream whose budget stays held ends `lagging` (19.2, Lag clock).
-   A refusal and its wake come from the one admission check (review r6, F6.1 and
-   F6.2; review r7, F7.1: the scan calls the same function as a retry with the
+   A refusal and its wake come from the one admission check (the scan calls the same function as a retry with the
    same arguments, the stream's own pending items and bytes included, so the two
    cannot disagree; the deputy's ruling): whether a waiting producer is woken is decided by
    that check, run under the same lock, on the current pending bytes of every chain
@@ -445,7 +438,7 @@ not keep a credential from a mod on their own. Three rules do:
    `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` in its environment (Environment, above), and dev's
    `fake-claude` likewise.
 
-**Wire shapes** (Claude Code's stream-json, as S99 builds them; dev's
+**Wire shapes** (Claude Code\'s stream-json; dev's
 `fake-claude` checks the same). `initialize`:
 `{"type":"control_request","request_id":"<id>","request":{"subtype":"initialize"}}`
 (with `hooks` when the launch has `pre-tool-check`); its answer
@@ -457,7 +450,7 @@ the host's answer to a control request of `claude`:
 `{"type":"control_response","response":{"subtype":"success","request_id":"<its id>","response":<body>}}`,
 with the body `{"behavior":"deny","message":"…"}` for a deny.
 
-**Argument order and details as S99 built them.** `-p ...` (the fixed arguments),
+**Argument order and details.** `-p ...` (the fixed arguments),
 `--settings=<json>`, then `--add-dir=` per extra workspace, then one flag per launch
 value in the order of the table: `--model=`, `--fallback-model=`, `--effort=`,
 `--system-prompt=` or `--append-system-prompt=`, `--tools=`, `--allowedTools=`,
@@ -493,8 +486,7 @@ checks of the table above are made at the call.
   process groups are killed (3.1 step 3).
 - Scratch workspace `<home>/scratch/<random>/`, named by the host, owned by
   the origin client; a mod sees its id. It asks no consent: no participant
-  folder is in it. Decided by S99's foreman (agentic-harness TECHNICAL 4.6
-  left it open; no WIT change, so cheap to undo):
+  folder is in it. (agentic-harness TECHNICAL 4.6 leaves it open; no WIT change, so cheap to undo):
   - **Made by the launch.** `workspace: "scratch"` makes a new one when the
     start applies (19.6), before the process starts: 128 random bits as 32 hex
     chars, the folder created mode 0700. Its id is `scratch:<32 hex>`.
@@ -519,7 +511,7 @@ checks of the table above are made at the call.
     absolute path. At the call the host resolves it (canonical, symlinks resolved,
     it must exist and be a folder) and checks it against the refusals of "Picked
     workspace" below and against Unicode NFC (a canonical name not in NFC is
-    refused, fail-closed: S100's adversary); any failure is `bad-launch {field,
+    refused, fail-closed); any failure is `bad-launch {field,
     reason}`. The workspace id is that canonical path, and `initialized` names it.
     At apply (19.6), after the version probe and before the run folder, the
     process or any scratch row, the host checks each picked folder of the launch
@@ -534,8 +526,7 @@ checks of the table above are made at the call.
     (an answer may take minutes); a changed one ends the stream `gone`, and the
     consent just stored stays. So `consent-pending` items, when any, come before
     `initialized`, which stays the first item of a run.
-  - **Sessions are the origin client's** (section 18, Q50, option (a), decided by
-    S103's foreman). The host keeps the session ids each origin client's runs
+  - **Sessions are the origin client's**. The host keeps the session ids each origin client's runs
     reported (the `sessions` table of 7: the `session_id` of each `system/init`
     line, to the origin client's identity, written when step 3 of the control
     protocol passes). `session {resume | fork}` with an id that the table does not
@@ -543,8 +534,7 @@ checks of the table above are made at the call.
     call and ends the stream `gone` at apply; `session {new: uuid}` with an id
     the table holds for another identity is refused the same way. `remove` of an
     identity deletes its rows.
-  - Whether one session can read another's scratch or run folder is section
-    18, Q40, still open. Mods see only ids, so moving the folders
+  - Whether one session can read another's scratch or run folder is open (host/NOTES.md, Q40). Mods see only ids, so moving the folders
     changes no interface.
 - Picked workspace: canonical, symlinks resolved. Refused: `/`, the home
   folder, the watane home and its ancestors, `~/.claude`, `~/.codex`, `~/.ssh`,
@@ -553,7 +543,7 @@ checks of the table above are made at the call.
   of these (the watane home, the credential folders just named, `runs/`,
   `scratch/`); each credential folder is compared in both spellings, as named
   under `$HOME` and canonical (a `~/.ssh` that is a link to `~/dotfiles/ssh`
-  refuses both: S103's adversary); compared without case on a
+  refuses both); compared without case on a
   case-insensitive file system.
 
 ## Not designed yet

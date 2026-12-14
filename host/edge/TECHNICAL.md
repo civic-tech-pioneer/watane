@@ -52,7 +52,7 @@ body bytes. A 413 refusal sends the response and closes the connection without
 waiting for unread body bytes. A client that is still writing may
 see a reset before it reads the 413; the status is enough for the client to
 know that the body was too large, and no unread byte is ever read as a
-request (S91 adversary: a request hidden in the overflow is not served).
+request: a request hidden in the overflow is not served.
 On an uninstalled mod origin, every path answers 404 `text/plain; charset=utf-8`.
 A disabled mod answers 409 `disabled` on a valid `/call`; its pages and
 events answer 404. A missing page file of an installed mod answers 404 on any
@@ -167,7 +167,7 @@ subscriber. Its SSE framing is:
 - Response: `Content-Type: text/event-stream`, the headers of 8.3. Each
   message is `data: <json>\n\n`. Every 15 s without a message, the server
   sends `: ping\n\n`.
-- Messages: `{"type":"changed"}`, `{"type":"reload"}`, from step 10
+- Messages: `{"type":"changed"}`, `{"type":"reload"}`,
   `{"type":"catalog"}` to the pages of a manager (6.10), and
   `{"type":"event","from":"<emitter local>","interface":"<full outlet name>","function":"<name>","args":{...}}`
   with `args` by parameter name in the encoding of 6.9. A page gets only
@@ -358,10 +358,10 @@ A name longer than 64 bytes gives no tool. a tool mod may mark a
 function `@parallel` or `@idempotent` (19.5); `agent-tools.describe` carries
 both. The name `agent` is reserved as `preview` is (`bad_name` at
 `set_toolset`): `/mcp/agent` is the route of handle tokens (19.5). A home whose
-`toolsets.json` already holds a toolset `agent` (saved before S103) still opens
+`toolsets.json` already holds a toolset `agent` (saved by an older host) still opens
 and keeps it: it is listed and can be removed, but no token reaches it, since
 `/mcp/agent` takes handle tokens only (`issue_token` fails `no_toolset`, 10.2), and no
-handle can open it (`agent-tools.open` fails `not-granted`; review r1 of S103, F1.3). Description: the WIT doc comment
+handle can open it (`agent-tools.open` fails `not-granted`). Description: the WIT doc comment
 of the function (`Resolve::push_dir` on `generations/<active-id>/mods/<local>/wit/`, then
 `Function::docs.contents`; both exist in wit-parser 0.254), else its
 signature `<function>: func(<p>: <type>, ...) -> <type>`. Input schema:
@@ -489,7 +489,7 @@ pub enum Answer {
     Deny,
 }
 
-// Step 10 (6.10). Debug, Clone, PartialEq.
+// 6.10. Debug, Clone, PartialEq.
 pub struct ManageRequest { pub id: RequestId, pub by: LocalName, pub ask: Ask }
 pub struct RequestId(String);   // 32 lowercase hex; Display, as_str()
 pub enum Ask {
@@ -500,7 +500,7 @@ pub enum Ask {
     Remove { local: LocalName, delete_data: bool },
 }
 pub enum ManageOutcome { Approved, Denied, Failed(String) }
-pub enum Reduction { Disable(LocalName), Withdraw { local: LocalName, grant: Grant }, ClosePage(LocalName), OpenPage(LocalName) }   // OpenPage: S82, Q31
+pub enum Reduction { Disable(LocalName), Withdraw { local: LocalName, grant: Grant }, ClosePage(LocalName), OpenPage(LocalName) }
 ```
 
 The default bodies keep an earlier `Confirm` compiling; a host whose app

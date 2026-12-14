@@ -60,8 +60,8 @@ impl Harness {
     pub fn identity_sign_asks(&self) -> Vec<IdentitySignAsk>;
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct Outcome { pub value: Value, pub events: Vec<EventRecord>, pub manages: Vec<ManageRecord> /* step 10 */,
-                     pub requests: Vec<RequestRecord> /* step 11 (19.1) */ }
+pub struct Outcome { pub value: Value, pub events: Vec<EventRecord>, pub manages: Vec<ManageRecord>,
+                     pub requests: Vec<RequestRecord> }
 #[derive(Debug, Clone, PartialEq)]
 pub struct EventRecord { pub interface: InterfaceName, pub function: String, pub args: Value /* object by name */ }
 /// a reduction or request of `watane:host/manage` (6.10), e.g. "disable", {"local":"weather"}.
@@ -142,7 +142,7 @@ The engine rule above is for 0.1.0 mods; the 0.2.0 engine below is for 0.2.0 mod
 async on explicitly; epoch yields are not used (6.3). The guest target is
 `wasm32-wasip3`. `wasi:http@0.3` comes through wasmtime-wasi's `p3` feature,
 which its documentation calls experimental. The human chose to follow its
-advisories and to move to each release that fixes one (S434 7, H1 (a)). A
+advisories and to move to each release that fixes one. A
 component with async exports, futures and streams loads; pkg refuses a payload
 type that a link cannot carry (6.6 step 5, pkg 4.7). The host filters page
 and tool calls whose results carry host resources (6.6 step 9, 6.9). Compiled code and
@@ -226,7 +226,7 @@ result ends, waitables, buffers) is its own to bound with the component model's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
 `effect_entries` and
-`effect_bytes` go with the effect log in A4 (19.6).
+`effect_bytes` apply to 0.1.0 mods only (19.6).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
@@ -346,14 +346,13 @@ interface manage {
 }
 ```
 
-Step 11 adds the interfaces `streams`, `claude-types`, `claude-code`,
+The agent layer adds the interfaces `streams`, `claude-types`, `claude-code`,
 `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `agent-access`,
 `timers` and the host-only exports `stream-sink`, `stream-producer` and
 `timer-sink` to this package, written in 19.1; the `grant` variant above
 gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
 
-`delete` is a proposal to spec §4. `manage` (step 10,
-S73) is 6.10. It joins the package at `0.1.0`: an interface added to a
+`delete` is a proposal to spec §4. `manage` is 6.10. It joins the package at `0.1.0`: an interface added to a
 package that mods already copy changes no import of an existing mod,
 and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 `manage` on a host without it is refused at its plan by pkg (rule
@@ -362,10 +361,8 @@ and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 > For a 0.2.0 mod, the table below holds; the table above links `watane:host@0.1.0` mods.
 
 **0.2.0 package** (C1). The contract is `watane:host@0.2.0`, a clean
-break. A0's refusal of async holds until A3. From A3, builds of main accept
-components that import `watane:host@0.2.0`, async included, beside `0.1.0` (the
-preview builds of `spec/design/S434.md` 5.1). The release R accepts only
-`0.2.0` (spec 4; pkg 4.7). The interfaces (S434 1.3; the WIT of the
+break. The host accepts components that import `watane:host@0.2.0`, async included, beside
+`0.1.0` (spec 4; pkg 4.7). The interfaces (the WIT of the
 agent ones is in 19.1):
 
 | Interface | In 0.2.0 |
@@ -391,7 +388,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/refusal@0.2.0` | empty type-only linker instance; no callable function or grant (19.1) |
 | `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
-| step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
+| agent interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
 | `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
@@ -417,16 +414,16 @@ an already running chain.
 
 > For a 0.2.0 mod, the text below holds; the table above is for a 0.1.0 mod.
 
-**0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
+**0.2.0 linker** (`spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
 `session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
 nested call to an async export, an async own outlet) is linked with
 `func_new_concurrent`; every other
 import with `func_wrap`. A plain sync WIT import whose host code blocks
-(a sync function that waits for the app) uses `func_wrap_async`: A1 shows that
+(a sync function that waits for the app) uses `func_wrap_async`: the wasmtime probe (`spec/design/A1.md`) shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
 blocked there still holds its instance. The grant checks, the catalog reads at
-every call and the Q24 rule do not change. The list of interfaces is the table
+every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the table
 above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
 The shared workflow import has one exact synchronous exception: `status` uses
@@ -520,7 +517,7 @@ nested calls:
    instance begins.
 3. New store with its memory limiter; instantiate from the `InstancePre`; call; `post_return`.
 4. On success: commit the state transaction; append
-   the outbox to the chain effects (step 11: its requests and stream
+   the outbox to the chain effects (its requests and stream
    effects go instead to the outbox of the calling invoke, and reach the
    chain effects only from a succeeded top-level invoke, whose commit also
    writes the chain's timers, 19.6); mark the mod changed if a value
@@ -567,7 +564,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    instead of the value, and nothing of the transaction is written. An async export may
    go on working after it returns; its later writes belong to a new transaction that
    commits only at `state.commit` (7). The events of a commit follow it (9).
-   S502: a commit made after the root call returned starts its own delivery
+   A commit made after the root call returned starts its own delivery
    drain off the guest actor thread. The finished call's job remains the
    ordering context, with the emitter's usual delivery order (9.2).
 4. **Nested calls.** A nested call (the steps above, with the link and grant
@@ -578,7 +575,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    The link type check compares host resources by their defining host interface and resource
    name, including resources nested in records, variants and lists. A differing resource
    type is `no_function` at link time. A guest-defined resource still cannot cross a link.
-   A4 admits a host resource only as the owned Ok of a provider export's
+   The host admits a host resource only as the owned Ok of a provider export's
    top-level `result<session,E>` (with no host resource in E). The host and pkg
    refuse every other resource shape at link admission; the allowed hand-off
    still gets its move and ownership checks.
@@ -626,7 +623,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    (b) it sets the call's cancellation signal. The signal belongs to the call's context,
    as caller and origin do, keyed by the task group (`spec/design/A1.md`, root-task row):
    `caller.cancelled()` turns `true`, and `caller.on-cancel()` resolves (19.1, 0.2.0
-   interfaces; an async host import, which A1 shows a task can await on 51.0.1). Each
+   interfaces; an async host import, which a task can await on wasmtime 51.0.1, `spec/design/A1.md`). Each
    host-owned import the task waits in returns at once with its WIT cancellation
    error (`cancelled`, or the start's `gone`, 19.8), and each later one fails the
    same way. An admitted async nested `mods:*` call stays pending and its caller
@@ -634,7 +631,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
-   S502's admitted nested-call regression observes both answers promptly when
+   The admitted nested-call regression test observes both answers promptly when
    its caller drops the import. A cancelled callee and its spawned tasks share
    the cancelled group and cannot write state. The caller can arrange cleanup;
    a later independent call of the callee can release its state (attitudes#137).
@@ -642,7 +639,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
    A callee that honours the signal ends its turn, so dropping a caller's call ends the
-   turn for every mod that honours it. The agentic-harness kernel must honour it; A5's
+   turn for every mod that honours it. The agentic-harness kernel must honour it; watane-dev's
    fakes and contract tests check that a mod's turn ends on the signal. A callee that
    ignores it runs until it returns, holding only its own instance; the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
@@ -693,8 +690,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    closes the reader (accepted race).
 
    A per-owner generation count survives removal; a later install under the
-   same identity can infer that identity's prior attach count (S460 review r2,
-   accepted within one identity's scope).
+   same identity can infer that identity's prior attach count (accepted
+   within one identity's scope).
 
    `accept_page` requires a stream in `body`; the host cannot prove it is the
    stream `attach` issued. A self-made stream can claim presence only for the
@@ -713,8 +710,8 @@ Search the error and its causes for a `CallError`; the innermost one wins.
 Else: any trap or error is `trap`, with the error text and the last 4 KiB of stderr. A
 failure of the host itself (redb, I/O) is `internal`.
 
-**0.2.0 additions.** A1 shows that a trap poisons the instance and that a host
-import that returns `Err` traps the guest. A1 shows no guest-task cancel, and wasmtime
+**0.2.0 additions.** The wasmtime probe (`spec/design/A1.md`) shows that a trap poisons the instance and that a host
+import that returns `Err` traps the guest. It shows no guest-task cancel, and wasmtime
 51.0.1 has none for one `call_concurrent` task, so the host never cancels a guest task
 itself; it ends a call for its caller and signals the task (6.6 step 7).
 A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
@@ -906,7 +903,7 @@ Teredo (`2001::/32`) and other IPv6 transition forms are not covered by the addr
 
 The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
 
-`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls since A3.
+`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls.
 
 ## 7. State
 
@@ -919,7 +916,7 @@ One redb database at `state/state.redb`.
 | `s/<id>`, one per mod | `&str` state key | `&[u8]` value |
 | `sizes` | `&str` `<id>` | `u64` stored bytes (keys + values) |
 | `timers` | `&str` `<id>/<timer id>` (`timers/<mod>/<id>` in 19.6) | `&str`: JSON text `{"due":<unix ms>,"origin":"<identity of the origin client>"}`; not counted in `sizes` |
-| `host` | `&str` name; the one key `generation` | `u64`: the start number that `host-info.generation()` returns (19.1); not counted in `sizes`; stage A2 creates the table |
+| `host` | `&str` name; the one key `generation` | `u64`: the start number that `host-info.generation()` returns (19.1); not counted in `sizes` |
 | `scratch` | `&str` the 32 hex chars of a scratch workspace id (19.3, Folders) | `&str`: the identity of its owner, the origin client of the launch that made it; not counted in `sizes` |
 | `sessions` | `&str` a Claude Code session id, as `system/init` reports it (19.3, Folders, "Sessions are the origin client's") | `&str`: the identity of the origin client whose run reported it; not counted in `sizes` |
 
@@ -1007,14 +1004,14 @@ returns its result:
 4. Subscribers: the enabled mods with a subscription link to (emitter,
    outlet interface) and the `Subscribe` grant, in local-name order.
 5. For each: a new chain (depth 0, hop =
-   `event.hop + 1`), caller `mod:<emitter>` (step 11: origin client the
+   `event.hop + 1`), caller `mod:<emitter>` (origin client the
    subscriber, never the emitter; 19, Terms), invoke the subscriber's
    subscription export, the same function name, the same values. On
    success, append its committed events to the queue. Only the emitter's
    pages get each event message; the subscriber's pages do not get the
    provider's event. On failure, log
    `watane: event <interface>.<function> from <emitter> to <subscriber> failed: <code>: <message>`
-   and go on. For an S452 subscription's `err(code)`, `<code>` uses the WIT
+   and go on. For an async subscription's `err(code)`, `<code>` uses the WIT
    spelling (for example `conflict`). The host drops only that delivery's
    writes and events; even `err(trap)` does not end the
    subscriber's instance. No retry.
@@ -1051,7 +1048,7 @@ The host awaits the subscriber's task before a delivery or collect counts as
 done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
-wait cycle. S502: a detached task's commit after its root call has
+wait cycle. A detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter. A background drainer takes any ready queue head,
 regardless of emitter or job, and waits when no head is ready or a subscriber
@@ -1075,22 +1072,22 @@ C's invoke, from the `func_new` of the outlet:
    nested in it run with S as origin client, never C's (19, Terms); C's
    origin client is back when the collect returns.
    - On success: append
-     S's list to the answer. For an S452 outlet, unwrap the subscription's
+     S's list to the answer. For an async outlet, unwrap the subscription's
      `ok(list)` first. S's writes commit and its events join the
      chain effects, as for a nested call.
-   - On any other error, including an S452 subscription's `err(code)`: S's
+   - On any other error, including an async subscription's `err(code)`: S's
      writes and events are dropped (6.6 step 5).
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
-     <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
+     <code>: <message>`, and go on. For an async `err(code)`, `<code>` uses the
      WIT spelling; legacy failures keep their Rust Debug spelling. An
-     `err(code)`, including `err(trap)`, does not end S's instance. For an S452
-     outlet, a malformed answer from a link made before S466 is left out and
+     `err(code)`, including `err(trap)`, does not end S's instance. For an async
+     outlet, a malformed answer from a link that an older host made is left out and
      logged; S's call succeeded, so its writes and events stand. In a legacy
-     world a wrong element type on a link made before S466 fails C's call
+     world a wrong element type on a link that an older host made fails C's call
      (spec 6). No retry. Catalog open does not re-check links made by an
      older host; reaching this path requires a malformed subscriber installed
      before the upgrade.
-3. Before lowering an S452 joined answer into C, charge each validated
+3. Before lowering an async joined answer into C, charge each validated
    answer from S to C against the existing inbound allowance (6.2). If the
    pair or C's total is full, return `err(limit-inbound)` and fail C's call;
    C's instance survives. Return the joined list as `ok(list)` otherwise.

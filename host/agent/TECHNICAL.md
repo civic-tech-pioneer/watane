@@ -14,12 +14,8 @@ the two providers `mods:claude-code` live in the repository agentic-harness,
 not here. The host gives them the interfaces below; pkg 5.1 gives the two
 grants, app 19 the accounts and consents, dev 18 the fakes. Rules are ported
 from agentic-harness `design/TECHNICAL.md` and cited "(agentic-harness
-TECHNICAL n)". The human's answers there are cited `(N<n>, the human,
-2026-11-20)`. The host is built in stages A1 to A5 (15). Three rules were
-not decided in S95; the human answered them on 2026-11-21 (section 18, Q34 to
-Q36) and 19.1 and 19.3 state the rules. S95's adversary step adds Q38 to Q43
-(A2 and A3), still open. Text that depends on one says so. Q37 names where the request rule of 19.6 parts from the
-source's, because the host commits each invoke on its own.
+TECHNICAL n)". The human's answers there are cited `(N<n>)`. Where the request rule of 19.6
+parts from the source's, it is because the host commits each invoke on its own.
 
 > For a 0.2.0 mod, the 0.2.0 notes of this section hold; the text below is the rule for a 0.1.0 mod.
 
@@ -70,9 +66,9 @@ mod ends every stream and closes every handle whose origin client it is
 All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 6.4 (the package version stays `0.1.0`, as for `manage`).
 
-> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section; the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
+> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section; the async `timer-sink.fired`, `state.commit` and explicit refusal errors are in 6.4, 6.7 and 7.
 
-**S460 provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
+**Provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
 interface has no grant. Its WIT in `host/wit/v0.2.0/host.wit` is:
 
 ```wit
@@ -272,8 +268,7 @@ it returns `none`.
 host. A rename of a local name changes `who()` and never `identity()`. `Caller`
 (2.3) gets no variant: the host's own calls use a crate-private caller.
 
-**`host-info`** (Q34, answered by the human, 2026-11-21; built in stage A2,
-S99). Restart detection is not a function of `caller` (nothing is added to it);
+**`host-info`**. Restart detection is not a function of `caller` (nothing is added to it);
 it is a new interface, no grant:
 
 ```wit
@@ -284,7 +279,7 @@ interface host-info { generation: func() -> u64; }
 one at each `Host::open` and keeps it durably in host state (the `host` table
 of 7, key `generation`; the first open of a home gives 1), so it never repeats
 for one home, also after a crash. It is the same for every call, of every mod,
-until the next open, so a mod that stored the number can tell a restart. The harness fake (2.6) returns 1. `host-info` is in `wit/host.wit` since stage A2.
+until the next open, so a mod that stored the number can tell a restart. The harness fake (2.6) returns 1. `host-info` is in `wit/host.wit`.
 
 Linking (rows of 6.4):
 
@@ -329,8 +324,7 @@ contains the typed `{"future":{"ok":[...]}}` or failure result.
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
 come from its package. `spec/design/S434.md` 1.3 fixes the functions, records and
 resources; the cases of `progress`, `end`, `start-error`, `session-error`,
-`accounts.error`, `tools-error` and `access-error` are derived here from 0.1.0's
-and are A4's to confirm.
+`accounts.error`, `tools-error` and `access-error` are derived here from 0.1.0's.
 
 > For a 0.2.0 mod, the WIT below holds; the WIT above is the 0.1.0 one.
 
@@ -396,14 +390,14 @@ interface agent-access {                       // only mods:agent (pkg 4.5)
 }
 interface state { /* get, put, delete as 6.4 */  use refusal.{code};
                   variant state-error { conflict, refused(code) }
-                  commit: func() -> result<_, state-error>; }               // A3, 7
-interface timer-sink { fired: async func(id: string); }                    // A3
-interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // A3, 6.6 step 7
-  self-identity: func() -> result<string, code>; // A6, executing mod, not caller or origin
+                  commit: func() -> result<_, state-error>; }   // 7
+interface timer-sink { fired: async func(id: string); }
+interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // 6.6 step 7
+  self-identity: func() -> result<string, code>; // executing mod, not caller or origin
   cancelled: func() -> bool;               // a pure read: the current call's signal is set
   on-cancel: async func();                 // resolves when it is set; never fails
 }
-// identity-sign.sign (6.12) is `async func`; A4
+// identity-sign.sign (6.12) is `async func`
 ```
 
 `timers` (19.6), `host-info`, the rest of `caller` and the `claude-types` types not
@@ -469,14 +463,14 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Driver | delivery is asynchronous: `Host::call` returns after step 6 of 6.6 without waiting for any `items`, `ready` or `ended` call. The host runs deliveries and timer firings (19.6) on its own workers, started by `Host::open` in every mode (no `serve` needed) and holding a `Weak` of the host: dropping the last `Arc<Host>` stops them after the call in progress, so a test can open `state/state.redb` after `drop(host)` |
 | Producer signals | a producer mod that does not export `stream-producer` gets no `ready` and no `ended`; its pushes still fail `full` |
 | Failed batch | delivered once more with the same numbers; a second failure ends the stream `consumer-failed` |
-| Deferred batch | an `items` call that returns `defer` is rolled back like a failed call (its pushes, writes and requests are dropped) but is not a failure: it does not count towards `consumer-failed`. The host keeps that batch and every later item, delivers nothing more on that stream, and a host stream stops reading its source, until the consumer calls `resume`. A stream that ends from the producer side while its consumer holds a deferred batch (the producer's `close` or `cancel`, or a host source that ends: `closed`, `cancelled`, `idle-timeout`, `failed`, `mismatch`, and so on) delivers the held batch and every item still queued, in order, after `resume`, and only then `ended(outcome)`; `ended` never overtakes a held item, and the items count against the budgets until delivered (agentic-harness S32, R7; stage A2 builds it, today only a producer's `close` delivers what is queued before `ended`). The other ends drop the held items and call `ended` at once, as built: `gone` (a side disabled, removed or updated, a lost grant or consent, a closed page connection, app quit), `lagging` of a page connection past its 16 MiB (Byte budgets), the consumer's own `cancel`, and `consumer-failed`; this keeps the consent rule (HOST-F-68): no item reaches a consumer after its consent is withdrawn. Backstop: a consumer that still has not resumed 5 minutes after the deferral gets its held items dropped and the stream ends `consumer-failed`, also when a producer end is pending |
+| Deferred batch | an `items` call that returns `defer` is rolled back like a failed call (its pushes, writes and requests are dropped) but is not a failure: it does not count towards `consumer-failed`. The host keeps that batch and every later item, delivers nothing more on that stream, and a host stream stops reading its source, until the consumer calls `resume`. A stream that ends from the producer side while its consumer holds a deferred batch (the producer's `close` or `cancel`, or a host source that ends: `closed`, `cancelled`, `idle-timeout`, `failed`, `mismatch`, and so on) delivers the held batch and every item still queued, in order, after `resume`, and only then `ended(outcome)`; `ended` never overtakes a held item, and the items count against the budgets until delivered (agentic-harness S32, R7). The other ends drop the held items and call `ended` at once, as built: `gone` (a side disabled, removed or updated, a lost grant or consent, a closed page connection, app quit), `lagging` of a page connection past its 16 MiB (Byte budgets), the consumer's own `cancel`, and `consumer-failed`; this keeps the consent rule (HOST-F-68): no item reaches a consumer after its consent is withdrawn. Backstop: a consumer that still has not resumed 5 minutes after the deferral gets its held items dropped and the stream ends `consumer-failed`, also when a producer end is pending |
 | Resume | consumer only; the host then delivers the kept batch again, with the same numbers. `resume` of a stream that is not deferred does nothing. It takes effect with its chain (Commit); one made in the call that returns `defer` is dropped with it |
 | Commit | `push`, `close`, `cancel`, `hand-off` and `resume` follow the chain rule of requests (19.6): they take effect after the top-level invoke of the chain succeeds and its writes commit, in call order, `close` and `cancel` after the pushes before them; a call that is rolled back, deferred or failed, and every call nested in it, drops them. The checks of the call (`not-yours`, `unknown-stream`, `full`, `too-large`) count what every chain in flight has queued, not only the current chain: a call checks and queues its effect under one lock of the host, and a chain releases its reservation when it applies or rolls back. So the in-flight limit, the budgets, the 32 open streams, the 256 live timers (their cancels count only in the chain that made them) and the single hand-off hold across chains running at once. `streams.open` is a request (19.6); a stream opened in a chain can be pushed to and closed in the same chain. A host stream that `claude-code.start` or `claude-code-shell.start` opened in a chain is visible to that chain's later stream and session calls as an `Open` is: its consumer, the starting mod, can `say`, `interrupt`, `compact`, `cancel` and `hand-off` it there, and a `cancel` of the chain starts no process |
 | Item call's caller | `host` for host streams, `mod:<producer>` for mod streams |
 | Hops | an item call that pushes on passes its hop count; at `limits.hops` (8) the item is dropped and logged |
 | In flight | items queued and not yet taken, 256 items or 4 MiB per stream; `push` past it fails `full`; the producer's `ready` runs once when it drops below half after a `push` to it failed `full` (never without such a push); host streams stop reading their source; the host's `ask-resolved` items bypass the item and byte limit; their bytes are reserved in the budgets when the ask or check opens, 19.3 step 5 |
 | Page queue | lossless, one per connection, apart from the page bus of 9.3. The host takes a batch for a page when its SSE write completes |
-| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write, or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled while that `open` is in flight interrupts the call and rolls back the queued open; none for a page or a host stream until A2), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
+| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write, or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled while that `open` is in flight interrupts the call and rolls back the queued open), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
 | Forwarding | a mod that forwards defers when a `push` to its own downstream stream fails `full`, and resumes in its `stream-producer.ready` for that stream. When that downstream stream ends with any outcome (closed, `replaced`, `lagging`, page gone), `stream-producer.ended` runs and the mod resumes every deferred upstream of it |
 | Lag clock | a stream's clock starts when a `push` to it fails `full` and stops and resets when the host calls `ready` for it or when a producer's push to it commits (19.3 step 5; an `ask-resolved` close item is no producer push and changes nothing); after 10 s on one run of the clock the stream ends `lagging` and both sides get `ended`. So a consumer that stops taking items, or takes a few and stops (a page that stays connected but stops reading), cannot hold its producer, nor the producer's deferred upstream, for longer |
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
@@ -493,7 +487,7 @@ and recovers by replay (a rule of the kernel, agentic-harness TECHNICAL 9.4).
 
 > 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories. The rest of this section describes 0.1.0 compatibility.
 
-S481: `HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
+`HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
 
 For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
 
@@ -541,7 +535,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   `Proxy-*`, `OpenAI-Organization`, `OpenAI-Project`, `ChatGPT-Account-Id`,
   their names compared without case (`host`, `AUTHORIZATION`, `proxy-authorization`),
   and any name that is not an HTTP token (a leading `:` pseudo-header, white
-  space, a control character): `forbidden-header(<name as the mod wrote it>)` (S64). A4 adds the
+  space, a control character): `forbidden-header(<name as the mod wrote it>)` (S64). 0.2.0 adds the
   names that the host's client sets or frames itself, which a mod could use to smuggle a
   second request or an encoding it cannot read: `Content-Length`, `Transfer-Encoding`,
   `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer` and `Accept-Encoding` (the host sends
@@ -579,7 +573,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   (app 19.1). The host asks `AccountSource::openai_token` for a fresh access
   token per request and adds `Authorization: Bearer <token>`. Without an app:
   the stream ends `no-app`; without tokens: `no-account`. The consent of
-  19.7 is held first. A4 settles the order, all after the apply and before a byte leaves:
+  19.7 is held first. The order, all after the apply and before a byte leaves:
   a preview uses the local fake of 19.9 when configured and otherwise ends
   `no-account` (19.7, Previews). A home with no app, or an app whose
   `accounts()` is `None`, ends `no-app` and asks nobody; then the consent of 19.7 (the first
@@ -823,8 +817,7 @@ in-memory active marker. The host driver runs one firing per due row.
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller
-fails later. So a workflow's head and its wake-up timer commit together (Q37 is
-replaced by this rule). The 128-byte timer id, the 256 live timers, the 30 days,
+fails later. So a workflow's head and its wake-up timer commit together. The 128-byte timer id, the 256 live timers, the 30 days,
 the origin client of a row, `timer-sink.fired` (now `async`, so a firing may return
 and keep working) and `timers.firing-origin` with the origin checks of HOST-F-73 all
 stay as the text below says.
@@ -857,15 +850,14 @@ and `hand-off` are not requests, but they follow the same chain rule below
   rolled back: a rolled-back call, deferred or failed, and every call nested in
   it, sends nothing to `claude`, opens no stream and leaves no timer, and its
   `timers.after` and `timers.cancel` are made again on redelivery. This rule
-  differs from that of writes (Q3: a succeeded nested call keeps its writes
+  differs from that of writes (a succeeded nested call keeps its writes
   when its caller fails), of events (9.1) and of manage effects (6.10), which
-  a nested call keeps: section 18, Q37.
-> For a 0.2.0 mod: there is no "durable first" for requests, no the effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
+  a nested call keeps.
+> For a 0.2.0 mod: there is no "durable first" for requests, no effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
 
 - **Durable first.** The host applies a request only after the commit of its
-  chain is durable, whatever the durability of other calls (N4, the human,
-  2026-11-20: every commit keeps the host's full durability, one fsync per
-  write; a per-batch option is not built). redb's default commit (7) is
+  chain is durable, whatever the durability of other calls (N4: every commit keeps the host's full durability, one fsync per
+  write; there is no per-batch option). redb's default commit (7) is
   that. `V8` (15) measures the cost and records it; whether to change this
   is the human's then.
 - **At apply** the host checks again that the mod is enabled and holds the
@@ -1059,8 +1051,7 @@ SHA-256 of that connection ID.
   `consents`), shown and withdrawn like grants (4.4). A workspace and an account
   consent name `via`, the identity (pkg 4.1) of the mod whose request waits (the
   provider), so a consent given through one provider is not reused by another, nor
-  by a mod in the middle that holds its own grant (section 18, Q38, option (b),
-  answered by the human, 2026-11-24). A toolset consent names no `via`: its handle is the
+  by a mod in the middle that holds its own grant. A toolset consent names no `via`: its handle is the
   origin client's own (19.5). The words, the consent view and the choice belong to
   the app (app 19.2).
 - **Asking.** When a request needs a consent not held, the host calls
@@ -1151,14 +1142,13 @@ rather than clamp it.
 
 dev's fakes (dev 18; dev 17, question 16) stand in for `claude`, OpenAI and a
 judge. The settings below keep the fakes out of a participant home's
-production path. `test-streams` serves only host's own A1
+production path. `test-streams` serves only host's own stream
 tests (last item); it also holds `Host::hold_agent_runs`: every run of an agent's tool (a job or
 a `tools/call`) waits, just before the host reads its authority (19.5, Authority at the run) and
 before it takes the tool mod's call lock, until the hold is released; `AgentHold::waiting()` counts
-the runs that wait and `finished()` the runs that ended, denied or not. It gives the tests of the
-review r1 of S103 a gate in place of a sleep.
+the runs that wait and `finished()` the runs that ended, denied or not. It gives the agent tool tests a gate in place of a sleep.
 
-- **S460 Harness reader fakes.** An offline Harness call that configures
+- **Harness reader fakes.** An offline Harness call that configures
   `watane:host/reader-stream` may attach to a synthetic page connection.
   The synthetic reader ends before the Harness drains the returned stream;
   the attachment has an empty finite `body` stream. An unfaked later
@@ -1185,7 +1175,7 @@ review r1 of S103 a gate in place of a sleep.
   their fake `AccountSource::claude_binary` instead.
 - **Scripted OpenAI in a development preview.** In Unix development builds with debug
   assertions, `watane --preview <dir> --scripted-openai <program> [--openai-script <file>]`
-  starts the S111 `scripted-responses` program after the preview home opens
+  starts the `scripted-responses` program after the preview home opens
   and before the ready line. Both flags require preview mode. The script is
   optional and requires the program flag. The host starts the program with
   a cleared environment and stops it on shutdown or startup failure.
@@ -1259,9 +1249,8 @@ impl Host {
 pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }
 ```
 
-- **Test streams** (feature `test-streams`, off by default; host 1; stage
-  A1). The A1 tests (13.2) need a producer of host streams before H2 to H4
-  exist, a consumer that takes nothing, a clock they control, and the
+- **Test streams** (feature `test-streams`, off by default; host 1). The stream tests (13.2)
+  need a producer of host streams without `claude`, HTTPS or agent tools, a consumer that takes nothing, a clock they control, and the
   writer's numbers for the budgets. The feature gives them; no mod, page or
   tool reaches it, and the release builds never hold it (`cargo tree -e features -i
   watane-host --workspace --edges normal` names no
@@ -1302,7 +1291,7 @@ pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String
     mod's transaction: timer writes, the scratch rows added, deleted or removed, the generation, a removed mod's state;
     the rest are the mods' transactions),
     and the state bytes read and written by calls (keys and values through
-    `state`, host tables excluded). The load test of A1 takes the writer
+    `state`, host tables excluded). The load test takes the writer
     busy share and the state bytes written per item from two readings.
 
 ```rust

@@ -49,7 +49,7 @@ pub enum Change { New, Update { from_version: Version }, Unchanged }
 // JSON: {"kind":"new"} | {"kind":"update","from_version":"0.1.0"} | {"kind":"unchanged"}
 
 // Clone, Debug, PartialEq, Eq, Serialize, Deserialize; re-exported at the crate root.
-pub struct Bind {                 // step 5 (4.5); also Deserialize
+pub struct Bind {                 // 4.5; also Deserialize
     pub consumer: String,         // identity of the consumer: "<key>/<slug>" or "local/<slug>"
     pub provider: Provider,       // the provider that deps.json names; pkg's serde form {"slug","publisher"}
     pub to: String,               // identity of the picked mod, same slug
@@ -72,7 +72,7 @@ pub struct InstalledMod {         // also Deserialize; fields as in PlanEntry
     pub grants: Vec<GrantState>, pub links: Vec<LinkView>, pub error: Option<String>,
     pub request_scopes: BTreeMap<String, String>, // P22: checked installed release/package; authority only with granted Call
     #[serde(default)]
-    pub binds: Vec<Bind>,         // step 5 (4.5); [] when none
+    pub binds: Vec<Bind>,         // 4.5; [] when none
     #[serde(default)]
     pub picked_folder: Option<PathBuf>, // P16: native view, even when access is withdrawn
 }
@@ -258,12 +258,12 @@ The existing catalog revision is the new-home guard even when the mods array
 later becomes empty; no second import marker is kept.
 
 `release` is the `ReleaseRef` text, or `null` for a local mod; the
-publisher is the release's. `binds` (step 5, serde default `[]`, so a step 4
+publisher is the release's. `binds` (serde default `[]`, so an older
 file reads unchanged and `watane_installed` stays 1) lists the mod's binds
 in the JSON form of `Bind` (2.4), the same in `/api/plan` and `/api/mods`. Recovery checks that its publisher and slug
 form the saved identity. It repacks release folders with source included,
 so a package that shipped source keeps the same hash. Local folders
-still use `pack(dir, false)`. `consents` (step 11, serde default `[]`, so an older file reads unchanged
+still use `pack(dir, false)`. `consents` (serde default `[]`, so an older file reads unchanged
 and `watane_installed` stays 1) lists the consents the mod holds as an
 origin client (19.7; omitted from the file while empty): `{"kind":"workspace","via":"<identity>","folder":"<canonical path>"}`,
 `{"kind":"account","via":"<identity>","account":"openai"}`, `{"kind":"toolset","toolset":"<name>","functions":["<local>_<interface>_<function>", ...]}` (the functions the participant consented to, 19.5).
@@ -337,7 +337,7 @@ A plan with `missing` entries is valid for app 9.4 provider resolution, but cann
 
 The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, `Plan::initial_digest(withhold)` is BLAKE3 of the plan digest followed by deterministic CBOR of each withheld pair `[local: tstr, grant: pkg 7.2 grant]`, sorted bytewise by the encoded pair; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` uses each grant's `Grant::optional_mark()` key (pkg 4.2) and is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
 
-Accepted S404 risk: the app echoes the host's digest, so this check adds no independent guarantee beyond the generation check while host forms the view and plan from one `Plan`. S405's one-shot import must derive its digest in app from the verified signed configuration rather than echoing a host-supplied value. A local program of the same OS user that deletes `catalog.current` can make open re-migrate legacy files; this is within spec/TECHNICAL 6's local-home-control limit.
+Accepted risk: the app echoes the host's digest, so this check adds no independent guarantee beyond the generation check while host forms the view and plan from one `Plan`. The one-shot configuration import must derive its digest in app from the verified signed configuration rather than echoing a host-supplied value. A local program of the same OS user that deletes `catalog.current` can make open re-migrate legacy files; this is within spec/TECHNICAL 6's local-home-control limit.
 
 The P22 Call consent carry-over rule is pkg 5.1 `same_consent`, comparing `same_authority` and exact approved scope bytes or both absent. Plan and commit use the same rule; commit applies the participant's `withhold` answer before carrying any old `granted` bit. An updated Call whose scope changed and was withheld stays ungranted, even if its interface version alone would match. Manager requests and the initial configuration import use the same check. The scope is derived from the pinned release, so saved configuration has no new field (12.1; dist 4.1.1).
 
@@ -536,7 +536,7 @@ component against `mod.world()`. Allowed imports:
   `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity` and
   `connection` (the host-owned id for a call on its own page channel).
 
-For 0.2.0, the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above), the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build), `wasi:http@0.3` only if `world()` holds an `Http` grant, and `watane:workflow@0.1.0` under a provider-specific Call grant.
+For 0.2.0, the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above), the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports, `wasi:http@0.3` only if `world()` holds an `Http` grant, and `watane:workflow@0.1.0` under a provider-specific Call grant.
 
 For each callable 0.2.0 host-owned import, host load checks that its compiled
 result has the canonical error shape and all `refusal.code` cases of 19.1.
@@ -572,9 +572,9 @@ does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
-S481: the no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
+The no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
-Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
+Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with the `claude-code` cases.
 
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|
@@ -598,7 +598,7 @@ true when the mod has `ui/` (`page` may still be `None` before
 
 `release` is a `ReleaseRef` text; `link` is the link text of the
 channel or index that lists it, or `none`. A removal is a request with or
-without `delete-data`, and so is `enable`: section 18 Q28 and Q29 hold the
+without `delete-data`, and so is `enable`: host/NOTES.md (Q28, Q29) holds the
 human's choice, and both answers keep this interface.
 
 **When effects happen.** A reduction, `open-page` or a request is not applied
@@ -609,7 +609,7 @@ started the chain returns (a top-level call, a tool call, or one delivery of
 9.2), and
 before the chain's events are delivered, the host applies the chain's
 manage effects in order. Before each one it checks again that the manager
-holds `Manage` and is enabled, and drops the effect if not (Q24's rule).
+holds `Manage` and is enabled, and drops the effect if not.
 An effect whose host function fails then (its mod was removed meanwhile)
 is dropped and logged; a dropped request ends `denied`.
 A read inside the call sees the catalog as it is at that moment, not the

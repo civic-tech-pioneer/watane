@@ -25,7 +25,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 - **HOST-F-21** If a mod has no part, has more than one page or logic part, or its component imports anything outside its world, then the host must refuse to install it. Traces: F-RUN-1, F-RUN-2.
 - **HOST-F-22** When a caller asks for a plan, the host must list each mod with its publisher or "local", its grants, its providers and whether it is new or an update, and name each provider that is neither installed nor supplied. Traces: F-INST-1, J2.
 - **HOST-F-23** The host must install the providers of a mod before the mod. Traces: F-INST-4.
-- **HOST-F-24** If the call links of a plan would form a cycle, then the host must refuse the plan and name the cycle. From step 9, a collect link counts as a link from the collector to the subscriber. Traces: F-RUN-5, F-RUN-9.
+- **HOST-F-24** If the call links of a plan would form a cycle, then the host must refuse the plan and name the cycle. A collect link counts as a link from the collector to the subscriber. Traces: F-RUN-5, F-RUN-9.
 - **HOST-F-25** In a participant home, the host must install a plan that adds a mod or a grant only after the app confirms it, and only with the grants that the participant approved. Traces: F-INST-2, F-AGENT-4.
 - **HOST-F-26** If a participant home has no app, then the host must refuse each install that needs a confirmation. Traces: F-AGENT-4.
 - **HOST-F-27** When an update of an installed mod asks for no new grant, the host must install it without a question, and keep its local name, its state and its granted grants. Traces: F-INST-7, J1.
