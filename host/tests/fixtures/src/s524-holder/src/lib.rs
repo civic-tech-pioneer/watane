@@ -21,11 +21,20 @@ impl exports::mods::s524_holder::api::Guest for Holder {
     }
     async fn read_checked() -> bool {
         let counter = HELD.lock().unwrap().take().expect("counter missing");
-        let gone = matches!(counter.get_checked().await, Err(mods::s524_maker::api::GoneError::Gone));
+        let gone = matches!(
+            counter.get_checked().await,
+            Err(mods::s524_maker::api::GoneError::Gone)
+        );
         *HELD.lock().unwrap() = Some(counter);
         gone
     }
-    async fn empty() -> bool { HELD.lock().unwrap().is_none() }
+    async fn empty() -> bool {
+        HELD.lock().unwrap().is_none()
+    }
+    async fn release() {
+        let counter = HELD.lock().unwrap().take();
+        drop(counter);
+    }
     async fn pass() -> u32 {
         let counter = mods::s524_maker::api::make(11).await;
         *HELD.lock().unwrap() = Some(counter);

@@ -3,5 +3,6 @@ interface api {
   enum gone-error { gone }
   resource counter { get: async func() -> u32; get-checked: async func() -> result<u32, gone-error>; }
   make: async func(start: u32) -> counter;
+  dropped: async func() -> u32;
 }
 world s524-maker { export api; }

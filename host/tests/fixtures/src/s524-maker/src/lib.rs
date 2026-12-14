@@ -1,6 +1,13 @@
 wit_bindgen::generate!({ path: "../../mods/s524-maker/wit", world: "s524-maker", generate_all });
 use exports::mods::s524_maker::api::{Counter as CounterRes, Guest, GuestCounter};
+use std::sync::atomic::{AtomicU32, Ordering};
+static DROPPED: AtomicU32 = AtomicU32::new(0);
 struct Counter(u32);
+impl Drop for Counter {
+    fn drop(&mut self) {
+        DROPPED.fetch_add(1, Ordering::SeqCst);
+    }
+}
 impl GuestCounter for Counter {
     async fn get(&self) -> u32 {
         self.0
@@ -12,6 +19,9 @@ impl GuestCounter for Counter {
 struct Maker;
 impl Guest for Maker {
     type Counter = Counter;
+    async fn dropped() -> u32 {
+        DROPPED.load(Ordering::SeqCst)
+    }
     async fn make(start: u32) -> CounterRes {
         CounterRes::new(Counter(start))
     }

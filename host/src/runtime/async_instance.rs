@@ -367,6 +367,7 @@ enum Command {
     DropObject {
         epoch: u64,
         handle: wasmtime::component::ResourceAny,
+        reply: std::sync::mpsc::SyncSender<()>,
     },
     Stop,
 }
@@ -414,13 +415,27 @@ impl AsyncInstances {
         epoch: u64,
         handle: wasmtime::component::ResourceAny,
     ) {
-        if let Some(actor) = self
+        let (reply, completed) = std::sync::mpsc::sync_channel(0);
+        let sender = self
             .actors
             .lock()
             .expect("async actor map lock poisoned")
             .get(maker)
+            .map(|actor| actor.sender.clone());
+        // Never hold the actor-map or relay lock while waiting: the maker may
+        // need either to finish the destructor or to end its store.
+        if let Some(sender) = sender
+            && sender
+                .send(Command::DropObject {
+                    epoch,
+                    handle,
+                    reply,
+                })
+                .is_ok()
         {
-            let _ = actor.sender.send(Command::DropObject { epoch, handle });
+            // A stale epoch, stopped actor, or failed store closes the
+            // channel. Destruction in a live store signals completion.
+            let _ = completed.recv();
         }
     }
 
@@ -860,12 +875,17 @@ fn drive(
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
             while let Some(command) = commands.recv().await {
                 match command {
-                    Command::DropObject { epoch, handle } => {
+                    Command::DropObject {
+                        epoch,
+                        handle,
+                        reply,
+                    } => {
                         if epoch != store_epoch {
                             continue;
                         }
                         accessor.spawn(async move |accessor| {
                             let _ = handle.resource_drop_concurrent(accessor).await;
+                            let _ = reply.send(());
                             Ok(())
                         })?;
                     }

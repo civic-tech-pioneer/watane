@@ -565,7 +565,7 @@ mod tests {
         let flight = relay.admit_method(&wire).unwrap();
         let drain = relay.withdraw_maker("maker");
         assert!(relay.admit_method(&wire).is_err());
-        assert!(relay.method_maker(&wire).is_err());
+        relay.method_maker(&wire).unwrap_err();
         let (done_tx, done_rx) = mpsc::channel();
         let waiter = std::thread::spawn(move || {
             drain.wait();

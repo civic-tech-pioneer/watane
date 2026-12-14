@@ -13,6 +13,75 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 #[tokio::test]
+async fn s524_last_standin_drop_completes_maker_destructor() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s524-maker"),
+            fixture("s524-sink"),
+            fixture("s524-holder"),
+        ],
+        0,
+    )
+    .unwrap();
+    let holder = LocalName::parse("s524-holder").unwrap();
+    let maker = LocalName::parse("s524-maker").unwrap();
+    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
+        .await
+        .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            maker.clone(),
+            "api.dropped".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(0)
+    );
+    host.call_async(
+        Caller::Page,
+        holder.clone(),
+        "api.release".into(),
+        json!(null),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            maker.clone(),
+            "api.dropped".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!(1)
+    );
+
+    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
+        .await
+        .unwrap();
+    host.disable(&maker).unwrap();
+    host.call_async(
+        Caller::Page,
+        holder.clone(),
+        "api.release".into(),
+        json!(null),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        host.call_async(Caller::Page, holder, "api.empty".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(true)
+    );
+}
+
+#[tokio::test]
 async fn s524_withdrawn_creation_grant_traps_holder_and_restarts_it() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
