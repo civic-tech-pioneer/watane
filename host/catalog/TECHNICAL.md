@@ -284,6 +284,8 @@ identity: the second is an update of the first.
 
 ### 4.2 Plan
 
+Realises: F-INST-1, F-INST-13, F-INST-16
+
 `Host::plan(sources)` runs these steps and returns the first error:
 
 1. For each source, get a package: `Folder(dir)` gives `pack(dir, false)`;
@@ -343,6 +345,8 @@ The P22 Call consent carry-over rule is pkg 5.1 `same_consent`, comparing `same_
 
 ### 4.3 Install
 
+Realises: F-INST-2, F-INST-4, F-INST-7, F-INST-12
+
 `Host::install(plan, requester)`:
 
 1. Take the install mutex (one install at a time). If the generation
@@ -371,6 +375,8 @@ consent view", 6.10). Accepted cost: a re-serve ends the disable of every mod it
 supplies, providers included.
 
 ### 4.4 Enable, disable, remove, grant, revoke
+
+Realises: F-INST-5
 
 Each serializes its catalog write and registry swap under the catalog
 mutex. Install serializes confirmation requests separately. A lifecycle
