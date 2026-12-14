@@ -9,7 +9,7 @@ Proposed for Merlijn's approval with the rollout PR; nothing here is decided unt
 - Sections now follow the project VISION template: statement, Why, Goals, Non-goals, Trade-offs, Priorities, Success, Later. "Order of work" became Priorities, ranked outcomes without step numbers; "Each step must work before the next one starts" and "a question that only a later step needs waits" left the vision (scheduling belongs to the plan).
 - proposed for VISION: statement without "the watane maker tools" and with "unlike an app store or a platform".
 - proposed for VISION: Why and why-now without technology ("a runtime that connects mods through typed interfaces", "isolated runtimes and signed publication").
-- proposed for VISION: V1, V2, V4, V5, V7 reworded as outcomes for a person without parts or technology; V5's device-use sentence moved to VB5; V7's last sentence moved to VB4.
+- proposed for VISION: V1, V2, V4, V5, V7 reworded as outcomes for a person without parts or technology; V5's device-use sentence moved to VB5; V7's last sentence moved to VB4, which says it carries what people want, believe and know (dist does move mods between people).
 - proposed for VISION: VB1 to VB5 ids; VB2 reworded without part names.
 - proposed for VISION: Priorities 1 to 9 as observable outcomes; Success 6 to 9 added for priorities 6 to 9; Later without the first-version wording.
 - Reviewed by three fresh reviewers against the template; the last found no departures.

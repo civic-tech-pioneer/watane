@@ -65,7 +65,8 @@ running a stranger's code no longer needs an operator or blind trust.
 - **VB2** watane is not an operating system: it runs on one and replaces
   none of it.
 - **VB3** watane has no token, payment or allocation mechanism.
-- **VB4** watane itself does not carry statements between people: mods do.
+- **VB4** watane itself does not carry what people want, believe and know
+  to each other: mods do. It moves only mods.
 - **VB5** watane does not bound how much of the device a mod uses: a person
   who finds a mod using it badly quits watane and removes the mod.
 

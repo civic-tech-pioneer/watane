@@ -2,6 +2,10 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-14: VISION in charter form (proposal)
+
+Proposed for Merlijn's approval: the statement, role, nine responsibilities, secrets, Never lines dist:VB1 to VB7 with their owners, collaborators by role, and success outcomes without step ids. Goals served keeps V2, V4, V5, V6 and recasts V1 as verifying what own machines hand over. The old boundary "never a second format owner" became dist:VB6 and VB7.
+
 ## 2026-12-14: documents state what holds today
 
 History left the contracts: "step N", stage and slice notes are gone, the build plan, the step 5 note and the questions for `spec/` moved to `NOTES.md` (all questions were decided). TECHNICAL gains section 11 (Not designed yet: the participant-only abandon transition) and section 12 (no open question); every section names what it realises. FUNCTIONAL areas name the goals they serve, rules use "must", the duplicate term "compromised" defers to `log`, scenario groups are named by subject, and DIST-F-63 has its own area. `AGENTS.md` no longer points at the moved sections.
