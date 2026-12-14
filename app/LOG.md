@@ -2,6 +2,13 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-14: charters (proposal for Merlijn's approval)
+
+The human (Merlijn): "every unit (project, subsystem, capability) has its own VISION, governed by its parent's".
+
+- proposed for VISION: the app charter rewritten into the template (statement, Role, Responsibilities, Secrets, Never with ids app:VB1 to app:VB5, Collaborators). Kept: Why, the goal rows and Success, in the same words except that "launcher" is "manager", J2/J3 are named as the second and third journeys, and the boundary list became Never lines with an owner ("a framework" dropped: it is a technology choice, kept in TECHNICAL 2). Answer pending.
+- proposed: a charter per capability: consent (app:VB6 to VB8), windows (VB9 to VB11), channels (VB12 to VB14), machines (VB15, VB16), agents (VB17, VB18). Answer pending.
+
 ## 2026-12-14: split: app into consent, windows, channels, machines, agents
 
 A change of form: requirements, scenarios and sections moved whole, with their ids and section numbers.

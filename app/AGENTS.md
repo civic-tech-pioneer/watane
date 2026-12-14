@@ -6,7 +6,10 @@ window per mod page, and the consent view for every confirmation.
 ## Read in this order
 
 1. `../spec/VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`.
-2. This folder: `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`.
+2. This folder: `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`. The
+   two last are indexes: section 20 of `TECHNICAL.md` names the capability
+   folder (`consent/`, `windows/`, `channels/`, `machines/`, `agents/`)
+   that holds each section number; read that folder's three documents.
 3. `../host/` and `../dist/` specs: the real signatures behind section 15.
 4. Reference only: `~/Documents/local-projects/colos/explore/{app-driver-macos,webview-origin-isolation}/`.
 
