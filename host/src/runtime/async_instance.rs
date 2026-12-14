@@ -372,6 +372,8 @@ enum Command {
 }
 type PendingCalls =
     Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>>>;
+type PendingWireCalls =
+    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>>;
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
@@ -830,7 +832,7 @@ fn drive(
     // instantiate a fresh one for the next command in this same actor.
     while !interrupt.load() && !commands.is_closed() {
         let mut store = linker::async_store(&engine, &limits, Arc::clone(&interrupt));
-        store.data_mut().host = host.clone();
+        store.data_mut().host = std::sync::Weak::clone(&host);
         let Some(owner) = host.upgrade() else { break };
         let store_epoch = owner
             .async_instances
@@ -844,9 +846,7 @@ fn drive(
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
         let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
-        let pending_wire: Arc<
-            Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>,
-        > = Arc::new(Mutex::new(HashMap::new()));
+        let pending_wire: PendingWireCalls = Arc::new(Mutex::new(HashMap::new()));
         let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
@@ -890,6 +890,22 @@ fn drive(
                             .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
                         let relay = Arc::clone(host.async_instances.relay());
                         let maker = identity.clone();
+                        let origin = if function.name.starts_with("[method]") {
+                            params.first().and_then(|receiver| {
+                                relay
+                                    .lock()
+                                    .expect("relay lock poisoned")
+                                    .method_maker(receiver)
+                                    .ok()
+                                    .and_then(|(_, _, origin)| origin)
+                            })
+                        } else {
+                            frame
+                                .invocation
+                                .via
+                                .clone()
+                                .map(|via| (frame.identity.clone(), via))
+                        };
                         let exports: Vec<_> = accessor.with(|mut store| {
                             compiled
                                 .resource_exports
@@ -903,7 +919,7 @@ fn drive(
                                         Some(&parent),
                                         name,
                                     )?;
-                                    let ty = instance.get_resource(&mut store, &index)?;
+                                    let ty = instance.get_resource(&mut store, index)?;
                                     let payload = relay
                                         .lock()
                                         .expect("relay lock poisoned")
@@ -947,9 +963,16 @@ fn drive(
                                                     .lift_value(&mut store, &maker, value, &exports)
                                             })
                                             .collect::<wasmtime::Result<Vec<_>>>()
-                                            .map(|values| WireReturn {
-                                                values,
-                                                timer_requested: returned.timer_requested,
+                                            .map(|values| {
+                                                if let Some(origin) = &origin {
+                                                    for value in &values {
+                                                        relay.record_origin(value, origin);
+                                                    }
+                                                }
+                                                WireReturn {
+                                                    values,
+                                                    timer_requested: returned.timer_requested,
+                                                }
                                             })
                                             .map_err(CallError::internal)
                                     })

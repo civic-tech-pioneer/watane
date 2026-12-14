@@ -29,11 +29,15 @@ pub(crate) enum Wire {
 #[derive(Debug)]
 struct Entry {
     maker: String,
+    origin: Option<ObjectOrigin>,
     handle: ResourceAny,
     payload: u32,
     generation: u64,
     store_epoch: u64,
 }
+
+type ObjectOrigin = (String, watane_pkg::InterfaceName);
+type MethodMaker = (String, u64, Option<ObjectOrigin>);
 
 #[derive(Clone, Copy, Debug)]
 struct Hand {
@@ -52,6 +56,56 @@ pub(crate) struct Relay {
 }
 
 impl Relay {
+    pub(crate) fn maker_epoch(&self, maker: &str) -> u64 {
+        *self.maker_epochs.get(maker).unwrap_or(&0)
+    }
+    /// Resolve a method receiver from the host's hand table, never from a guest field.
+    pub(crate) fn method_maker(&self, receiver: &Wire) -> wasmtime::Result<MethodMaker> {
+        let Wire::Object {
+            entry, generation, ..
+        } = receiver
+        else {
+            wasmtime::bail!("method has no relay receiver");
+        };
+        let entry = self
+            .entries
+            .get(entry)
+            .ok_or_else(|| wasmtime::Error::msg("relay method receiver is gone"))?;
+        if entry.generation != *generation {
+            wasmtime::bail!("relay method receiver was withdrawn");
+        }
+        Ok((entry.maker.clone(), entry.store_epoch, entry.origin.clone()))
+    }
+    pub(crate) fn record_origin(
+        &mut self,
+        value: &Wire,
+        origin: &(String, watane_pkg::InterfaceName),
+    ) {
+        match value {
+            Wire::Object { entry, .. } => {
+                if let Some(saved) = self.entries.get_mut(entry)
+                    && saved.origin.is_none()
+                {
+                    saved.origin = Some(origin.clone());
+                }
+            }
+            Wire::List(values) | Wire::Tuple(values) => {
+                for value in values {
+                    self.record_origin(value, origin);
+                }
+            }
+            Wire::Record(fields) => {
+                for (_, value) in fields {
+                    self.record_origin(value, origin);
+                }
+            }
+            Wire::Variant(_, Some(value)) | Wire::Option(Some(value)) => {
+                self.record_origin(value, origin)
+            }
+            Wire::Result(Ok(Some(value)) | Err(Some(value))) => self.record_origin(value, origin),
+            _ => {}
+        }
+    }
     pub(crate) fn advance_maker_epoch(&mut self, maker: &str) -> u64 {
         let epoch = self.maker_epochs.entry(maker.to_owned()).or_default();
         *epoch = epoch.checked_add(1).expect("maker epoch overflow");
@@ -103,6 +157,7 @@ impl Relay {
                 entry,
                 Entry {
                     maker: holder.to_owned(),
+                    origin: None,
                     handle: resource,
                     payload: *payload,
                     generation: 0,
@@ -115,9 +170,14 @@ impl Relay {
                 own: true,
             });
         }
-        let dynamic = ResourceDynamic::try_from_resource_any(resource, &mut store).map_err(|error| {
-            wasmtime::Error::msg(format!("relay source resource {:?} differs from maker exports {:?}: {error}", resource.ty(), exports))
-        })?;
+        let dynamic =
+            ResourceDynamic::try_from_resource_any(resource, &mut store).map_err(|error| {
+                wasmtime::Error::msg(format!(
+                    "relay source resource {:?} differs from maker exports {:?}: {error}",
+                    resource.ty(),
+                    exports
+                ))
+            })?;
         let rep = dynamic.rep();
         let hand = if dynamic.owned() {
             self.hands.remove(&rep)

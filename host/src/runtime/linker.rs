@@ -1231,26 +1231,62 @@ pub(super) fn linker(
                                             || _ty.results().any(|ty| has_mod_object(&ty, &component)))
                                     {
                                         let wire_result: Result<Vec<Val>, CallError> = async {
+                                            let mut method_wire = if name.starts_with("[method]") {
+                                                let receiver = match params.first() {
+                                                    Some(Val::Resource(receiver)) => *receiver,
+                                                    _ => return Err(CallError::new(crate::CallCode::NoFunction, "method has no resource receiver")),
+                                                };
+                                                Some(accessor.with(|mut store| {
+                                                    host.async_instances.relay().lock().expect("relay lock poisoned")
+                                                        .lift_value(&mut store, inv.local.as_ref(), Val::Resource(receiver), &[])
+                                                }).map_err(CallError::internal)?)
+                                            } else { None };
+                                            let method_receiver = method_wire.as_ref().map(|wire| {
+                                                host.async_instances.relay().lock().expect("relay lock poisoned")
+                                                    .method_maker(wire).map_err(CallError::internal)
+                                            }).transpose()?;
                                             let (maker, compiled, function) = {
                                                 let catalog = host.catalog.lock().expect("catalog lock poisoned");
                                                 inv.fence_catalog(&catalog)?;
                                                 let holder = catalog.mods.iter().find(|m| m.local == inv.local)
                                                     .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "holder was removed"))?;
-                                                let link = holder.links.iter().find(|l|
-                                                    matches!(l.kind, crate::LinkKind::Call) && l.interface == import)
-                                                    .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "call link was withdrawn"))?;
-                                                let maker = catalog.mods.iter().find(|m|
-                                                    link.provider.as_ref() == Some(&m.local) && m.enabled && m.error.is_none()
-                                                        && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
-                                                    .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "maker is unavailable"))?;
-                                                if !super::call::call_granted_for(holder, &import, &maker.identity, host.is_preview()) {
-                                                    return Err(CallError::new(crate::CallCode::NotGranted, "call grant was withdrawn"));
-                                                }
-                                                let linked = link.provider_interface.clone().ok_or_else(||
-                                                    CallError::new(crate::CallCode::NoFunction, "provider interface is missing"))?;
+                                                let (maker, linked_interface) = if let Some((maker_name, epoch, origin)) = &method_receiver {
+                                                    let maker = catalog.mods.iter().find(|m|
+                                                        m.identity == *maker_name && m.enabled && m.error.is_none()
+                                                            && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
+                                                        .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, format!("object maker {maker_name} is unavailable")))?;
+                                                    let current_epoch = host.async_instances.relay().lock().expect("relay lock poisoned")
+                                                        .maker_epoch(maker_name);
+                                                    if current_epoch != *epoch {
+                                                        return Err(CallError::new(crate::CallCode::NotGranted, "object maker was replaced"));
+                                                    }
+                                                    if let Some((origin_identity, origin_interface)) = origin {
+                                                        let origin_holder = catalog.mods.iter().find(|m| m.identity == *origin_identity && m.enabled && m.error.is_none()
+                                                            && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
+                                                            .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "object origin was removed"))?;
+                                                        if !super::call::call_granted_for(origin_holder, origin_interface, &maker.identity, host.is_preview()) {
+                                                            return Err(CallError::new(crate::CallCode::NotGranted, "object creation grant was withdrawn"));
+                                                        }
+                                                    }
+                                                    (maker, import.interface().to_owned())
+                                                } else {
+                                                    let link = holder.links.iter().find(|l|
+                                                        matches!(l.kind, crate::LinkKind::Call) && l.interface == import)
+                                                        .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "call link was withdrawn"))?;
+                                                    let maker = catalog.mods.iter().find(|m|
+                                                        link.provider.as_ref() == Some(&m.local) && m.enabled && m.error.is_none()
+                                                            && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
+                                                        .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "maker is unavailable"))?;
+                                                    if !super::call::call_granted_for(holder, &import, &maker.identity, host.is_preview()) {
+                                                        return Err(CallError::new(crate::CallCode::NotGranted, "call grant was withdrawn"));
+                                                    }
+                                                    let linked = link.provider_interface.clone().ok_or_else(||
+                                                        CallError::new(crate::CallCode::NoFunction, "provider interface is missing"))?;
+                                                    (maker, linked.interface().to_owned())
+                                                };
                                                 let compiled = Arc::clone(inv.chain.snapshot.components.get(&maker.local)
                                                     .ok_or_else(|| CallError::new(crate::CallCode::NoFunction, "maker has no component"))?);
-                                                let function = compiled.find(&format!("{}.{}", linked.interface(), name), false)?.clone();
+                                                let function = compiled.find(&format!("{}.{}", linked_interface, name), false)?.clone();
                                                 (maker.local.clone(), compiled, function)
                                             };
                                             let depth = inv.depth.saturating_add(1);
@@ -1270,7 +1306,12 @@ pub(super) fn linker(
                                                 &params, &param_types, &host.limits)?;
                                             let wire = accessor.with(|mut store| {
                                                 let mut relay = relay.lock().expect("relay lock poisoned");
-                                                params.into_iter().map(|value| relay.lift_value(&mut store, &inv.local.to_string(), value, &exports))
+                                                params.into_iter().enumerate().map(|(index, value)| {
+                                                    if index == 0 && let Some(wire) = method_wire.take() {
+                                                        return Ok(wire);
+                                                    }
+                                                    relay.lift_value(&mut store, inv.local.as_ref(), value, &exports)
+                                                })
                                                     .collect::<wasmtime::Result<Vec<_>>>()
                                             }).map_err(CallError::internal)?;
                                             let mut nested = inv.clone();
@@ -1302,7 +1343,7 @@ pub(super) fn linker(
                                             let lowered = accessor.with(|mut store| {
                                                 let mut relay = relay.lock().expect("relay lock poisoned");
                                                 returned.values.into_iter().map(|value|
-                                                    relay.lower_value(&mut store, &inv.local.to_string(), value))
+                                                    relay.lower_value(&mut store, inv.local.as_ref(), value))
                                                     .collect::<wasmtime::Result<Vec<_>>>()
                                             }).map_err(CallError::internal)?;
                                             let _ = returned.timer_requested;
