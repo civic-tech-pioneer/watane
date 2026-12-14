@@ -55,7 +55,7 @@ Each subsystem is one folder beside `spec/`, in one git repository.
 | `dist` | Moves releases between people: publish, follow, find. | `log`, `pkg` | `watane-fetch` and the release signer |
 | `net` | Connects machines directly: node keys, classes, the wire, pairing, sync (`PEERS.md`). | `log` | none |
 | `node` | Joins `dist` and `net`: the holder, the sync loops, the always-on program. | `dist`, `net` | `watane-node` |
-| `install` | Puts watane on a machine: a script, a packer, a release workflow and their documents. | none (it packs the programs of `host`, `dev`, `node` and `app`) | `install.sh` |
+| `install` | Puts watane on a machine: a script, a packer, a release workflow and their documents. | none (it packs the programs of `host`, `dev`, `node`, `dist` and `app`) | `install.sh` |
 
 ```text
 programs     watane-dev        watane        desktop app      watane-node
@@ -193,7 +193,7 @@ the mod, so that kept data comes back when the mod is installed again.
 
 ## 4. Host interfaces
 
-Realises: F-RUN-2, F-RUN-3, F-RUN-5, F-RUN-6, F-RUN-8, F-RUN-9, F-RUN-11, F-RUN-13, F-RUN-14, F-RUN-16, F-RUN-17, F-RUN-18, F-VAULT-5
+Realises: F-RUN-2, F-RUN-3, F-RUN-5, F-RUN-6, F-RUN-8, F-RUN-9, F-RUN-11, F-RUN-13, F-RUN-14, F-RUN-16, F-RUN-17, F-RUN-18, F-INST-17, F-VAULT-5
 
 A logic part reaches the host only through `watane:host`:
 

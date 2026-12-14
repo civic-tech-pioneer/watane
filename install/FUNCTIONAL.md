@@ -10,8 +10,8 @@ compiler and the `wasm32-wasip2` target. "The home" is the watane home
 names, paths, flags and the full texts are in `TECHNICAL.md`; this
 document quotes the lines that a test checks.
 
-Step 7 (the real world), the first of its slices. macOS (Apple silicon)
-only; Linux is out of this subsystem's first version (`TECHNICAL.md` 9).
+The script installs on macOS (Apple silicon) only; for Linux the release
+holds only a CLI archive (`TECHNICAL.md` 9).
 
 ## 1. Terms of this subsystem
 
@@ -25,68 +25,68 @@ only; Linux is out of this subsystem's first version (`TECHNICAL.md` 9).
 
 ## 2. Requirements
 
-### 2.1 Install
+### 2.1 Install (serves V1, V4, V5)
 
-- **INST-F-1** When the person runs the one-line command of the release, the script shall install `watane`, `watane-dev`, `watane-node` and `watane-fetch` in `<prefix>/bin` and `watane.app` in `~/Applications`, with no other action of the person.
+- **INST-F-1** When the person runs the one-line command of the release, the script must install `watane`, `watane-dev`, `watane-node` and `watane-fetch` in `<prefix>/bin` and `watane.app` in `~/Applications`, with no other action of the person.
   Traces: F-GET-1, F-QUAL-2, J7.
-- **INST-F-2** The script shall install, beside the programs, every file they need at run time, so that `watane-dev` finds its crate allowlist and `watane` with no setting and no checkout.
+- **INST-F-2** The script must install, beside the programs, every file they need at run time, so that `watane-dev` finds its crate allowlist and `watane` with no setting and no checkout.
   Traces: F-MAKE-4, DEV-F-13.
-- **INST-F-3** Before it writes any file outside its temporary folder, the script shall verify the SHA-256 of the archive against the checksums of the same release.
+- **INST-F-3** Before it writes any file outside its temporary folder, the script must verify the SHA-256 of the archive against the checksums of the same release.
   Traces: F-GET-2, F-QUAL-3.
-- **INST-F-4** If a download fails or a checksum does not match, then the script shall install nothing, remove its temporary folder, name the cause, and exit with a status that is not 0.
+- **INST-F-4** If a download fails or a checksum does not match, then the script must install nothing, remove its temporary folder, name the cause, and exit with a status that is not 0.
   Traces: F-QUAL-3.
-- **INST-F-5** The script shall write only under `<prefix>`, `~/Applications` and its own temporary folder (and, after a yes to the offer, rustup in `~/.rustup` and `~/.cargo`), shall never ask for a password or run `sudo`, and shall refuse to run as root.
+- **INST-F-5** The script must write only under `<prefix>`, `~/Applications` and its own temporary folder (and, after a yes to the offer, rustup in `~/.rustup` and `~/.cargo`), must never ask for a password or run `sudo`, and must refuse to run as root.
   Traces: TC-6, V5.
-- **INST-F-6** The script shall need no account, key or token, shall contact only the release page and, after a yes to the offer, `sh.rustup.rs` and what `rustup` then fetches, and shall send nothing about the person or the machine.
+- **INST-F-6** The script must need no account, key or token, must contact only the release page and, after a yes to the offer, `sh.rustup.rs` and what `rustup` then fetches, and must send nothing about the person or the machine.
   Traces: F-MAKE-6, TC-6.
-- **INST-F-7** If the platform is not macOS on Apple silicon at the minimum version, or a tool that the script relies on is missing, then the script shall stop before it downloads anything, name the cause, and exit with status 2.
+- **INST-F-7** If the platform is not macOS on Apple silicon at the minimum version, or a tool that the script relies on is missing, then the script must stop before it downloads anything, name the cause, and exit with status 2.
   Traces: TC-7, F-QUAL-3.
 
-### 2.2 Toolchain
+### 2.2 Toolchain (serves V3, V5)
 
-- **INST-F-8** After the install, if the toolchain is not complete, the script shall offer to install what is missing with a question that names what it installs, from where and into which folders, and that is answered by `y` or `N`, with `N` the default.
+- **INST-F-8** After the install, if the toolchain is not complete, the script must offer to install what is missing with a question that names what it installs, from where and into which folders, and that is answered by `y` or `N`, with `N` the default.
   Traces: F-MAKE-2, DEV-F-13.
-- **INST-F-9** The script shall install the toolchain only after the answer `y` (or `yes`) typed on the terminal; in every other case it shall install none. No flag, variable or file answers for the person: the script asks the terminal (`/dev/tty`) and nothing else.
+- **INST-F-9** The script must install the toolchain only after the answer `y` (or `yes`) typed on the terminal; in every other case it must install none. No flag, variable or file answers for the person: the script asks the terminal (`/dev/tty`) and nothing else.
   Traces: F-GET-3, V5, F-AGENT-4.
-- **INST-F-10** When the script has no terminal to ask on, it shall ask nothing, treat the answer as `N`, and print the commands that install the toolchain.
+- **INST-F-10** When the script has no terminal to ask on, it must ask nothing, treat the answer as `N`, and print the commands that install the toolchain.
   Traces: F-MAKE-5.
-- **INST-F-11** When the answer is `N`, the script shall print the same commands, finish with status 0, and leave the installed programs as they are.
+- **INST-F-11** When the answer is `N`, the script must print the same commands, finish with status 0, and leave the installed programs as they are.
   Traces: F-MAKE-5.
-- **INST-F-12** When the toolchain is complete, the script shall ask nothing about it and say so.
+- **INST-F-12** When the toolchain is complete, the script must ask nothing about it and say so.
   Traces: F-QUAL-3.
-- **INST-F-13** The script shall not change what `watane-dev` does: `watane-dev` shall keep installing nothing and printing the command that adds a missing target.
+- **INST-F-13** The script must not change what `watane-dev` does: `watane-dev` must keep installing nothing and printing the command that adds a missing target.
   Traces: DEV-F-13.
-- **INST-F-26** If the macOS command line tools are not installed (`xcode-select -p` fails), then the script shall print the one command `xcode-select --install` and why, shall never run it, and shall print nothing about the tools when they are installed.
+- **INST-F-26** If the macOS command line tools are not installed (`xcode-select -p` fails), then the script must print the one command `xcode-select --install` and why, must never run it, and must print nothing about the tools when they are installed.
   Traces: F-GET-3, F-MAKE-2, F-MAKE-5.
 
-### 2.3 After the install
+### 2.3 After the install (serves V1, V3)
 
-- **INST-F-14** The script shall print where each program and the app were put, and the next command to run.
+- **INST-F-14** The script must print where each program and the app were put, and the next command to run.
   Traces: F-MAKE-5, J7.
-- **INST-F-15** If `<prefix>/bin` is not on the `PATH`, then the script shall print the line that adds it and the file to put it in, and shall edit no shell file.
+- **INST-F-15** If `<prefix>/bin` is not on the `PATH`, then the script must print the line that adds it and the file to put it in, and must edit no shell file.
   Traces: V5.
-- **INST-F-16** The script shall remove the macOS quarantine mark from the installed `watane.app`, and shall print what to do if macOS still asks whether to open it: the words of the Gatekeeper step and the one command.
+- **INST-F-16** The script must remove the macOS quarantine mark from the installed `watane.app`, and must print what to do if macOS still asks whether to open it: the words of the Gatekeeper step and the one command.
   Traces: F-GET-5, J7, V1.
-- **INST-F-17** Each failure message shall give the cause on its first line and, on the next lines, what the person can do; it shall carry no stack of the script's own steps.
+- **INST-F-17** Each failure message must give the cause on its first line and, on the next lines, what the person can do; it must carry no stack of the script's own steps.
   Traces: F-QUAL-3, F-MAKE-5.
 
-### 2.4 Version, upgrade, uninstall
+### 2.4 Version, upgrade, uninstall (serves V1, V4)
 
-- **INST-F-18** Each program shall print its version on `--version`, the version of the release; `install.sh --status` shall print the version, the platform and the recognised install paths that the receipt holds. It reports interrupted-install leftovers without changing them.
+- **INST-F-18** Each program must print its version on `--version`, the version of the release; `install.sh --status` must print the version, the platform and the recognised install paths that the receipt holds. It reports interrupted-install leftovers without changing them.
   Traces: F-QUAL-3.
-- **INST-F-19** When the script runs over an installed version, it shall replace exactly the paths of the receipt with those of the new release, say `upgrading watane <old> to <new>`, and leave every other file, the home and the toolchain alone.
+- **INST-F-19** When the script runs over an installed version, it must replace exactly the paths of the receipt with those of the new release, say `upgrading watane <old> to <new>`, and leave every other file, the home and the toolchain alone.
   Traces: F-GET-4, V1, F-QUAL-3.
-- **INST-F-20** If an upgrade fails or is interrupted after it began and before its receipt is in place, then the script shall put back the files it replaced and the old receipt, so that the version that was installed still works and a later run installs without meeting its own files as foreign; the receipt shall move into place last, with the files, and nothing the old receipt held shall be removed before it.
+- **INST-F-20** If an upgrade fails or is interrupted after it began and before its receipt is in place, then the script must put back the files it replaced and the old receipt, so that the version that was installed still works and a later run installs without meeting its own files as foreign; the receipt must move into place last, with the files, and nothing the old receipt held must be removed before it.
   Traces: F-QUAL-3.
-- **INST-F-21** When the person runs `install.sh --uninstall`, the script shall remove exactly the paths of the receipt and the receipt, and name what it kept: the home, the toolchain and the maker cache.
+- **INST-F-21** When the person runs `install.sh --uninstall`, the script must remove exactly the paths of the receipt and the receipt, and name what it kept: the home, the toolchain and the maker cache.
   Traces: F-GET-4, V1.
-- **INST-F-22** The script shall delete the home only when the person types the word `delete` to a question that names the home and says that it holds the identity and cannot be restored without a backup; with no terminal, or any other answer, it shall keep the home. Only a terminal answers this question: no variable, flag or file does.
+- **INST-F-22** The script must delete the home only when the person types the word `delete` to a question that names the home and says that it holds the identity and cannot be restored without a backup; with no terminal, or any other answer, it must keep the home. Only a terminal answers this question: no variable, flag or file does.
   Traces: F-APP-6, V1.
-- **INST-F-23** Nothing shall run after the script ends: no background process, no scheduled job, no login item, no check for a new version.
+- **INST-F-23** Nothing must run after the script ends: no background process, no scheduled job, no login item, no check for a new version.
   Traces: V4.
-- **INST-F-24** If an install folder (`~/.local/bin`, `~/.local/share`, `~/Applications`) resolves, with symbolic links followed, to a place outside the person's home folder, then the script shall stop before it downloads anything, name the folder and where it resolves, and exit with status 2.
+- **INST-F-24** If an install folder (`~/.local/bin`, `~/.local/share`, `~/Applications`) resolves, with symbolic links followed, to a place outside the person's home folder, then the script must stop before it downloads anything, name the folder and where it resolves, and exit with status 2.
   Traces: TC-6, V5, INST-F-5.
-- **INST-F-25** If no receipt lists a path that the script would install and that path already exists, then the script shall change nothing, name each such path, say how to move it aside, and exit with status 8.
+- **INST-F-25** If no receipt lists a path that the script would install and that path already exists, then the script must change nothing, name each such path, say how to move it aside, and exit with status 8.
   Traces: F-GET-4, V1, INST-F-19.
 
 ## 3. Scenarios
@@ -104,7 +104,7 @@ the clean Mac.
 
 | # | Scenario | Oracle |
 |---|---|---|
-| INST-S-1 | **Fresh install on a clean Mac**, no terminal, so the toolchain is not installed (INST-S-4). Traces: INST-F-1, 2, 3, 14. | Exit 0. All the files exist and the required programs in the archive are executable (`TECHNICAL.md` 4.2). Archives from S425 slice 1 include `watane-fetch`. Archives from S444 also carry `bin/watane-release-inspect`, `-sign` and `-control` for the release proof; the install does not put them in `<prefix>/bin`. Stdout holds, in this order, the lines `watane 0.1.0: installing for aarch64-apple-darwin`, `downloading watane-0.1.0-aarch64-apple-darwin.tar.gz`, `checked: sha256 matches SHA256SUMS of release v0.1.0`, `watane 0.1.0 is installed.`. `~/.watane` does not exist. No file outside `~/.local`, `~/Applications` and the temporary folder was written, and the temporary folder is gone. |
+| INST-S-1 | **Fresh install on a clean Mac**, no terminal, so the toolchain is not installed (INST-S-4). Traces: INST-F-1, 2, 3, 14. | Exit 0. All the files exist and the required programs in the archive are executable (`TECHNICAL.md` 4.2). Archives include `watane-fetch`, and also carry `bin/watane-release-inspect`, `-sign` and `-control` for the release proof; the install does not put them in `<prefix>/bin`. Stdout holds, in this order, the lines `watane 0.1.0: installing for aarch64-apple-darwin`, `downloading watane-0.1.0-aarch64-apple-darwin.tar.gz`, `checked: sha256 matches SHA256SUMS of release v0.1.0`, `watane 0.1.0 is installed.`. `~/.watane` does not exist. No file outside `~/.local`, `~/Applications` and the temporary folder was written, and the temporary folder is gone. |
 | INST-S-2 | **Toolchain answered `y`**: no `rustup` anywhere; on a pseudo-terminal the test types `y` and Enter. Traces: INST-F-8, 9. | Exit 0. Stdout holds the question once, ending `[y/N]`. The fake rustup installer ran once with the arguments `-y --profile minimal --no-modify-path -t wasm32-wasip2`. Stdout holds `toolchain: installed` before `watane 0.1.0 is installed.` No file of `$HOME` outside the three folders of INST-S-1 and the fake installer's own marker changed. |
 | INST-S-3 | **Toolchain answered `N`**: same start, on a pseudo-terminal; the test types `n` and Enter (and, in a second run, only Enter). Traces: INST-F-8, 9, 11. | Exit 0. The question was printed once. The fake installer did not run. Stdout holds `toolchain: not installed` and the line `  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh -s -- -y --profile minimal --no-modify-path -t wasm32-wasip2` (with `WATANE_RUSTUP_URL` set, the URL the question named instead of `https://sh.rustup.rs`, single-quoted unless a plain `http(s)://` URL, and no `--proto '=https'`, TECHNICAL 3.7). |
 | INST-S-4 | **No terminal**: stdin is a pipe and there is no controlling terminal (the test starts the script in a new session with no controlling terminal, `TECHNICAL.md` 12.1). Traces: INST-F-10. | Exit 0. Stdout does not hold `[y/N]`. It holds `no terminal to ask on: the toolchain was not installed` and the same command line as INST-S-3. The fake installer did not run. |
@@ -132,7 +132,7 @@ the clean Mac.
 | INST-S-26 | **A version that is a path**: `--release '1/../../../../../evil/watane/releases/download/v1'`, then again with `WATANE_RELEASE` set to that value and no flag; also `0.1.0/x` and an empty value, both with `--release`. The default base (no `WATANE_RELEASE_BASE`) is used with a fake `curl` first on `PATH` that logs its arguments. Traces: INST-F-3, 6. | Exit 1 each time. Stderr's first line is `watane install: not a version: <the value>`, the second `a version looks like 0.1.0`. The fake `curl` logged no call, and `$HOME` is empty. `--release 0.2.0-rc1` passes this check. |
 | INST-S-27 | **A receipt that names other files**: after INST-S-1, the receipt gains the lines `path <home>/.local/../Documents`, `path <home>/.local/share/fish`, `path <home>/.local/bin/mine`, `path <home>/.local/share/watane`, `path <other>/x` (`<other>` a second temporary folder) and `path ` (empty); `mine` is a file, and each other named path is a folder that holds a file `marker`; the files `~/.local/bin/watane.old.mine` and `~/.local/bin/watane.old.99999999` exist. Run `--uninstall` (no terminal); in a second run from the same start, install `0.2.0` instead. Traces: INST-F-19, 21. | Both runs: every `marker` file and `mine` still exist, and so does `~/.local/bin/watane.old.mine`; `~/.local/bin/watane.old.99999999` is gone. The uninstall exits 0, removes the files of INST-S-1, and its stderr holds one line `watane install: skipped <path>: not a path that watane installs` for each of the six added paths. The upgrade exits 0 and `VERSION` holds `0.2.0`. |
 | INST-S-28 | **A home that is not a watane home**: after INST-S-1, `WATANE_HOME` set to `$HOME`, then to `/`, then to `<home>/x/..`, then to `<home>/link` and to `<home>/link/` where `link` is a symbolic link to `$HOME`, with a file `$HOME/keep`; on a pseudo-terminal the test types `delete` and Enter. Traces: INST-F-22. | Exit 0 each time. Stdout holds no `Type delete`, and holds `kept: <the value as shown> (not deleted: not a folder that watane can delete)`. `$HOME/keep` exists. With `WATANE_HOME=<home>/elsewhere` (a folder that exists) the question is asked and `delete` removes that folder only. |
-| INST-S-29 | **The release workflow's rules**, read from `.github/workflows/release.yml` as text (a YAML parse if the crate already has one, else line rules). Traces: INST-F-3, 6. | The top-level `permissions` grants nothing. The jobs `package-macos`, `package-linux` and `test-linux-archive` have `contents: read` and no `write` or secrets; a pull request to `main` runs only the Linux package and gate; the Linux gate is skipped on tag pushes; every `actions/checkout` step has `persist-credentials: false`; no step uses `actions/cache`, `Swatinem/rust-cache` or a `cache:` input; every `uses:` ends in `@` and 40 hex digits; `cargo install tauri-cli` has `--version '=`. The `workflow_dispatch` trigger has no `inputs`. Only the job `release` has `contents: write`; it has `needs: [package-macos, package-linux]`, an `if:` that requires a tag ref, no `actions/checkout`, and no step that runs `cargo` or `sh`. The build job runs `git merge-base --is-ancestor`. The command that holds `cargo tauri build` (its `\`-continued lines joined) holds ` -- --locked`, and the command that builds the required executables in `TECHNICAL.md` 4.2 holds `--locked`, including the `watane-fetch` build from S425 slice 1 and the release tools of S444. The job `release` names `environment: release` (Q16). |
+| INST-S-29 | **The release workflow's rules**, read from `.github/workflows/release.yml` as text (a YAML parse if the crate already has one, else line rules). Traces: INST-F-3, 6. | The top-level `permissions` grants nothing. The jobs `package-macos`, `package-linux` and `test-linux-archive` have `contents: read` and no `write` or secrets; a pull request to `main` runs only the Linux package and gate; the Linux gate is skipped on tag pushes; every `actions/checkout` step has `persist-credentials: false`; no step uses `actions/cache`, `Swatinem/rust-cache` or a `cache:` input; every `uses:` ends in `@` and 40 hex digits; `cargo install tauri-cli` has `--version '=`. The `workflow_dispatch` trigger has no `inputs`. Only the job `release` has `contents: write`; it has `needs: [package-macos, package-linux]`, an `if:` that requires a tag ref, no `actions/checkout`, and no step that runs `cargo` or `sh`. The build job runs `git merge-base --is-ancestor`. The command that holds `cargo tauri build` (its `\`-continued lines joined) holds ` -- --locked`, and the command that builds the required executables in `TECHNICAL.md` 4.2 holds `--locked`, including the `watane-fetch` build and the release tools. The job `release` names `environment: release` (TECHNICAL IN-28). |
 | INST-S-30 | **Files that watane did not install**: no receipt; `~/.local/bin/watane` is a file, `~/Applications/watane.app` is a folder, `~/.local/bin/watane-dev` is a symbolic link to a missing target; a second run with a receipt of `0.1.0` and a `~/.local/share/watane-dev/vendor` that the receipt does not list. Traces: INST-F-25. | Exit 8 each time, before any download (the fake release server logged no request). Stderr's first line is `watane install: found files that watane did not install:`, then one line `  <path>` for each such path (`~/.local/bin/watane`, `~/.local/bin/watane-dev`, `~/Applications/watane.app` in the first run), then `Move them aside, then run this again, for example:` and one `  mv <path> <path>.mine` line for each. Every one of those paths is byte for byte as before and no other file was created. A third run: a recognised receipt of `0.1.0`, and `~/.local/bin/watane.new.<pid of the run>` exists as a folder holding `marker` (the test starts the script with `exec` from a shell whose pid it knows): exit 0, `~/.local/bin/watane` is a regular file that prints `watane 0.1.0`, and no `watane.new.*` is left (the stale name was removed, not copied into). A fourth run: no receipt file but a folder at `~/.local/share/watane/receipt`: exit 8, and that path is listed. |
 | INST-S-31 | **An install folder outside the home**: `~/.local` is a symbolic link to a second temporary folder; then `~/Applications` is a symbolic link to it (and `~/.local` is a real folder); then `~/.local/bin` is a real folder whose `~/.local/share` is such a link; then `~/.local/share` is a real folder and `~/.local/share/watane-dev` is such a link; then `~/.local/bin` is a broken link to `<second>/bin`, which does not exist; then each of `~/.local/bin`, `~/Applications`, `~/.local/share/watane`, `~/.local/share/watane-dev` in turn is a link to `$HOME` itself (the target is the home, the folder is refused). Traces: INST-F-24. | Exit 2 each time. Stderr's first line is `watane install: <folder> resolves to <target>, outside your home folder` (for a link to `$HOME` itself, `watane install: <folder> resolves to your home folder itself`), then `watane writes only under your home folder. Make it a real folder there, then run this again.` (for a link to the home itself, `Use a real subfolder of your home folder, then run this again.`). No download was tried and the second temporary folder is empty (in the broken-link case, `<second>/bin` still does not exist). With a recognised receipt and `~/.local/share/watane-dev` turned into a link to `<second>` that holds `vendor/marker`, `--uninstall` leaves `<second>/vendor/marker` in place and prints the `skipped` line of INST-S-27 for `vendor`. With `~/.local` a link to a folder inside `$HOME`, the install, an upgrade to `0.2.0` and `--uninstall` succeed (exit 0, the files land in and leave that folder, and the empty bin and share directories are kept). |
 | INST-S-32 | **A failure at the receipt**: `0.1.0` is installed; the run installs `0.2.0` and the fake `mv` fails on the move of `receipt.new.<pid>` (the last move of the swap, so every other entry was already replaced); a second run with the fake `mv` working. Traces: INST-F-20. | First run: exit 5. `~/.local/bin/watane --version` still prints `watane 0.1.0`, the receipt still holds `version 0.1.0` and its seven `path` lines, the app, the vendor folder, `VERSION` and `install.sh` are those of `0.1.0` (bytes compared with a copy made before), and no `.new.*`, `.old.*`, `receipt.new.*` or `journal.*` file exists. Second run: exit 0, `upgrading watane 0.1.0 to 0.2.0`, never `found files that watane did not install`. |
@@ -151,10 +151,10 @@ before S23 to S25: no `cargo`, `rustc` or `rustup` on `PATH` or in
 `$HOME`, no `wasm32-wasip2` anywhere, no checkout above the working
 folder, and a `PATH` and `HOME` that hold none of them.
 
-## 4. Not in this version
+## 4. Later
 
 - Windows; Intel Macs; Linux (`TECHNICAL.md` 9).
 - Signing and notarisation of the programs or the app (no Apple Developer
-  account, decided 2026-11-15).
+  account).
 - An updater, a package manager entry (Homebrew), an installer package.
 - Installing `git` or the Xcode command line tools.
