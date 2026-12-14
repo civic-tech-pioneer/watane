@@ -2,6 +2,15 @@
 
 Newest entries first; records explain changes, while TECHNICAL holds the contract.
 
+## 2026-12-14: pkg documents state what holds today
+
+Form, by the rollout of the spec structure. No rule changes meaning except where listed for Merlijn in the PR.
+
+- History out: step, stage, slice, plan-item and question references removed from FUNCTIONAL and TECHNICAL; "until A4" and "from release R" notes now state today's rule (0.1.0 and 0.2.0 both accepted) and the refusal of 0.1.0 sits under FUNCTIONAL Later.
+- FUNCTIONAL areas regrouped by what pkg does, each with `serves`; "shall" written as "must"; requirement ids unchanged.
+- TECHNICAL: `Realises:` on every section (inferred, for review). Records moved to NOTES.md: section 12 (build plan) and section 15 (questions for spec/).
+- split check: none (coupling: the most common change, a new grant, touches classification 4.5, types 5.1 and the release encoding 7.2 together; a split along those lines would separate requirements that always change together).
+
 ## 2026-12-14: adopted by spec-adopt
 
 Merlijn approved rolling the spec structure out to every watane subsystem and mod (thread "Restructure watane project, pkg, log, dist, install specs"). `factory/config.toml` gains `[spec]` with levels, subsystems and records (`S[0-9]{3}`, the slice ids); spec-lint findings are errors from here on.

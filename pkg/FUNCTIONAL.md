@@ -3,96 +3,100 @@
 What `pkg` does, free of implementation. `TECHNICAL.md` says how. Ids in
 `Traces:` refer to `spec/FUNCTIONAL.md`. "pkg" below is the subsystem.
 
-## Step 1: Make
+Two versions of the host interface run side by side, `watane:host@0.1.0` and `@0.2.0`. A
+requirement states the rule for both unless it names one; both are current.
 
-### Read a mod folder
+## Requirements
 
-- **PKG-F-1** When a caller gives a mod folder, pkg shall give the slug, the version, the name, the summary, the parts (page, logic part), the interfaces that the mod offers, the events that it sends, the interfaces that it uses, its providers and its grants.
+### Read a mod folder (serves V1, V3, V5)
+
+- **PKG-F-1** When a caller gives a mod folder, pkg must give the slug, the version, the name, the summary, the parts (page, logic part), the interfaces that the mod offers, the events that it sends, the interfaces that it uses, its providers and its grants.
   Traces: F-MAKE-2, F-RUN-1, F-INST-1, J1.
-- **PKG-F-2** If a mod folder breaks a rule, then pkg shall refuse it and name each broken rule with a stable rule code, the file and a message that says what to change.
+- **PKG-F-2** If a mod folder breaks a rule, then pkg must refuse it and name each broken rule with a stable rule code, the file and a message that says what to change.
   Traces: F-MAKE-2, F-MAKE-5, F-QUAL-3, J1.
-- **PKG-F-3** pkg shall accept a mod only if it has at least one part, at most one page and at most one logic part.
+- **PKG-F-3** pkg must accept a mod only if it has at least one part, at most one page and at most one logic part.
   Traces: F-RUN-1.
-- **PKG-F-4** pkg shall take the identity of the mod (slug and version) from its WIT world, so that no other file repeats it.
+- **PKG-F-4** pkg must take the identity of the mod (slug and version) from its WIT world, so that no other file repeats it.
   Traces: F-MAKE-1, F-PUB-2.
-
-### Grants
-
-- **PKG-F-5** pkg shall derive the grants of a mod only from its WIT world, its provider list, its list of named network hosts and its separate any-host declaration. There is no other list of grants.
-  Traces: F-RUN-2, F-RUN-7, F-INST-1, F-INST-2.
-- **PKG-F-6** pkg shall give each grant one of the kinds of F-RUN-7: private storage, network access to one named host or, separately, any HTTPS host, a call to a named interface of a named provider, a subscription to the events and collects of a named interface of a named provider, and (step 10) the management of mods.
-  Traces: F-RUN-7, F-APP-5.
-- **PKG-F-7** pkg shall name the provider of each call and subscription with its slug and its publisher, or as local. A WIT package name alone never names a provider.
-  Traces: F-RUN-5, F-RUN-6, F-INST-1.
-- **PKG-F-8** If a world imports or exports an interface that watane does not offer, then pkg shall refuse the mod and name the interface.
-  Traces: F-RUN-2, F-QUAL-3.
-
-### Built logic part
-
-- **PKG-F-9** When a logic part is built, pkg shall check that it imports only the interfaces of its world and the base WASI interfaces, and that it exports exactly the exports of its world.
-  Traces: F-RUN-2, F-RUN-5, F-MAKE-2.
-
-### Package
-
-- **PKG-F-10** pkg shall pack a built mod folder into one package. Equal content shall give equal bytes on every device.
-  Traces: F-PUB-2, F-MAKE-4.
-- **PKG-F-11** pkg shall give the package id, which is the BLAKE3 hash of the package bytes.
-  Traces: F-PUB-2, F-INST-6.
-- **PKG-F-12** pkg shall put into a package only the files of the mod, and the source only when the caller asks for it. It shall never include hidden files, build output, or a file reached through a link.
-  Traces: F-PUB-4, F-RUN-8, V5.
-- **PKG-F-13** If a package breaks a format rule or a limit, then pkg shall refuse it before it writes a file, and name the rule.
-  Traces: F-RUN-2, F-INST-6, F-QUAL-3.
-- **PKG-F-14** When pkg unpacks a package, it shall write only inside a new folder, and give the checked mod or no folder at all.
-  Traces: F-RUN-2, F-INST-2, V5.
-
-### Shared text forms
-
-- **PKG-F-15** pkg shall define one text form for a slug, a version, an interface name, a network host, a publisher key, a package id and a release reference, and every subsystem shall use these forms.
-  Traces: F-INST-1, F-APP-3, F-APP-5, F-MAKE-5.
-
-## Step 2: Run together
-
-- **PKG-F-16** For each provider of a mod, pkg shall give the slug, the publisher or local, and the lowest version that the mod accepts.
-  Traces: F-INST-1, F-INST-4, J2.
-- **PKG-F-17** pkg shall give one version rule: when an offered version satisfies a wanted version.
-  Traces: F-INST-4, F-RUN-5, J2.
-- **PKG-F-18** When a maker adds a provider to a mod folder, pkg shall copy the interface of the provider into the folder and record the provider with its publisher or as local.
-  Traces: F-MAKE-3, F-BUILD-2, J2.
-- **PKG-F-19** pkg shall give each grant a stable text and data form, so that the host can record it and the app can show it.
-  Traces: F-INST-1, F-INST-5, F-APP-5.
-
-## Step 3: Publish
-
-- **PKG-F-20** When a caller gives a mod and its package, pkg shall make the release body: slug, version, name, summary, package id, package size, whether the source is included, the offered interfaces, the events, the grants and the origin.
-  Traces: F-PUB-2, F-PUB-4.
-- **PKG-F-21** If a mod depends on a local provider, then pkg shall refuse to make its release body and name the provider.
-  Traces: F-PUB-2, F-INST-6.
-- **PKG-F-22** pkg shall encode a release body in one canonical form, and refuse to decode any other form.
-  Traces: F-INST-6, F-PUB-7.
-- **PKG-F-23** When a caller gives a release body, a package and the mod of that package, pkg shall confirm that they agree, or name the first field that differs.
-  Traces: F-INST-6, F-QUAL-3, J3.
-
-## Later steps (only enough to not block them)
-
-- **PKG-F-24** (step 4) pkg shall tell whether two grants give the same authority, apart from the version of the interface.
-  Traces: F-INST-7, J4.
-- **PKG-F-25** (step 5) pkg shall read and keep the origin of a derived mod, and carry it in the release body.
-  Traces: F-BUILD-1, F-BUILD-4, J5.
-- **PKG-F-26** (step 9) pkg shall tell each function of an interface that a mod imports from its own package as an event or a collect, and refuse any other result, naming the function. A legacy sync world uses no result for an event and a `list` result for a collect. An async-model world uses `result<_, watane:host/refusal@0.2.0.code>` for an event and `result<list<T>, watane:host/refusal@0.2.0.code>` for a collect (S452). In a 0.2.0 world an outlet function and its matching subscription function may be async (S466). Pkg shall refuse an outlet or subscription function whose types carry a future, stream or resource, naming the function.
-  Traces: F-RUN-6, F-RUN-9, J9.
-- **PKG-F-27** pkg shall read whether a mod with a page proposes itself as the main mod, and refuse the proposal from a mod with no page.
+- **PKG-F-27** pkg must read whether a mod with a page proposes itself as the main mod, and refuse the proposal from a mod with no page.
   Traces: F-APP-7, J10.
-- **PKG-F-28** (step 10) pkg shall give a mod whose world imports the management interface of the host the grant to manage mods, and carry that grant in the release body like any other.
-  Traces: F-RUN-7, F-INST-9, J10.
-- **PKG-F-29** (step 11) pkg shall give a mod whose world imports an agent-layer interface of the host its own grant, or none, as the table of `TECHNICAL.md` 4.5 says: importing the unchecked Claude Code start gives the grant to start Claude Code, importing the one with shell and web gives the grant to start Claude Code with shell and web, and the other agent-layer interfaces give none. pkg shall allow a mod to export the host-only interface for timers (and, until A4, the two for streams) and no other host interface, shall give a mod that imports `wasi:http@0.3` or the accounts interface the network grant for each host of `mod.toml`, none for the sessions and toolsets that the host owns, and shall carry the two Claude Code grants in the release body like any other grant.
-  Traces: F-RUN-7, F-INST-1, F-INST-9, F-AGENT-5, F-AGENT-7.
-- **PKG-F-31** (async-first) From the release R, pkg accepts only the host interfaces of `watane:host@0.2.0` and refuses a mod that names another version, saying which version to build against (built in R; from A3 builds of main accept `0.2.0` beside `0.1.0`). The `reader-stream@0.2.0` import is admitted with no grant; its other versions are refused. pkg refuses a logic part whose exports come from more than one instance (built in A3). It refuses a linked or page-callable future other than `future<list<u8>>`, or a stream other than `stream<u8>` or `stream<list<u8>>`, naming the function, a nested-call result with a future or stream inside a wrapper, and a nested-call parameter with a future or stream at any depth (built in A3). pkg also refuses a `toolset` in a function that crosses a link or that a page may call, and a host resource in the result of a page-callable function, naming the function (built in A3; `TECHNICAL.md` 4.7). pkg reads an import of `watane:workflow@0.1.0` as a call to the one provider in `deps.json` that exports it, and an export of it as an offered interface.
-  Traces: F-RUN-2, F-RUN-3, F-MAKE-2.
 
-- **PKG-F-30** pkg shall read a maker's optional mark only for a grant the mod requests, preserve it in a published release and verify that the release and package agree. A release without marks means all grants are required for consent wording.
+### Grants (serves V5)
+
+- **PKG-F-5** pkg must derive the grants of a mod only from its WIT world, its provider list, its list of named network hosts and its separate any-host declaration. There is no other list of grants.
+  Traces: F-RUN-2, F-RUN-7, F-INST-1, F-INST-2.
+- **PKG-F-6** pkg must give each grant one of the kinds of F-RUN-7: private storage, network access to one named host or, separately, any HTTPS host, a call to a named interface of a named provider, a subscription to the events and collects of a named interface of a named provider, and the management of mods.
+  Traces: F-RUN-7, F-APP-5.
+- **PKG-F-7** pkg must name the provider of each call and subscription with its slug and its publisher, or as local. A WIT package name alone never names a provider.
+  Traces: F-RUN-5, F-RUN-6, F-INST-1.
+- **PKG-F-8** If a world imports or exports an interface that watane does not offer, then pkg must refuse the mod and name the interface.
+  Traces: F-RUN-2, F-QUAL-3.
+- **PKG-F-19** pkg must give each grant a stable text and data form, so that the host can record it and the app can show it.
+  Traces: F-INST-1, F-INST-5, F-APP-5.
+- **PKG-F-24** pkg must tell whether two grants give the same authority, apart from the version of the interface.
+  Traces: F-INST-7, J4.
+- **PKG-F-28** pkg must give a mod whose world imports the management interface of the host the grant to manage mods, and carry that grant in the release body like any other.
+  Traces: F-RUN-7, F-INST-9, J10.
+- **PKG-F-29** pkg must give a mod whose world imports an agent-layer interface of the host its own grant, or none, as the table of `TECHNICAL.md` 4.5 says: importing the unchecked Claude Code start gives the grant to start Claude Code, importing the one with shell and web gives the grant to start Claude Code with shell and web, and the other agent-layer interfaces give none. pkg must allow a mod to export the host-only interface for timers (and, for a 0.1.0 mod, the two for streams) and no other host interface, must give a mod that imports `wasi:http@0.3` or the accounts interface the network grant for each host of `mod.toml`, none for the sessions and toolsets that the host owns, and must carry the two Claude Code grants in the release body like any other grant.
+  Traces: F-RUN-7, F-INST-1, F-INST-9, F-AGENT-5, F-AGENT-7.
+- **PKG-F-30** pkg must read a maker's optional mark only for a grant the mod requests, preserve it in a published release and verify that the release and package agree. A release without marks means all grants are required for consent wording.
   Traces: F-INST-16.
 
-## Acceptance scenarios
+### Built logic part and host interface versions (serves V5)
+
+- **PKG-F-9** When a logic part is built, pkg must check that it imports only the interfaces of its world and the base WASI interfaces, and that it exports exactly the exports of its world.
+  Traces: F-RUN-2, F-RUN-5, F-MAKE-2.
+- **PKG-F-26** pkg must tell each function of an interface that a mod imports from its own package as an event or a collect, and refuse any other result, naming the function. A legacy sync world uses no result for an event and a `list` result for a collect. An async-model world uses `result<_, watane:host/refusal@0.2.0.code>` for an event and `result<list<T>, watane:host/refusal@0.2.0.code>` for a collect. In a 0.2.0 world an outlet function and its matching subscription function may be async. Pkg must refuse an outlet or subscription function whose types carry a future, stream or resource, naming the function.
+  Traces: F-RUN-6, F-RUN-9, J9.
+- **PKG-F-31** pkg accepts the host interfaces of `watane:host@0.1.0` and `@0.2.0`, and refuses a mod that names another version, saying which version to build against. The `reader-stream@0.2.0` import is admitted with no grant; its other versions are refused. pkg refuses a logic part whose exports come from more than one instance. It refuses a linked or page-callable future other than `future<list<u8>>`, or a stream other than `stream<u8>` or `stream<list<u8>>`, naming the function, a nested-call result with a future or stream inside a wrapper, and a nested-call parameter with a future or stream at any depth. pkg also refuses a `toolset` in a function that crosses a link or that a page may call, and a host resource in the result of a page-callable function, naming the function. pkg reads an import of `watane:workflow@0.1.0` as a call to the one provider in `deps.json` that exports it, and an export of it as an offered interface.
+  Traces: F-RUN-2, F-RUN-3, F-MAKE-2.
+
+### Package (serves V2, V4)
+
+- **PKG-F-10** pkg must pack a built mod folder into one package. Equal content must give equal bytes on every device.
+  Traces: F-PUB-2, F-MAKE-4.
+- **PKG-F-11** pkg must give the package id, which is the BLAKE3 hash of the package bytes.
+  Traces: F-PUB-2, F-INST-6.
+- **PKG-F-12** pkg must put into a package only the files of the mod, and the source only when the caller asks for it. It must never include hidden files, build output, or a file reached through a link.
+  Traces: F-PUB-4, F-RUN-8, V5.
+- **PKG-F-13** If a package breaks a format rule or a limit, then pkg must refuse it before it writes a file, and name the rule.
+  Traces: F-RUN-2, F-INST-6, F-QUAL-3.
+- **PKG-F-14** When pkg unpacks a package, it must write only inside a new folder, and give the checked mod or no folder at all.
+  Traces: F-RUN-2, F-INST-2, V5.
+
+### Shared text forms (serves V2)
+
+- **PKG-F-15** pkg must define one text form for a slug, a version, an interface name, a network host, a publisher key, a package id and a release reference, and every subsystem must use these forms.
+  Traces: F-INST-1, F-APP-3, F-APP-5, F-MAKE-5.
+
+### Providers and the version rule (serves V1, V2)
+
+- **PKG-F-16** For each provider of a mod, pkg must give the slug, the publisher or local, and the lowest version that the mod accepts.
+  Traces: F-INST-1, F-INST-4, J2.
+- **PKG-F-17** pkg must give one version rule: when an offered version satisfies a wanted version.
+  Traces: F-INST-4, F-RUN-5, J2.
+- **PKG-F-18** When a maker adds a provider to a mod folder, pkg must copy the interface of the provider into the folder and record the provider with its publisher or as local.
+  Traces: F-MAKE-3, F-BUILD-2, J2.
+
+### Release body (serves V2, V4)
+
+- **PKG-F-20** When a caller gives a mod and its package, pkg must make the release body: slug, version, name, summary, package id, package size, whether the source is included, the offered interfaces, the events, the grants and the origin.
+  Traces: F-PUB-2, F-PUB-4.
+- **PKG-F-21** If a mod depends on a local provider, then pkg must refuse to make its release body and name the provider.
+  Traces: F-PUB-2, F-INST-6.
+- **PKG-F-22** pkg must encode a release body in one canonical form, and refuse to decode any other form.
+  Traces: F-INST-6, F-PUB-7.
+- **PKG-F-23** When a caller gives a release body, a package and the mod of that package, pkg must confirm that they agree, or name the first field that differs.
+  Traces: F-INST-6, F-QUAL-3, J3.
+- **PKG-F-25** pkg must read and keep the origin of a derived mod, and carry it in the release body.
+  Traces: F-BUILD-1, F-BUILD-4, J5.
+
+## Later
+
+- When watane drops `watane:host@0.1.0`, pkg refuses a mod that names it and says to build
+  against `watane:host@0.2.0` (scenario A39).
+
+## Scenarios
 
 Each scenario is one test. The expected values come from this file or from
 `TECHNICAL.md`, never from the code under test.
@@ -135,11 +139,10 @@ Each scenario is one test. The expected values come from this file or from
 | A33 | a world that imports `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and exports `stream-sink`, `stream-producer`, `timer-sink`; a world that imports `state` and `https-stream`, with and without `[http] hosts`; a world that exports `watane:host/state@0.1.0`; each also with a page and an export of its own, so it has a logic part | each is read | the first: grants exactly `[storage]`; the second: `http` hosts as listed, and without hosts rule `http`; the third: rule `export` | PKG-F-8, PKG-F-29 |
 | A34 | the mod of A32 with both starts | its release body is made and encoded | the grants array is the hex `83 8100 8105 8106`; decode gives `[Storage, ClaudeCode, ClaudeCodeShell]` back; the golden hex of `TECHNICAL.md` 7.3 is unchanged | PKG-F-22, PKG-F-29 |
 | A35 | a world that imports `watane:host/state@0.1.0` and `watane:host/streams@0.1.0`, exports `stream-sink` and `timer-sink`, has no page and no export of its own | it is read | no violation; `World::host_exports` lists both; the mod has a logic part; the same world with no export at all is refused with rule `parts` | PKG-F-29 |
-
 | A36 | an unmarked mod | its release is encoded | v1 bytes remain the section 7.3 golden | PKG-F-30 |
 | A37 | a call grant marked optional before `add_provider`, publish-with-providers and a provider version bump | each changed folder is read and published | the mark still names the grant; the release has v2 marks | PKG-F-30 |
 | A38 | duplicate or unknown mark keys; a release with a different mark set from its package | each is checked | the folder is refused with `mod-toml`, or release `Mismatch` names `optional_grants` | PKG-F-30 |
-| A39 | a world that imports `watane:host/state@0.1.0`, read from the release R on | it is read | refused with rule `wit`, saying to build against `watane:host@0.2.0` (before R it is accepted) | PKG-F-31 |
+| A39 | a world that imports `watane:host/state@0.1.0`, in a release that drops 0.1.0 (Later) | it is read | refused with rule `wit`, saying to build against `watane:host@0.2.0`; today it is accepted | PKG-F-31 |
 | A40 | a component whose exports come from two instances | `check_component` runs | refused with rule `component`, saying to build one component | PKG-F-31 |
 | A41 | an outlet function `ask: async func() -> list<string>` in a 0.1.0 world, one `watch: func() -> stream<u8>`, and a subscription function with a resource in its types | each is read | each refused (outlets with rule `import`, the subscription with rule `export`), naming the function | PKG-F-26, PKG-F-31 |
 | A42 | an exported function returning `stream<u8>`, one returning `future<list<u8>>`, one returning `stream<record { a: u32 }>` | each is read | the first two pass; the third is refused with rule `export`, naming the function | PKG-F-31 |
