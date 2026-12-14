@@ -17,59 +17,58 @@ All of this is step 8 (own machines, stage D1 of `spec/PEERS.md`).
 | app home | The home that the app runs. It holds an identity, unless it joined as a replica. |
 | role | What the device list says about this machine: anchor (it holds the identity), full or light. |
 | kept channel | A channel that this home stores because an own machine holds it (a full machine's copy), not because the participant followed or chose it here. |
-| hint | An answer of another machine that this home has not verified: a head, a hit. |
 
 ## 2. Requirements
 
-### 2.1 Open
+### 2.1 Open (serves V1, V5)
 
-- **NODE-F-1** When node opens an app home that is not a replica, node shall open its holder with the identity, as today. When it opens a replica or a node home, node shall open the holder with no identity, and create none.
+- **NODE-F-1** When node opens an app home that is not a replica, node must open its holder with the identity, as today. When it opens a replica or a node home, node must open the holder with no identity, and create none.
   Traces: F-OWN-3, W33.
-- **NODE-F-2** node shall open `net` with the holder of the same home, and shall start no network contact that `net`'s own switches do not allow.
+- **NODE-F-2** node must open `net` with the holder of the same home, and must start no network contact that `net`'s own switches do not allow.
   Traces: F-OWN-1, NET-F-3.
-- **NODE-F-3** With `net` off, every function of the holder shall work as it does without node.
+- **NODE-F-3** With `net` off, every function of the holder must work as it does without node.
   Traces: F-QUAL-1, NET-F-31.
 
-### 2.2 Holder
+### 2.2 Holder (serves V1, V5)
 
-- **NODE-F-4** node shall answer `net`'s questions about what this home holds only from what the holder stored and verified.
+- **NODE-F-4** node must answer `net`'s questions about what this home holds only from what the holder stored and verified.
   Traces: NET-F-14, NET-F-15.
-- **NODE-F-5** node shall hand everything that `net` pulled to the holder, which verifies it again before it stores it; node shall store nothing itself.
+- **NODE-F-5** node must hand everything that `net` pulled to the holder, which verifies it again before it stores it; node must store nothing itself.
   Traces: PG-3, NET-F-23.
-- **NODE-F-6** A full replica shall keep each channel that it pulled from an own machine as a kept channel, with no follow and no index choice, and keep it current from the own machines. The anchor shall hold only what the participant's own acts on it chose; what it pulls besides is stored and not kept.
+- **NODE-F-6** A full replica must keep each channel that it pulled from an own machine as a kept channel, with no follow and no index choice, and keep it current from the own machines. The anchor must hold only what the participant's own acts on it chose; what it pulls besides is stored and not kept.
   Traces: F-OWN-3, F-OWN-4, NET-F-21.
-- **NODE-F-7** No question of `net` shall wait for a read of the holder from a web host.
+- **NODE-F-7** No question of `net` must wait for a read of the holder from a web host.
   Traces: F-OWN-4.
 
-### 2.3 Telling and asking
+### 2.3 Telling and asking (serves V1)
 
-- **NODE-F-8** When an own statement is signed, or a read from a web host raised the head of a channel, node shall tell `net`, so that the own machines learn of it within seconds.
+- **NODE-F-8** When an own statement is signed, or a read from a web host raised the head of a channel, node must tell `net`, so that the own machines learn of it within seconds.
   Traces: F-OWN-4, NET-F-19.
-- **NODE-F-9** On a light machine, before the holder reads a channel or fetches a package that it lacks, node shall ask `net` to pull it from a full machine. If no full machine answers, the holder shall read from the link location as before.
+- **NODE-F-9** On a light machine, before the holder reads a channel or fetches a package that it lacks, node must ask `net` to pull it from a full machine. If no full machine answers, the holder must read from the link location as before.
   Traces: F-OWN-5, NET-F-26.
-- **NODE-F-10** On a light machine, a search shall give the hits of this home and of a full machine, each hit verified by the holder, and each remote hit with the machine that gave it.
+- **NODE-F-10** On a light machine, a search must give the hits of this home and of a full machine, each hit verified by the holder, and each remote hit with the machine that gave it.
   Traces: F-OWN-5, F-FIND-4, NET-F-25.
-- **NODE-F-11** A light machine shall keep current, through the full machines, each mod that it installed from a remote hit with no link location.
+- **NODE-F-11** A light machine must keep current, through the full machines, each mod that it installed from a remote hit with no link location.
   Traces: F-OWN-4, F-OWN-5.
 
-### 2.4 Pairing and restore
+### 2.4 Pairing and restore (serves V1, V6)
 
-- **NODE-F-12** An app home whose identity signed no statement shall be able to join the participant's machines. node shall delete that unused identity before it joins, and refuse the join when the identity signed a statement.
+- **NODE-F-12** An app home whose identity signed no statement must be able to join the participant's machines. node must delete that unused identity before it joins, and refuse the join when the identity signed a statement.
   Traces: F-OWN-3, W33.
-- **NODE-F-13** After a restore, node shall give the heads of the own channel that the full machines report, each with its machine, as hints; the holder shall confirm the own head only when the participant picks one and the holder stored and verified exactly that head.
+- **NODE-F-13** After a restore, node must give the heads of the own channel that the full machines report, each with its machine, as hints; the holder must confirm the own head only when the participant picks one and the holder stored and verified exactly that head.
   Traces: F-APP-6, W18, NET-F-30.
 
-### 2.5 The program `watane-node`
+### 2.5 The program `watane-node` (serves V1, V4)
 
-- **NODE-F-14** `watane-node` shall run a node home with no window and no identity, as the full or light machine that the device list names.
+- **NODE-F-14** `watane-node` must run a node home with no window and no identity, as the full or light machine that the device list names.
   Traces: F-OWN-3, J8.
-- **NODE-F-15** `watane-node join` shall join the participant's machines with a pairing code, print this machine's short key so that the participant can compare it, and wait for the participant's answer on the anchor.
+- **NODE-F-15** `watane-node join` must join the participant's machines with a pairing code, print this machine's short key so that the participant can compare it, and wait for the participant's answer on the anchor.
   Traces: F-OWN-2, NET-F-7.
-- **NODE-F-16** With a flag, `watane-node` shall also run a relay for the participant's own machines.
+- **NODE-F-16** With a flag, `watane-node` must also run a relay for the participant's own machines.
   Traces: F-OWN-7, NET-F-29.
-- **NODE-F-17** `watane-node` shall turn on the DHT or add a relay only on the participant's command, after it printed the same consent text as the app.
+- **NODE-F-17** `watane-node` must turn on the DHT or add a relay only on the participant's command, after it printed the same consent text as the app.
   Traces: F-OWN-7, F-OWN-8, W32.
-- **NODE-F-18** `watane-node` shall print each refusal and each failure with its cause and the machine's short key.
+- **NODE-F-18** `watane-node` must print each refusal and each failure with its cause and the machine's short key.
   Traces: F-QUAL-3, NET-F-32.
 
 ## 3. Scenarios

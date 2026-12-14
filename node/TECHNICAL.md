@@ -13,6 +13,8 @@ text says so.
 
 ## 1. Crate
 
+Realises: – (the crate that holds node)
+
 | Item | Value |
 |---|---|
 | Package | `watane-node`, lib `watane_node`, binary `watane-node` |
@@ -43,6 +45,8 @@ Inner modules are private. Only `lib.rs` exports.
 
 ## 2. Dependencies
 
+Realises: – (what node builds on, each with its reason)
+
 ```toml
 [dependencies]
 watane-dist = { path = "../dist" }   # the holder; log and pkg types come through its re-exports
@@ -63,6 +67,8 @@ No direct dependency on `watane-log` or `watane-pkg`: `dist` re-exports
 mode filter of 4.3 `Grant`, `InterfaceName` and `Provider` (dist 3).
 
 ## 3. Public API
+
+Realises: NODE-F-1, NODE-F-14 (the facade the app and the program call; the behaviour is in 4 to 6)
 
 ```rust
 pub use watane_dist as dist;   // the app reaches dist's types through node from step 8 (spec T 2)
@@ -168,6 +174,8 @@ and `Hit` are `dist`'s (dist 3).
 
 ## 4. The holder
 
+Realises: NODE-F-4, NODE-F-5, NODE-F-6, NODE-F-7
+
 ### 4.1 `DistHoldings`
 
 `DistHoldings` implements `net`'s `Holdings` (net 3.1) over an
@@ -237,6 +245,8 @@ an install keeps it (5.3).
   BLAKE3 hash. node converts with `PackageId::from_bytes` and `as_bytes`.
 
 ## 5. Behaviour
+
+Realises: NODE-F-1, NODE-F-2, NODE-F-3, NODE-F-8, NODE-F-9, NODE-F-10, NODE-F-11, NODE-F-12, NODE-F-13
 
 ### 5.1 Own statements
 
@@ -374,6 +384,8 @@ not forked, so a hint that this home did not verify confirms nothing.
 
 ## 6. The program `watane-node`
 
+Realises: NODE-F-14, NODE-F-15, NODE-F-16, NODE-F-17, NODE-F-18
+
 ### 6.1 Commands
 
 ```text
@@ -467,6 +479,8 @@ read the same text (NODE-F-18):
 
 ## 7. Consent texts
 
+Realises: NODE-F-17
+
 `words.rs` holds the texts that the app's consent view and the program
 both show, so that the participant reads one text for one choice (W32):
 
@@ -499,6 +513,8 @@ pub fn join_asked(node: &NodeKey, role: Role) -> String;   // the anchor's quest
 
 ## 8. Security properties
 
+Realises: – (the properties node holds; V5)
+
 | Property | Enforced by | Test |
 |---|---|---|
 | A node home cannot sign | `Dist::open_keyless` over `Log::open_keyless`: no key file, every signing path `NoIdentity` (dist 5.12, log 5.5) | S1 |
@@ -515,6 +531,8 @@ for the participant: the home holds no participant key.
 
 ## 9. Build plan
 
+Realises: – (the order of the build)
+
 | Stage | Build | Needs | Done when |
 |---|---|---|---|
 | 1 Holder | crate and workspace member; `DistHoldings`, `convert.rs`; `Node::open`, `open_keyless`, `dist`, `net`, `machine`, `close`; the wrappers with `net` off | dist S8, log L6 (keyless open, holder methods); net N1 (`Net`, `Holdings`, `Options`) and N2 (`devices`, for `machine` and the open of 5.6) | S1, S2, S3 |
@@ -525,6 +543,8 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 (`app/tests/it/j8.rs`) closes step 8.
 
 ## 10. Test plan
+
+Realises: – (how each scenario is tested)
 
 - No test reaches the internet. Nodes bind to loopback with mDNS off and
   addresses given directly, as `net` 7 says; a relay test starts the relay
@@ -542,6 +562,8 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 
 ## 11. Provides to other subsystems
 
+Realises: – (what node offers the app, net and participants)
+
 | To | What |
 |---|---|
 | `net` | the `Holdings` implementation over `dist` (section 4) |
@@ -549,6 +571,8 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 | participants, J8 | the program `watane-node` (section 6) |
 
 ## 12. Needs from other subsystems
+
+Realises: – (what node needs from dist, log and net)
 
 | From | What |
 |---|---|
@@ -566,6 +590,8 @@ Gaps found in stage 2 (no code of a sibling was changed):
 
 ## 13. Questions
 
+Realises: – (questions met while building)
+
 | # | Question | Answer used here |
 |---|---|---|
 | Q1 | net 3 gives `Net::open` an `Options` with `on`, `relays` and `dht`, and net 5.1 reads the same switches from `book.json`. Which wins at open? | `Options.on` false keeps the endpoint off for that open, whatever `book.json` says. With `Options.on` true, `book.json` decides `on`, the relays and the DHT; a new home's `book.json` has all of them off. `set_options` writes `book.json`. For net N1 to confirm and write into net 3 and 5.1. |
@@ -576,6 +602,8 @@ Gaps found in stage 2 (no code of a sibling was changed):
 | Q6 | A query with an interface is three `net.query` calls (4.3), and net 5.9 pulls at most 32 channels per call. | One participant query may then pull up to 96 channels, against the 32 of PEERS 8.2. For net N4: a cap per caller over 5 s, or a `query` that takes several modes; until then node stops pulling in step 3 once the three calls pulled 32. Answered in net 5.9 (S67): the cap of 32 holds per `Net` over 5 s. |
 
 ## 14. Decisions of this subsystem
+
+Realises: – (the decisions in force, with their reasons)
 
 | # | Decision | Reason |
 |---|---|---|
@@ -592,3 +620,7 @@ Gaps found in stage 2 (no code of a sibling was changed):
 | NO-12 | `join` and `run` take an optional `--bind <addr:port>`, passed as `Options.bind`. | A test of the program, and a participant with several networks, choose the interface; the default is unchanged. |
 | NO-13 | `status` beside a running `run` reads `net`'s files alone and says that the channel and package lines are `run`'s. | `run` holds dist's lock for as long as it runs; net's files are read without the lock and the command writes nothing. Undo: cheap. |
 | NO-14 | Every `need`/`need_blob` error but `Off` is kept; if dist's call then fails with `NotFollowed`, `NoRelease`, `UnknownRelease` or `StaleBases` (no source), the wrapper returns `DistError::Io { path, source: <the net error> }`, `path` `"your full machine"` for an error that names a full machine or none (`NoFullMachine` too) and `"this machine"` otherwise. | A removed light machine learns that the server refused it (the participant must re-pair), and a full machine's bad copy (S92) reads as that machine's cause, not as "not followed", which sends Alice to do something that does not help. A wrapper keeps its `DistError` type, so the app and dist callers are unchanged; the chain carries the net text. Undo: cheap. |
+
+## Not designed yet
+
+None: every requirement of FUNCTIONAL has a design above.
