@@ -1,13 +1,12 @@
 # The peer model and the data plane
 
 How watane moves channels, packages and queries between machines, beside
-the static hosts of today. Step 8 (own machines, `VISION.md`) builds the
-first part (stage D1, section 10). The rest is a sketch: it keeps the later
-stages open and is marked as such (README rule 3).
+the static hosts. Stage D1 (own machines, section 10) is designed here and in
+the `net` and `node` documents. The later stages are a sketch: they keep the
+way open and are marked as such.
 
-The decisions behind this file are in `../net/ARCHITECTURE-PROPOSAL.md`
-16.1 (2026-11-14), after the review in `../net/REVIEW.md`. Section 11 lists
-what this file changes in the rest of `spec/`.
+The reasons behind this file are in `../net/ARCHITECTURE-PROPOSAL.md` 16.1
+and `../net/REVIEW.md`, records.
 
 ## 1. Goals
 
@@ -70,7 +69,7 @@ package, named by its BLAKE3 hash (`pkg`). The site folder (`dist` 4.3).
 A fork proof: two entries of one author that cannot both be in one chain.
 
 The statement kinds stay `dist`'s. The data plane moves `dist`'s kinds
-only; kinds that mods define wait for the step of V7.
+only; kinds that mods define wait for V7.
 
 A link names a channel by key and a location (W31, `dist` 4.2). The
 location is a URI, read by the resolver of its scheme. Today the only
@@ -298,8 +297,8 @@ fitting (D5).
 ## 10. Stages
 
 Each stage is useful alone and ends in a journey on the real programs. D1
-is step 8 (own machines) and is designed here and in `../net/`. D2 to D5
-are a sketch: a later step designs each one.
+(own machines) is designed here and in `../net/`. D2 to D5 are a sketch:
+each is designed before it is built.
 
 | Stage | What | Journey | Status |
 |---|---|---|---|
@@ -308,18 +307,6 @@ are a sketch: a later step designs each one.
 | D3 Strangers | "serve strangers" (own channel only); the node resolver for links; global addresses only for unrated nodes | Dave follows Alice from a link with no static host; a changed byte is refused and named | sketch |
 | D4 Public peer | `watane-node mirror`: a job that verifies the channels it admits and writes their site folders and a heads file, re-signed on a timer, for any web server; optional search and relay roles; public peers in the app | a mirror serves Alice's channel behind a plain web server; Alice's host withholds a withdrawal; Carol sees it, checked by the mirror | sketch |
 | D5 Scale, each on evidence | `Log::forget` (quotas only count up until then); range-based set reconciliation; Bao ranges from several nodes; public search; witness cosignatures when several public peers exist | one each | sketch |
-
-## 11. Effect on the rest of `spec/`
-
-| Where | Change |
-|---|---|
-| `VISION.md` | Step 8, own machines. Nothing else: V4 holds (no endpoint on by default), V7 holds (no mod-defined kinds). |
-| `FUNCTIONAL.md` | Terms, F-OWN requirements and J8 for step 8; F-QUAL-1 and F-APP-6 name own machines. |
-| `TECHNICAL.md` | Subsystems `net` and `node`; W10, W13; W31 (links name a location URI read by a resolver); W32 (`net` off by default, no endpoint on); W33 (a replica holds no participant key); build order row 8; security rows. |
-| `log` | A keyless open (step 8). `Log::forget` at D5. No format change. |
-| `dist` | The link location is a URI with resolvers (now, W31). The holder methods and a keyless open (step 8). No new kind. |
-| `host` | Reserves `<home>/net/`. |
-| `app` | The views of D1: turn `net` on, pair, devices, relay, the DHT switch. |
 
 ## 12. Threats
 
