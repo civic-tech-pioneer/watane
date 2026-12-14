@@ -5,6 +5,7 @@
 
 use super::Ctx;
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use wasmtime::AsContextMut;
 use wasmtime::component::{ResourceAny, ResourceDynamic, ResourceType, Val};
 
@@ -31,6 +32,7 @@ struct Entry {
     handle: ResourceAny,
     payload: u32,
     generation: u64,
+    store_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -44,34 +46,41 @@ struct Hand {
 pub(crate) struct Relay {
     entries: HashMap<u64, Entry>,
     hands: HashMap<u32, Hand>,
-    payloads: HashMap<(String, String), u32>,
     next_entry: u64,
     next_hand: u32,
+    maker_epochs: HashMap<String, u64>,
 }
 
 impl Relay {
-    /// One dynamic type per maker and defining interface resource name.
-    pub(crate) fn payload(&mut self, maker: &str, resource: &str) -> u32 {
-        let next = u32::try_from(self.payloads.len() + 1).expect("relay payload overflow");
-        *self
-            .payloads
-            .entry((maker.to_owned(), resource.to_owned()))
-            .or_insert(next)
+    pub(crate) fn advance_maker_epoch(&mut self, maker: &str) -> u64 {
+        let epoch = self.maker_epochs.entry(maker.to_owned()).or_default();
+        *epoch = epoch.checked_add(1).expect("maker epoch overflow");
+        let epoch = *epoch;
+        self.entries.retain(|_, entry| entry.maker != maker);
+        epoch
+    }
+    /// One dynamic type per defining interface and resource name. The maker
+    /// cannot be known when the holder's linker is constructed.
+    pub(crate) fn payload(&mut self, resource: &str) -> u32 {
+        static PAYLOADS: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
+        let mut payloads = PAYLOADS.lock().expect("relay payload lock poisoned");
+        let next = u32::try_from(payloads.len() + 1).expect("relay payload overflow");
+        *payloads.entry(resource.to_owned()).or_insert(next)
     }
 
-    pub(crate) fn dynamic_type(&mut self, maker: &str, resource: &str) -> ResourceType {
-        ResourceType::host_dynamic(self.payload(maker, resource))
+    pub(crate) fn dynamic_type(&mut self, resource: &str) -> ResourceType {
+        ResourceType::host_dynamic(self.payload(resource))
     }
 
     /// Remove one stand-in. The returned owned handle must be dropped in its
     /// maker's actor; dropping it in the holder's store would be invalid.
-    pub(crate) fn standin_dropped(&mut self, rep: u32) -> Option<(String, ResourceAny)> {
+    pub(crate) fn standin_dropped(&mut self, rep: u32) -> Option<(String, u64, ResourceAny)> {
         let hand = self.hands.remove(&rep)?;
         if self.hands.values().any(|other| other.entry == hand.entry) {
             return None;
         }
         let entry = self.entries.remove(&hand.entry)?;
-        Some((entry.maker, entry.handle))
+        Some((entry.maker, entry.store_epoch, entry.handle))
     }
 
     fn lift_resource(
@@ -97,6 +106,7 @@ impl Relay {
                     handle: resource,
                     payload: *payload,
                     generation: 0,
+                    store_epoch: *self.maker_epochs.get(holder).unwrap_or(&0),
                 },
             );
             return Ok(Wire::Object {
@@ -303,9 +313,9 @@ mod tests {
         let mut relay = Relay::default();
         let mut maker = store();
         let mut holder = store();
-        let payload = relay.payload("maker", "mods:counter/api@0.1.0.counter");
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
         assert_eq!(
-            relay.dynamic_type("maker", "mods:counter/api@0.1.0.counter"),
+            relay.dynamic_type("mods:counter/api@0.1.0.counter"),
             ResourceType::host_dynamic(payload)
         );
         let real = ResourceDynamic::new_own(7, payload)
@@ -335,5 +345,73 @@ mod tests {
         );
         assert!(relay.entries.is_empty());
         assert!(relay.hands.is_empty());
+    }
+
+    #[test]
+    fn s524_payload_is_stable_across_linkers_and_makers() {
+        let name = "mods:counter/api@0.1.0.counter";
+        let other = "mods:other/api@0.1.0.counter";
+        let mut first = Relay::default();
+        let mut second = Relay::default();
+        assert_eq!(first.dynamic_type(name), second.dynamic_type(name));
+        assert_ne!(first.dynamic_type(name), second.dynamic_type(other));
+    }
+
+    #[test]
+    fn s524_last_standin_drop_returns_maker_handle_once() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(standin) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in expected");
+        };
+        let rep = ResourceDynamic::try_from_resource_any(standin, &mut holder)
+            .unwrap()
+            .rep();
+        let (maker_name, epoch, handle) = relay.standin_dropped(rep).unwrap();
+        assert_eq!(maker_name, "maker");
+        assert_eq!(epoch, 0);
+        assert_eq!(handle.ty(), ResourceType::host_dynamic(payload));
+        assert!(relay.standin_dropped(rep).is_none());
+    }
+
+    #[test]
+    fn s524_replacement_store_forgets_old_standins() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        assert_eq!(relay.advance_maker_epoch("maker"), 1);
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(standin) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in expected");
+        };
+        let rep = ResourceDynamic::try_from_resource_any(standin, &mut holder)
+            .unwrap()
+            .rep();
+        assert_eq!(relay.advance_maker_epoch("maker"), 2);
+        assert!(relay.standin_dropped(rep).is_none());
     }
 }

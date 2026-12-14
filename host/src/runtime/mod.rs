@@ -21,6 +21,7 @@ use wasmtime::{Config, Engine};
 use watane_pkg::Mod;
 
 pub(crate) struct Ctx {
+    pub(super) host: std::sync::Weak<crate::Host>,
     wasi: wasmtime_wasi::WasiCtx,
     http: wasmtime_wasi_http::WasiHttpCtx,
     http_hooks: crate::agent::http::HttpHooks,

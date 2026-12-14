@@ -333,6 +333,25 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
         }
     }
 }
+fn link_mod_resource(
+    interface: &mut LinkerInstance<'_, Ctx>,
+    defining_interface: &str,
+    name: &str,
+) -> wasmtime::Result<()> {
+    let resource = format!("{defining_interface}.{name}");
+    let ty = super::relay::Relay::default().dynamic_type(&resource);
+    interface.resource(name, ty, |cx, rep| {
+        if let Some(host) = cx.data().host.upgrade() {
+            let dropped = host.async_instances.relay().lock()
+                .expect("relay lock poisoned").standin_dropped(rep);
+            if let Some((maker, epoch, handle)) = dropped {
+                host.async_instances.drop_object(&maker, epoch, handle);
+            }
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn linker(
     engine: &Engine,
     component: &Component,
@@ -1043,6 +1062,9 @@ pub(super) fn linker(
         };
         let mut interface = linker.instance(&import.to_string())?;
         for (name, item) in instance.exports(engine) {
+            if let ComponentItem::Resource(_) = item.ty {
+                link_mod_resource(&mut interface, &import.to_string(), name)?;
+            }
             if let ComponentItem::ComponentFunc(func) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
@@ -2808,6 +2830,7 @@ pub(super) fn store(
         refusal: super::Refusal::new(Arc::clone(&interrupt)),
     };
     let ctx = Ctx {
+        host: std::sync::Weak::new(),
         wasi: builder.build(),
         http: wasmtime_wasi_http::WasiHttpCtx::new(),
         http_hooks: crate::agent::http::HttpHooks::default(),
@@ -2850,6 +2873,7 @@ pub(super) fn async_store(
     let mut store = Store::new(
         engine,
         Ctx {
+            host: std::sync::Weak::new(),
             wasi: builder.build(),
             http: wasmtime_wasi_http::WasiHttpCtx::new(),
             http_hooks: crate::agent::http::HttpHooks::default(),

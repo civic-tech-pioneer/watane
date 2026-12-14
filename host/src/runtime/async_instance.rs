@@ -364,6 +364,10 @@ enum Command {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<(), CallError>>,
     },
+    DropObject {
+        epoch: u64,
+        handle: wasmtime::component::ResourceAny,
+    },
     Stop,
 }
 type PendingCalls =
@@ -400,6 +404,22 @@ impl AsyncInstances {
 
     pub(super) fn relay(&self) -> &Arc<Mutex<Relay>> {
         &self.relay
+    }
+
+    pub(super) fn drop_object(
+        &self,
+        maker: &str,
+        epoch: u64,
+        handle: wasmtime::component::ResourceAny,
+    ) {
+        if let Some(actor) = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(maker)
+        {
+            let _ = actor.sender.send(Command::DropObject { epoch, handle });
+        }
     }
 
     /// Only a caller that has already built a fenced nested CallFrame may use
@@ -810,6 +830,15 @@ fn drive(
     // instantiate a fresh one for the next command in this same actor.
     while !interrupt.load() && !commands.is_closed() {
         let mut store = linker::async_store(&engine, &limits, Arc::clone(&interrupt));
+        store.data_mut().host = host.clone();
+        let Some(owner) = host.upgrade() else { break };
+        let store_epoch = owner
+            .async_instances
+            .relay()
+            .lock()
+            .expect("relay lock poisoned")
+            .advance_maker_epoch(&identity);
+        drop(owner);
         let finished = Arc::new(Mutex::new(Vec::new()));
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
@@ -831,6 +860,15 @@ fn drive(
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
             while let Some(command) = commands.recv().await {
                 match command {
+                    Command::DropObject { epoch, handle } => {
+                        if epoch != store_epoch {
+                            continue;
+                        }
+                        accessor.spawn(async move |accessor| {
+                            let _ = handle.resource_drop_concurrent(accessor).await;
+                            Ok(())
+                        })?;
+                    }
                     Command::CallWire {
                         function,
                         params,
@@ -856,10 +894,8 @@ fn drive(
                             .resource_exports
                             .iter()
                             .map(|(ty, resource)| {
-                                let payload = relay
-                                    .lock()
-                                    .expect("relay lock poisoned")
-                                    .payload(&maker, resource);
+                                let payload =
+                                    relay.lock().expect("relay lock poisoned").payload(resource);
                                 (*ty, payload)
                             })
                             .collect();
