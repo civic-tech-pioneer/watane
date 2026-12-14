@@ -3,7 +3,7 @@
 ## Read first, in this order
 
 1. `../spec/VISION.md`, `../spec/FUNCTIONAL.md`, `../spec/TECHNICAL.md`,
-   then `../spec/PEERS.md` (stage D1 is step 8).
+   then `../spec/PEERS.md`.
 2. `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md` here. TECHNICAL.md is the contract.
 3. `../net/TECHNICAL.md` 3 (the `Holdings` trait, `Net`) and
    `../dist/TECHNICAL.md` 3 and 5.12 (the holder methods, the keyless open).
@@ -25,8 +25,6 @@
 4. A node home holds no identity: open it with `Node::open_keyless` only.
 5. A test computes its expectation without `watane_node`. No test reaches
    the internet (TECHNICAL.md 10).
-6. Build the stages of TECHNICAL.md 9 in order; each waits for the sibling
-   stages its row names.
 
 ## Reading the specs
 
@@ -43,5 +41,5 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When blocked by a missing sibling
 
-- Stage 1 needs dist S8, log L6 and net N1 and N2; stage 2 needs net N4. Never
-  edit a sibling's code: record what is missing in TECHNICAL.md 12.
+- Never edit a sibling's code: record what is missing in TECHNICAL.md 12,
+  and the story of how it was found in `NOTES.md`.

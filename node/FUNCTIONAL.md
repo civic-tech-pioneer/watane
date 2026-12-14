@@ -7,8 +7,6 @@ participant's own machines and holds no identity (spec W33). Ids of
 `spec/` (F-..., W...) and of `net/FUNCTIONAL.md` (NET-F-n) are cited in
 `Traces:` lines only.
 
-All of this is step 8 (own machines, stage D1 of `spec/PEERS.md`).
-
 ## 1. Terms of this subsystem
 
 | Term | Meaning |
