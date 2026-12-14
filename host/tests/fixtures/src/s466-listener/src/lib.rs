@@ -5,6 +5,12 @@ use wit_bindgen::rt::async_support::spawn_local;
 struct Guest;
 impl exports::mods::s466_listener::api::Guest for Guest {
     async fn trigger() -> u32 {
+        if Self::heard().await.contains(&98) {
+            drop(spawn_local(async {
+                mods::s466_source::api::emit(7).await;
+            }));
+            return 0;
+        }
         // The sentinel asks the fixture to let the export return before the
         // linked write. It exercises the task group kept after task.return.
         if Self::heard().await.contains(&99) {

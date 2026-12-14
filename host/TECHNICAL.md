@@ -1412,7 +1412,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    commits only at `state.commit` (7). The events of a commit follow it (9).
    S502: a commit made after the root call returned starts its own delivery
    drain off the guest actor thread. The finished call's job remains the
-   ordering context; later calls cannot be held behind its queued events.
+   ordering context, with the emitter's usual delivery order (9.2).
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
@@ -1478,8 +1478,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
    S502's admitted nested-call regression observes both answers promptly when
-   its caller drops the import. A cancelled callee cannot write state; cleanup
-   that needs state must run in a live task of its own.
+   its caller drops the import. A cancelled callee and its spawned tasks share
+   the cancelled group and cannot write state. The caller or a later independent
+   call can release state it owns; attitudes#137 (S507) owns that follow-up.
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
@@ -2321,8 +2322,9 @@ done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
 wait cycle (S434 2.2). S502: a detached task's commit after its root call has
-finished gets a separate drainer. A later call can also drain an earlier ready
-batch at the same emitter before its own batch. Both paths preserve commit order.
+finished is queued to a background drainer for its emitter. At most one such
+thread runs per emitter; later detached commits queue behind it when a subscriber
+does not return. The drainer preserves commit order and has no delivery timeout.
 
 ### 9.3 Page bus
 

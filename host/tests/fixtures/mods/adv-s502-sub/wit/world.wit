@@ -1,0 +1,6 @@
+package mods:adv-s502-sub@0.1.0;
+
+world adv-s502-sub {
+  import watane:host/caller@0.2.0;
+  export mods:adv-s502-src/changes@0.1.0;
+}
