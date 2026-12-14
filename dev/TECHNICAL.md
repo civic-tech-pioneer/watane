@@ -1133,7 +1133,7 @@ headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
 
 **host**: a preview links a provider by slug (W27, host 4.2).
 
-**pkg**: `mod.toml` `repository` and `Mod::repository() -> Option<&str>` (pkg 4.2, stage 8).
+**pkg**: `mod.toml` `repository` and `Mod::repository() -> Option<&str>` (pkg 4.2).
 
 **Programs**: the maker's `git` (2.28 or newer, for `init -b`) and
 `gh`, on `PATH` (10.4). They are not siblings; tests use real git and `fake-gh`.

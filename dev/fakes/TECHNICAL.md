@@ -9,7 +9,7 @@ number to its capability.
 
 Realises: DEV-F-50, DEV-F-51, DEV-F-52, DEV-F-53
 
-For stage F profile questions, `watane-dev serve` accepts
+For the profile questions of the agent layer, `watane-dev serve` accepts
 `--profile-manager-answer`, `--profile-access-answer`, and
 `--profile-change-answer`, each `allow` or `deny`. They become preview-only
 host answers to `agent-access.ask` for the corresponding consent kind. With no
@@ -109,7 +109,7 @@ control protocol, as `claude` does:
 | `crash` | kill itself with `SIGKILL`, with nothing flushed |
 | `hang` | stop reading and writing, until the host kills it |
 | `long-turn` | a turn of `entries` `assistant` messages (default 100), one every `every-ms` (default 0), each with the text `entry <i> ` (from 1) padded with `x` to `bytes` bytes (default 32); then `result` and `idle`. An `interrupt` that arrives during it is answered, the rest is not written, and the turn ends with a `result` of subtype `error_during_execution` and `idle`. A `user` message that arrives during it is kept for the next step |
-| `load` | the load mode for the stage B budgets (agentic-harness TECHNICAL 17, row B; host 15): without `rate`, `long-turn` with `every-ms` 0 and `bytes` 1024 by default, written in bursts of 64 lines per flush. With `rate: {deltas: 50, entries: 5, bytes: 4096, seconds: N}`: for `seconds` (default 10), each second 50 `stream_event` text deltas and 5 finished `assistant` entries of `bytes` text each, spread evenly, whatever the ratio (either count may be 0); an `interrupt` ends it as it ends `long-turn`; then `result` and `idle` |
+| `load` | the load mode for the agent layer's load budgets (agentic-harness TECHNICAL 17, row B; host 15): without `rate`, `long-turn` with `every-ms` 0 and `bytes` 1024 by default, written in bursts of 64 lines per flush. With `rate: {deltas: 50, entries: 5, bytes: 4096, seconds: N}`: for `seconds` (default 10), each second 50 `stream_event` text deltas and 5 finished `assistant` entries of `bytes` text each, spread evenly, whatever the ratio (either count may be 0); an `interrupt` ends it as it ends `long-turn`; then `result` and `idle` |
 | `reply-per-say` | for each `user` message, up to `turns` (default: until standard input closes): write a `delta` and a `message` with the text `<text><what was said>` (`text` default `you said: `), a `result` and `idle`. An `interrupt` while it waits is answered |
 
 `ask` with `await: true` resumes on the answer: an allow goes on with the

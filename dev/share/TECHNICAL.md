@@ -292,8 +292,7 @@ process and answers with a scripted exit status, stdout and stderr, or
 "not found". They assert the exact command list of 10.4.1 and 10.4.2 and
 the result, warnings, errors, fixes and `next` built from the answers.
 
-Stage 10 implements the user, repository lookup and create calls below;
-stage 11 implements fork and edit.
+`fake-gh` implements the user, repository lookup, create, fork and edit calls below.
 
 `fake-gh` (`src/bin/fake-gh.rs`) reads `FAKE_GH_ROOT` (the `remotes/`
 folder) and `FAKE_GH_USER` (unset: not logged in), and answers exactly
