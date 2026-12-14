@@ -295,6 +295,55 @@ async fn regress_s502_two_detached_loops_of_one_emitter_deliver_every_event() {
 }
 
 #[tokio::test]
+async fn regress_s502_relayed_detached_events_of_two_jobs_drain() {
+    let _isolation = DETACHED_TEST.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("adv-sink"),
+            fixture("adv-s502-src"),
+            fixture("regress-s502-relay"),
+        ],
+        0,
+    )
+    .unwrap();
+    let src = LocalName::parse("adv-s502-src").unwrap();
+    let relay = LocalName::parse("regress-s502-relay").unwrap();
+    let call = |local: LocalName, function: &'static str, args| {
+        let host = std::sync::Arc::clone(&host);
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                host.call_async(Caller::Page, local, function.into(), args),
+            )
+            .await
+            .unwrap_or_else(|_| panic!("call stalled: {function}"))
+            .unwrap()
+        }
+    };
+    let (a, b) = tokio::join!(
+        call(src.clone(), "api.spray", json!({"n": 50})),
+        call(src.clone(), "api.spray", json!({"n": 50})),
+    );
+    assert_eq!((a, b), (json!(50), json!(50)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let heard = call(relay.clone(), "api.heard", json!(null)).await;
+        if heard == json!(100) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "relay heard {heard} of 100");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        call(src, "api.emit", json!({"value": 101})).await,
+        json!(101)
+    );
+    assert_eq!(call(relay, "api.heard", json!(null)).await, json!(101));
+}
+
+#[tokio::test]
 async fn adv_s502_two_detached_jobs_on_one_emitter_both_drain() {
     let _isolation = DETACHED_TEST.lock().await;
     let home = tempfile::tempdir().unwrap();

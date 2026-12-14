@@ -1,0 +1,5 @@
+package mods:adv-sink@0.1.0;
+interface api {
+  bump: async func() -> u32;
+}
+world adv-sink { import watane:host/caller@0.2.0; export api; }
