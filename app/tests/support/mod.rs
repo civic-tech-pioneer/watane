@@ -64,3 +64,14 @@ pub fn app_home() -> tempfile::TempDir {
     );
     home
 }
+
+/// One spec document of `app` with the same document of each capability appended, in the order of
+/// the capability table (TECHNICAL 20), so a test finds a fact wherever the split put it.
+pub fn app_spec(name: &str) -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    ["", "consent", "windows", "channels", "machines", "agents"]
+        .iter()
+        .map(|cap| std::fs::read_to_string(root.join(cap).join(name)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n")
+}

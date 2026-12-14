@@ -635,8 +635,8 @@ fn ac4_s81_disable_remove_warning_distinguishes_connections_app_f_67() {
 
 #[test]
 fn ac5_s81_words_and_focus_are_documented_at_their_facts() {
-    let technical = include_str!("../../TECHNICAL.md");
-    let functional = include_str!("../../FUNCTIONAL.md");
+    let technical = support::app_spec("TECHNICAL.md");
+    let functional = support::app_spec("FUNCTIONAL.md");
     let library = technical
         .split("### 5.3 Main window")
         .nth(1)
@@ -656,7 +656,7 @@ fn ac5_s81_words_and_focus_are_documented_at_their_facts() {
         .split("### 6.3 The consent page")
         .nth(1)
         .unwrap()
-        .split("## 7.")
+        .split("### 6.4")
         .next()
         .unwrap();
     assert!(consent.contains("<name> opens when watane starts, in place of the manager."));

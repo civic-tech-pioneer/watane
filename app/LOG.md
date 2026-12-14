@@ -2,6 +2,18 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-14: split: app into consent, windows, channels, machines, agents
+
+A change of form: requirements, scenarios and sections moved whole, with their ids and section numbers.
+
+- consent (TECHNICAL 4, 5.2, 6, 17; APP-F-12 to 19, 70 to 75, 88): cohesion: consent decides how a request is put to the participant and words each grant; coupling: the others reach it only through a request and its answer (`Broker`, `Request`, `Answer`) and the grant words; code: `src/consent.rs`, `src/mark.rs`, `src/words.rs`, `ui/consent.*`; complexity: a change of a consent view is built from 4, 5.2, 6 and 17 alone.
+- windows (5, 5.1, 5.3, 5.4; APP-F-5 to 11, 20 to 24, 62 to 69, 76 to 79, 93): cohesion: windows shows the mod pages, the manager and Settings; coupling: through the commands (7) and the views they return; code: `src/views.rs`, `src/main_mod.rs`, `ui/`; complexity: the manager's design (5.3) is read alone.
+- channels (8, 9, 9.1 to 9.7; APP-F-28 to 49, 89): cohesion: channels knows the identity and the channels the participant publishes, follows and finds; coupling: through the commands, the local API routes and `HostConfirm`/`DistConfirm`; code: `src/api.rs`, `src/confirm.rs`, `src/find.rs`, `src/build_on.rs`, `src/configuration.rs`, `src/channel_handoff.rs`, `src/controller_state.rs`; complexity: a slice of publish or find reads 8 and 9.
+- machines (9.8; APP-F-50 to 61): cohesion: machines knows the own machines; coupling: through its commands, `Join`/`Reach` requests and `HitView.from`; code: `src/machines.rs`, `ui/machines.js`; complexity: 9.8 holds the design whole.
+- agents (19; APP-F-80 to 87): cohesion: agents knows the participant's agent accounts; coupling: through `AccountSource` to the host, the commands of 19.5 and the agent consents; code: `src/accounts.rs`, `src/chatgpt.rs`, `src/claude_bin.rs`, `ui/settings-agents.js`; complexity: 19 holds its own tests and security properties.
+- the index keeps 1, 2, 3, 7, 10, 11, 13, 14, 15 (shared: crate, startup, commands, driver, test plan, errors, security, interfaces) and APP-F-1 to 4, 25 to 27, with a new map section 20; `Core`, the commands and startup stay shared code.
+- tests that read the specs by path read the capability documents (`support::app_spec`, `src/api.rs`).
+
 ## 2026-12-14: history out
 
 The human (Merlijn): "no version history in documents (git holds it)".
