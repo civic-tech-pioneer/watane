@@ -2325,6 +2325,8 @@ wait cycle (S434 2.2). S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter; later detached commits queue behind it when a subscriber
 does not return. The drainer preserves commit order and has no delivery timeout.
+The detached work shares its root job's 256-delivery cap (6.6 step 6); a failed
+or panicked drainer can leave its queued deliveries waiting for a later commit.
 
 ### 9.3 Page bus
 

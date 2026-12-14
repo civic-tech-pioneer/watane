@@ -1,0 +1,8 @@
+package mods:regress-s502-ear@0.1.0;
+
+interface api { heard: async func() -> u32; }
+world regress-s502-ear {
+  import watane:host/state@0.2.0;
+  export mods:adv-s502-src/changes@0.1.0;
+  export api;
+}

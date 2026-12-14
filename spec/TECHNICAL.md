@@ -440,6 +440,7 @@ Not protected in the first version:
   neither mod receives a `limit` error value for it (host 6.2). Tool calls are not charged
   to this allowance; their own bound is 32 in flight per `/mcp` token or `toolset` (host 6.2, 10.3).
   A3 builds what this entry describes (A4 the tool-call bound).
+- Detached commits can queue host-side events, publications and chains behind a subscriber that does not return; the instance memory allowance and inbound allowance do not cover that host-side queue (host 9.2).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it

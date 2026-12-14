@@ -86,6 +86,7 @@ async fn s502_detached_nested_write_does_not_stall_later_delivery() {
         call(listener.clone(), "api.trigger", json!(null)).await,
         json!(0)
     );
+    call(listener.clone(), "api.release", json!(null)).await;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if call(source.clone(), "api.count", json!(null)).await == json!(1) {
@@ -142,6 +143,14 @@ async fn s502_detached_event_only_commit_delivers_without_later_emission() {
         .unwrap(),
         json!(0)
     );
+    host.call_async(
+        Caller::Page,
+        listener.clone(),
+        "api.release".into(),
+        json!(null),
+    )
+    .await
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let heard = host
@@ -180,9 +189,14 @@ async fn adv_s502_detached_commits_spawn_unbounded_threads() {
     .unwrap();
     let src = LocalName::parse("adv-s502-src").unwrap();
     assert_eq!(
-        host.call_async(Caller::Page, src, "api.spray".into(), json!({"n": 64}))
-            .await
-            .unwrap(),
+        host.call_async(
+            Caller::Page,
+            src.clone(),
+            "api.spray".into(),
+            json!({"n": 64})
+        )
+        .await
+        .unwrap(),
         json!(64)
     );
     let threads = || {
@@ -193,16 +207,130 @@ async fn adv_s502_detached_commits_spawn_unbounded_threads() {
             .count()
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    let mut most = 0;
     while Instant::now() < deadline {
-        most = most.max(threads());
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let progress = host
+            .call_async(
+                Caller::Page,
+                src.clone(),
+                "api.progress".into(),
+                json!(null),
+            )
+            .await
+            .unwrap();
+        if progress == json!(64) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    assert_eq!(
+        host.call_async(Caller::Page, src, "api.progress".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(64),
+        "detached bump loop stalled"
+    );
+    let most = threads();
     assert!(
         most <= 2,
         "{most} detached delivery threads at once, {} still parked",
         threads()
     );
+}
+
+#[tokio::test]
+async fn regress_s502_two_detached_loops_of_one_emitter_deliver_every_event() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("adv-sink"),
+            fixture("adv-s502-src"),
+            fixture("regress-s502-ear"),
+        ],
+        0,
+    )
+    .unwrap();
+    let src = LocalName::parse("adv-s502-src").unwrap();
+    let ear = LocalName::parse("regress-s502-ear").unwrap();
+    let call = |local: LocalName, function: &'static str, args| {
+        let host = std::sync::Arc::clone(&host);
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                host.call_async(Caller::Page, local, function.into(), args),
+            )
+            .await
+            .expect("call stalled")
+            .unwrap()
+        }
+    };
+    let (a, b) = tokio::join!(
+        call(src.clone(), "api.spray", json!({"n": 100})),
+        call(src.clone(), "api.spray", json!({"n": 100})),
+    );
+    assert_eq!((a, b), (json!(100), json!(100)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let heard = call(ear.clone(), "api.heard", json!(null)).await;
+        if heard == json!(200) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the ordinary subscriber heard {heard} of 200 detached events"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        call(src, "api.emit", json!({"value": 201})).await,
+        json!(201)
+    );
+    assert_eq!(call(ear, "api.heard", json!(null)).await, json!(201));
+}
+
+#[tokio::test]
+async fn adv_s502_two_detached_jobs_on_one_emitter_both_drain() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("adv-sink"),
+            fixture("adv-s502-src"),
+            fixture("adv-s502-slow"),
+        ],
+        0,
+    )
+    .unwrap();
+    let src = LocalName::parse("adv-s502-src").unwrap();
+    let ear = LocalName::parse("adv-s502-slow").unwrap();
+    let (a, b) = tokio::join!(
+        host.call_async(
+            Caller::Page,
+            src.clone(),
+            "api.spray".into(),
+            json!({"n": 8})
+        ),
+        host.call_async(Caller::Page, src, "api.spray".into(), json!({"n": 8})),
+    );
+    assert_eq!((a.unwrap(), b.unwrap()), (json!(8), json!(8)));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let heard = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(Caller::Page, ear.clone(), "api.heard".into(), json!(null)),
+        )
+        .await
+        .expect("subscriber count stalled")
+        .unwrap();
+        if heard == json!(16) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "slow subscriber heard {heard} of 16"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[test]
