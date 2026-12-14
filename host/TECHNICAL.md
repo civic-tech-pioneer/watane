@@ -2317,15 +2317,26 @@ compatible version: an older subscriber keeps its link and an event for a
 function it does not export is undelivered and logged. A disabled subscriber
 or one without a granted subscription still vetoes an incompatible provider
 update, as a call link does.
-The host awaits the subscriber's task before a delivery or collect counts as
-done. One emitter's deliveries run one at a time in commit order, without
-polling or a timeout. A nested call does not drain deliveries of its own events;
+The host awaits a subscriber's task for the first active delivery of a call;
+later deliveries accepted into that busy subscriber's lane do not hold their
+emitting calls. Each subscriber has one worker and receives events in commit
+order; no order is promised across subscribers. A held subscriber occupies
+only its own lane, so other subscribers and later emitting calls progress.
+Each lane holds at most 256 waiting deliveries, and the host runs at most 256
+subscriber workers. When a lane is full or no worker can start, the host drops
+that subscriber's later delivery and logs a `limit` failure; the event still
+reaches other subscribers. The per-call hop and delivery limits of 6.2 also
+apply. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
 wait cycle (S434 2.2). S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter. A background drainer takes any ready queue head,
-regardless of emitter or job, and waits when no head is ready or a subscriber
-does not return. It preserves commit order and has no delivery timeout.
+regardless of emitter or job, and exits when no head is ready; a later commit
+starts it again. A nested provider's committed events become ready when that
+provider invoke releases its locks, even if the calling subscriber remains
+active. Readiness is scoped to the invoke, so overlapping nested invokes do
+not release each other's events. Subscriber workers revisit ready events after
+each delivery. No delivery has a timeout.
 The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
 that fails to start leaves its queue waiting for a later detached commit; a host
 panic in a drainer can poison the pending lock or leave an emitter active, so

@@ -157,6 +157,7 @@ impl Chain {
 #[derive(Clone)]
 pub(crate) struct Invocation {
     pub(crate) chain: Arc<Chain>,
+    ready_token: Arc<AtomicBool>,
     pub(crate) local: LocalName,
     pub(crate) identity: String,
     pub(crate) depth: u32,
@@ -1041,6 +1042,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     register(host, &chain);
     let invocation = Invocation {
         chain: Arc::clone(&chain),
+        ready_token: Arc::new(AtomicBool::new(false)),
         identity: identity_of(&snapshot, &local),
         local,
         depth: 0,
@@ -1260,13 +1262,16 @@ impl Invocation {
             return Ok(value);
         }
         let (nested, linked_interface) = self.nested_target(interface)?;
-        nested.invoke(
+        let result = nested.invoke(
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             Args::Json(args),
             false,
             false,
-        )
+        );
+        nested.ready_token.store(true, Ordering::Release);
+        self.chain.host.events.wake.notify_all();
+        result
     }
 
     pub(super) fn nested_values(
@@ -1277,12 +1282,15 @@ impl Invocation {
         cancel: Arc<crate::CallInterrupt>,
     ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
         let (nested, linked_interface) = self.nested_target(interface)?;
-        nested.invoke_values(
+        let result = nested.invoke_values(
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             values,
             cancel,
-        )
+        );
+        nested.ready_token.store(true, Ordering::Release);
+        self.chain.host.events.wake.notify_all();
+        result
     }
     fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
         let current = self
@@ -1346,6 +1354,7 @@ impl Invocation {
             })?;
         let nested = Self {
             chain: Arc::clone(&self.chain),
+            ready_token: Arc::new(AtomicBool::new(false)),
             local: provider.clone(),
             identity: target.map(|m| m.identity.clone()).unwrap_or_default(),
             depth: self.depth.saturating_add(1),
@@ -1408,6 +1417,7 @@ impl Invocation {
                 }
                 let nested = Self {
                     chain: Arc::clone(&self.chain),
+                    ready_token: Arc::new(AtomicBool::new(false)),
                     local: m.local.clone(),
                     identity: m.identity.clone(),
                     depth: self.depth.saturating_add(1),
@@ -2074,6 +2084,22 @@ impl std::fmt::Debug for Deliveries {
 #[derive(Default)]
 struct Pending {
     emitters: BTreeMap<LocalName, Emitter>,
+    subscribers: BTreeMap<LocalName, SubscriberQueue>,
+    subscriber_workers: usize,
+}
+const SUBSCRIBER_QUEUE_LIMIT: usize = 256;
+const SUBSCRIBER_WORKER_LIMIT: usize = 256;
+#[derive(Default)]
+struct SubscriberQueue {
+    work: VecDeque<SubscriberWork>,
+    active_job: Option<Arc<Job>>,
+}
+struct SubscriberWork {
+    invocation: Invocation,
+    function: String,
+    emitter: LocalName,
+    event: EventRecord,
+    counted: bool,
 }
 #[derive(Default)]
 struct Emitter {
@@ -2112,6 +2138,8 @@ struct Delivery {
     event: EventRecord,
     hop: u8,
     accepted: Arc<AtomicBool>,
+    ready: bool,
+    ready_token: Arc<AtomicBool>,
 }
 impl Pending {
     fn take_ready(
@@ -2122,7 +2150,7 @@ impl Pending {
         self.emitters.iter_mut().find_map(|(_local, emitter)| {
             if emitter.active
                 || !emitter.events.front().is_some_and(|e| {
-                    e.chain.ready.load(Ordering::Acquire)
+                    (e.ready || e.ready_token.load(Ordering::Acquire))
                         && (Arc::ptr_eq(&e.chain.job, &chain.job) || background_emitter.is_some())
                 })
             {
@@ -2139,6 +2167,139 @@ struct Publication {
     messages: Vec<(Arc<AtomicBool>, String)>,
 }
 impl Deliveries {
+    fn enqueue_subscriber(&self, host: Arc<Host>, mut work: SubscriberWork) {
+        let local = work.invocation.local.clone();
+        let job = Arc::clone(&work.invocation.chain.job);
+        let mut pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        let can_start = pending.subscriber_workers < SUBSCRIBER_WORKER_LIMIT;
+        let lane = pending.subscribers.entry(local.clone()).or_default();
+        if lane.work.len() >= SUBSCRIBER_QUEUE_LIMIT || (lane.active_job.is_none() && !can_start) {
+            eprintln!(
+                "watane: event {}.{} from {} to {} failed: limit: subscriber delivery queue full",
+                work.event.interface, work.event.function, work.emitter, local
+            );
+            return;
+        }
+        let start = lane.active_job.is_none();
+        work.counted = start
+            || lane
+                .active_job
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &job));
+        if work.counted {
+            job.pending.fetch_add(1, Ordering::Release);
+        }
+        if start {
+            lane.active_job = Some(Arc::clone(&job));
+            pending.subscriber_workers += 1;
+        }
+        pending
+            .subscribers
+            .get_mut(&local)
+            .expect("lane registered")
+            .work
+            .push_back(work);
+        drop(pending);
+        if start {
+            let worker_host = Arc::clone(&host);
+            let worker_local = local.clone();
+            if let Err(error) = std::thread::Builder::new()
+                .name("watane-subscriber".into())
+                .spawn(move || {
+                    worker_host
+                        .events
+                        .run_subscriber(&worker_host, &worker_local);
+                })
+            {
+                eprintln!(
+                    "watane: could not start subscriber delivery worker for {local}: {error}"
+                );
+                let mut pending = self
+                    .pending
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it");
+                if let Some(lane) = pending.subscribers.get_mut(&local) {
+                    for dropped in lane.work.drain(..) {
+                        if dropped.counted {
+                            dropped
+                                .invocation
+                                .chain
+                                .job
+                                .pending
+                                .fetch_sub(1, Ordering::Release);
+                        }
+                    }
+                    lane.active_job = None;
+                }
+                pending.subscriber_workers -= 1;
+                self.wake.notify_all();
+            }
+        }
+    }
+
+    fn run_subscriber(&self, host: &Arc<Host>, local: &LocalName) {
+        loop {
+            let work = {
+                let mut pending = self
+                    .pending
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it");
+                let lane = pending
+                    .subscribers
+                    .get_mut(local)
+                    .expect("worker lane registered");
+                match lane.work.pop_front() {
+                    Some(work) => {
+                        lane.active_job = Some(Arc::clone(&work.invocation.chain.job));
+                        work
+                    }
+                    None => {
+                        lane.active_job = None;
+                        pending.subscriber_workers -= 1;
+                        return;
+                    }
+                }
+            };
+            let subscriber = Arc::clone(&work.invocation.chain);
+            let result = work.invocation.invoke(
+                &Who::Caller(Caller::Mod(work.emitter.clone())),
+                &work.function,
+                Args::Json(work.event.args.clone()),
+                true,
+                false,
+            );
+            take_and_apply(host, &subscriber, result.is_ok());
+            let manages = std::mem::take(
+                &mut subscriber
+                    .effects
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it")
+                    .manages,
+            );
+            host.apply_manage(manages);
+            self.ready(&subscriber);
+            if let Err(error) = result {
+                let code = if error.message.starts_with("subscription returned ") {
+                    super::linker::refusal_case(error.code).to_owned()
+                } else {
+                    format!("{:?}", error.code)
+                };
+                eprintln!(
+                    "watane: event {}.{} from {} to {} failed: {code}: {}",
+                    work.event.interface, work.event.function, work.emitter, local, error.message
+                );
+            }
+            if work.counted {
+                subscriber.job.pending.fetch_sub(1, Ordering::Release);
+            }
+            self.wake.notify_all();
+            self.drain(host, &subscriber, Some(&work.emitter));
+        }
+    }
+
     fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) -> bool {
         let chain = &invocation.chain;
         let mut pending = self
@@ -2166,6 +2327,8 @@ impl Deliveries {
                 event: event.clone(),
                 hop: invocation.hop,
                 accepted,
+                ready: chain.ready.load(Ordering::Acquire),
+                ready_token: Arc::clone(&invocation.ready_token),
             });
         }
         if changed {
@@ -2227,20 +2390,34 @@ impl Deliveries {
     }
 
     fn ready(&self, chain: &Chain) {
-        let _pending = self
+        let mut pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
         chain.ready.store(true, Ordering::Release);
+        for emitter in pending.emitters.values_mut() {
+            for delivery in &mut emitter.events {
+                if std::ptr::eq(Arc::as_ptr(&delivery.chain), chain) {
+                    delivery.ready = true;
+                }
+            }
+        }
         self.wake.notify_all();
     }
 
     fn finish(&self, host: &Host, chain: &Arc<Chain>) {
-        let pending = self
+        let mut pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
         chain.ready.store(true, Ordering::Release);
+        for emitter in pending.emitters.values_mut() {
+            for delivery in &mut emitter.events {
+                if Arc::ptr_eq(&delivery.chain, chain) {
+                    delivery.ready = true;
+                }
+            }
+        }
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
         drop(pending);
@@ -2309,6 +2486,9 @@ impl Deliveries {
             }
             let next = pending.take_ready(chain, background_emitter);
             let Some(delivery) = next else {
+                if background_emitter.is_some() {
+                    return;
+                }
                 pending = self
                     .wake
                     .wait(pending)
@@ -2395,6 +2575,7 @@ fn process(delivery: &Delivery) {
             register(host, &subscriber);
             let invocation = Invocation {
                 chain: Arc::clone(&subscriber),
+                ready_token: Arc::new(AtomicBool::new(false)),
                 local: m.local.clone(),
                 identity: m.identity.clone(),
                 depth: 0,
@@ -2404,36 +2585,16 @@ fn process(delivery: &Delivery) {
                 origin_gen: current.install_of(&m.local),
                 via: None,
             };
-            let result = invocation.invoke(
-                &Who::Caller(Caller::Mod(emitter.clone())),
-                &format!("{}.{}", link.interface, event.function),
-                Args::Json(event.args.clone()),
-                true,
-                false,
+            host.events.enqueue_subscriber(
+                Arc::clone(host),
+                SubscriberWork {
+                    invocation,
+                    function: format!("{}.{}", link.interface, event.function),
+                    emitter: emitter.clone(),
+                    event: event.clone(),
+                    counted: false,
+                },
             );
-            take_and_apply(host, &subscriber, result.is_ok());
-            // The effects of a delivery apply after its invoke (6.10).
-            let manages = std::mem::take(
-                &mut subscriber
-                    .effects
-                    .lock()
-                    .expect("lock poisoned: another thread panicked while holding it")
-                    .manages,
-            );
-            host.apply_manage(manages);
-            // Nested calls have also released their locks before these events run.
-            host.events.ready(&subscriber);
-            if let Err(error) = result {
-                let code = if error.message.starts_with("subscription returned ") {
-                    super::linker::refusal_case(error.code).to_owned()
-                } else {
-                    format!("{:?}", error.code)
-                };
-                eprintln!(
-                    "watane: event {}.{} from {emitter} to {} failed: {code}: {}",
-                    event.interface, event.function, m.local, error.message
-                );
-            }
         }
     }
 }
@@ -2445,6 +2606,83 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    #[tokio::test]
+    async fn s521_held_subscriber_queue_and_workers_are_bounded() {
+        use serde_json::json;
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(
+            &[
+                fixture("s466-source"),
+                fixture("adv-s502-hold"),
+                fixture("s466-listener"),
+            ],
+            0,
+        )
+        .unwrap();
+        let source = LocalName::parse("s466-source").unwrap();
+        let hold = LocalName::parse("adv-s502-hold").unwrap();
+        let first_host = Arc::clone(&host);
+        let first_source = source.clone();
+        let first = tokio::spawn(async move {
+            first_host
+                .call_async(
+                    crate::Caller::Page,
+                    first_source,
+                    "api.emit".into(),
+                    json!({"value": 11}),
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if host
+                    .call_async(
+                        crate::Caller::Page,
+                        hold.clone(),
+                        "api.entered".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap()
+                    == json!(true)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("held subscriber did not enter");
+        for value in 100..360 {
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                host.call_async(
+                    crate::Caller::Page,
+                    source.clone(),
+                    "api.emit".into(),
+                    json!({"value": value}),
+                ),
+            )
+            .await
+            .expect("later provider emit stalled")
+            .unwrap();
+        }
+        let pending = host.events.pending.lock().unwrap();
+        assert_eq!(
+            pending.subscribers.get(&hold).unwrap().work.len(),
+            SUBSCRIBER_QUEUE_LIMIT
+        );
+        assert!(pending.subscriber_workers <= SUBSCRIBER_WORKER_LIMIT);
+        drop(pending);
+        first.abort();
+    }
+
     #[test]
     fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
         let home = tempfile::tempdir().unwrap();
@@ -2453,6 +2691,8 @@ mod tests {
         let later = test_chain(&host, Vec::new());
         let local = LocalName::parse("emitter").unwrap();
         let delivery = |chain: Arc<Chain>| Delivery {
+            ready: chain.ready.load(Ordering::Acquire),
+            ready_token: Arc::new(AtomicBool::new(false)),
             chain,
             emitter: local.clone(),
             event: EventRecord {
@@ -4150,6 +4390,7 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
+            ready_token: Arc::new(AtomicBool::new(false)),
             chain: Arc::new(Chain {
                 host,
                 snapshot,
@@ -4215,6 +4456,7 @@ mod tests {
             })
         };
         let page = Invocation {
+            ready_token: Arc::new(AtomicBool::new(false)),
             chain: chain(None),
             local: LocalName::parse("signer-holder").unwrap(),
             identity: "local/signer-holder".into(),
@@ -4227,6 +4469,7 @@ mod tests {
         };
         assert_eq!(page.agent_origin_client(), None);
         let tool = Invocation {
+            ready_token: Arc::new(AtomicBool::new(false)),
             chain: chain(Some(AgentRun {
                 handle: "h".into(),
                 tool: "t".into(),
