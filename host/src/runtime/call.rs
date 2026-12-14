@@ -1269,8 +1269,7 @@ impl Invocation {
             false,
             false,
         );
-        nested.ready_token.store(true, Ordering::Release);
-        self.chain.host.events.wake.notify_all();
+        self.chain.host.events.ready_invocation(&nested);
         result
     }
 
@@ -1288,8 +1287,7 @@ impl Invocation {
             values,
             cancel,
         );
-        nested.ready_token.store(true, Ordering::Release);
-        self.chain.host.events.wake.notify_all();
+        self.chain.host.events.ready_invocation(&nested);
         result
     }
     fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
@@ -2405,6 +2403,15 @@ impl Deliveries {
         self.wake.notify_all();
     }
 
+    fn ready_invocation(&self, invocation: &Invocation) {
+        let _pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        invocation.ready_token.store(true, Ordering::Release);
+        self.wake.notify_all();
+    }
+
     fn finish(&self, host: &Host, chain: &Arc<Chain>) {
         let mut pending = self
             .pending
@@ -2681,6 +2688,53 @@ mod tests {
         assert!(pending.subscriber_workers <= SUBSCRIBER_WORKER_LIMIT);
         drop(pending);
         first.abort();
+    }
+
+    #[test]
+    fn s521_nested_readiness_is_scoped_to_one_invocation() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        let local = LocalName::parse("emitter").unwrap();
+        let invocation = |token| Invocation {
+            chain: Arc::clone(&chain),
+            ready_token: token,
+            local: local.clone(),
+            identity: "local/emitter".into(),
+            depth: 1,
+            hop: 0,
+            link: true,
+            origin: "local/emitter".into(),
+            origin_gen: None,
+            via: None,
+        };
+        let first = invocation(Arc::new(AtomicBool::new(false)));
+        let second = invocation(Arc::new(AtomicBool::new(false)));
+        let delivery = |invocation: &Invocation| Delivery {
+            chain: Arc::clone(&chain),
+            emitter: local.clone(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+            ready: false,
+            ready_token: Arc::clone(&invocation.ready_token),
+        };
+        {
+            let mut pending = host.events.pending.lock().unwrap();
+            let events = &mut pending.emitters.entry(local.clone()).or_default().events;
+            events.push_back(delivery(&first));
+            events.push_back(delivery(&second))
+        };
+        host.events.ready_invocation(&first);
+        let mut pending = host.events.pending.lock().unwrap();
+        assert!(pending.take_ready(&chain, None).is_some());
+        pending.emitters.get_mut(&local).unwrap().active = false;
+        assert!(pending.take_ready(&chain, None).is_none());
+        assert!(!second.ready_token.load(Ordering::Acquire));
     }
 
     #[test]
