@@ -233,7 +233,7 @@ an install keeps it (5.3).
 
 ## 5. Behaviour
 
-Realises: NODE-F-1, NODE-F-2, NODE-F-3, NODE-F-8, NODE-F-9, NODE-F-10, NODE-F-11, NODE-F-12, NODE-F-13
+Realises: F-OWN-4, F-OWN-5, NODE-F-1, NODE-F-2, NODE-F-3, NODE-F-8, NODE-F-9, NODE-F-10, NODE-F-11, NODE-F-12, NODE-F-13
 
 ### 5.1 Own statements
 

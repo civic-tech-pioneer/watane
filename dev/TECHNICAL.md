@@ -157,7 +157,7 @@ Version notes:
 
 ## 2. The command line
 
-Realises: DEV-F-1, DEV-F-2, DEV-F-3
+Realises: F-MAKE-5, DEV-F-1, DEV-F-2, DEV-F-3
 
 ```text
 watane-dev [--json] [--dir <path>] <command>
@@ -1191,7 +1191,7 @@ names a template font that starts with the `wOF2` signature.
 
 ## 5. Check
 
-Realises: DEV-F-9, DEV-F-10, DEV-F-11
+Realises: F-MAKE-2, DEV-F-9, DEV-F-10, DEV-F-11
 
 ### 5.1 Order
 
@@ -1586,7 +1586,7 @@ providers retain 9.2's --dir rerun.
 
 ## 8. Contract tests
 
-Realises: DEV-F-20, DEV-F-21, DEV-F-22, DEV-F-23, DEV-F-24, DEV-F-48, DEV-F-49, DEV-F-60, DEV-F-61
+Realises: F-MAKE-3, DEV-F-20, DEV-F-21, DEV-F-22, DEV-F-23, DEV-F-24, DEV-F-48, DEV-F-49, DEV-F-60, DEV-F-61
 
 ### 8.1 The file
 
