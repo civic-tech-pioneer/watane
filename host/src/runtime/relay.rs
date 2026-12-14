@@ -5,7 +5,7 @@
 
 use super::Ctx;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use wasmtime::AsContextMut;
 use wasmtime::component::{ResourceAny, ResourceDynamic, ResourceType, Val};
 
@@ -34,6 +34,42 @@ struct Entry {
     payload: u32,
     generation: u64,
     store_epoch: u64,
+    flights: Arc<Flights>,
+}
+
+#[derive(Debug, Default)]
+struct Flights {
+    count: Mutex<usize>,
+    drained: Condvar,
+}
+
+/// Held from admission until the maker result has been lowered in the holder.
+pub(crate) struct MethodFlight(Arc<Flights>);
+
+impl Drop for MethodFlight {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().expect("relay flight lock poisoned");
+        *count -= 1;
+        if *count == 0 {
+            self.0.drained.notify_all();
+        }
+    }
+}
+
+pub(crate) struct Drain(Vec<Arc<Flights>>);
+
+impl Drain {
+    pub(crate) fn wait(self) {
+        for flights in self.0 {
+            let mut count = flights.count.lock().expect("relay flight lock poisoned");
+            while *count != 0 {
+                count = flights
+                    .drained
+                    .wait(count)
+                    .expect("relay flight lock poisoned");
+            }
+        }
+    }
 }
 
 type ObjectOrigin = (String, watane_pkg::InterfaceName);
@@ -75,6 +111,50 @@ impl Relay {
             wasmtime::bail!("relay method receiver was withdrawn");
         }
         Ok((entry.maker.clone(), entry.store_epoch, entry.origin.clone()))
+    }
+    pub(crate) fn admit_method(&mut self, receiver: &Wire) -> wasmtime::Result<MethodFlight> {
+        let Wire::Object {
+            entry, generation, ..
+        } = receiver
+        else {
+            wasmtime::bail!("method has no relay receiver");
+        };
+        let saved = self
+            .entries
+            .get(entry)
+            .ok_or_else(|| wasmtime::Error::msg("relay method receiver is gone"))?;
+        if saved.generation != *generation {
+            wasmtime::bail!("relay method receiver was withdrawn");
+        }
+        *saved
+            .flights
+            .count
+            .lock()
+            .expect("relay flight lock poisoned") += 1;
+        Ok(MethodFlight(Arc::clone(&saved.flights)))
+    }
+    /// Called after the catalog withdrawal is published. Admission holds the
+    /// catalog lock, so no new flight can enter while these generations change.
+    pub(crate) fn withdraw_origin(
+        &mut self,
+        identity: &str,
+        interface: &watane_pkg::InterfaceName,
+    ) -> Drain {
+        let mut flights = Vec::new();
+        for entry in self.entries.values_mut() {
+            if entry
+                .origin
+                .as_ref()
+                .is_some_and(|origin| origin.0 == identity && &origin.1 == interface)
+            {
+                entry.generation = entry
+                    .generation
+                    .checked_add(1)
+                    .expect("relay generation overflow");
+                flights.push(Arc::clone(&entry.flights));
+            }
+        }
+        Drain(flights)
     }
     pub(crate) fn record_origin(
         &mut self,
@@ -162,6 +242,7 @@ impl Relay {
                     payload: *payload,
                     generation: 0,
                     store_epoch: *self.maker_epochs.get(holder).unwrap_or(&0),
+                    flights: Arc::default(),
                 },
             );
             return Ok(Wire::Object {
@@ -407,6 +488,43 @@ mod tests {
         );
         assert!(relay.entries.is_empty());
         assert!(relay.hands.is_empty());
+    }
+
+    #[test]
+    fn s524_withdraw_waits_for_admitted_method() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let interface: watane_pkg::InterfaceName = "mods:counter/api@0.1.0".parse().unwrap();
+        relay.record_origin(&wire, &(String::from("holder"), interface.clone()));
+        let flight = relay.admit_method(&wire).unwrap();
+        let drain = relay.withdraw_origin("holder", &interface);
+        assert!(relay.admit_method(&wire).is_err());
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
     }
 
     #[test]

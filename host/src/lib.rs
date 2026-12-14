@@ -1118,27 +1118,50 @@ impl Host {
         grant: &watane_pkg::Grant,
         granted: bool,
     ) -> Result<(), HostError> {
-        self.change_catalog(|next| {
-            let m = next
+        let drain = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let mut next = catalog.clone();
+            let origin_identity = next
                 .mods
-                .iter_mut()
+                .iter()
                 .find(|m| &m.local == local)
-                .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
-            let state = m
-                .grants
-                .iter_mut()
-                .find(|g| &g.grant == grant)
-                .ok_or_else(|| HostError::NotDeclared {
-                    local: local.clone(),
-                    grant: grant.clone(),
-                })?;
-            state.granted = granted;
-            // A mod that became a manager reaches no agent until a new consent (4.4, S68).
-            if granted && *grant == watane_pkg::Grant::Manage {
-                next.drop_toolset_names(local);
+                .map(|m| m.identity.clone());
+            {
+                let m = next
+                    .mods
+                    .iter_mut()
+                    .find(|m| &m.local == local)
+                    .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
+                let state = m
+                    .grants
+                    .iter_mut()
+                    .find(|g| &g.grant == grant)
+                    .ok_or_else(|| HostError::NotDeclared {
+                        local: local.clone(),
+                        grant: grant.clone(),
+                    })?;
+                state.granted = granted;
+                // A mod that became a manager reaches no agent until a new consent (4.4, S68).
+                if granted && *grant == watane_pkg::Grant::Manage {
+                    next.drop_toolset_names(local);
+                }
             }
-            Ok(())
-        })?;
+            next.save(self.home())?;
+            *catalog = next;
+            match (granted, origin_identity, grant) {
+                (false, Some(identity), watane_pkg::Grant::Call { interface, .. }) => Some(
+                    self.async_instances
+                        .relay()
+                        .lock()
+                        .expect("relay lock poisoned")
+                        .withdraw_origin(&identity, interface),
+                ),
+                _ => None,
+            }
+        };
+        if let Some(drain) = drain {
+            drain.wait();
+        }
         if !granted && let watane_pkg::Grant::Call { interface, .. } = grant {
             self.fence_async_pipes(local, interface);
         }

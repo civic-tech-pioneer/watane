@@ -404,7 +404,7 @@ impl AsyncInstances {
         Self::default()
     }
 
-    pub(super) fn relay(&self) -> &Arc<Mutex<Relay>> {
+    pub(crate) fn relay(&self) -> &Arc<Mutex<Relay>> {
         &self.relay
     }
 

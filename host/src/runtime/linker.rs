@@ -1272,7 +1272,7 @@ pub(super) fn linker(
                                                 host.async_instances.relay().lock().expect("relay lock poisoned")
                                                     .method_maker(wire).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))
                                             }).transpose()?;
-                                            let (maker, compiled, function) = {
+                                            let (maker, compiled, function, _flight) = {
                                                 let catalog = host.catalog.lock().expect("catalog lock poisoned");
                                                 inv.fence_catalog(&catalog)?;
                                                 let holder = catalog.mods.iter().find(|m| m.local == inv.local)
@@ -1314,7 +1314,11 @@ pub(super) fn linker(
                                                 let compiled = Arc::clone(inv.chain.snapshot.components.get(&maker.local)
                                                     .ok_or_else(|| CallError::new(crate::CallCode::NoFunction, "maker has no component"))?);
                                                 let function = compiled.find(&format!("{}.{}", linked_interface, name), false)?.clone();
-                                                (maker.local.clone(), compiled, function)
+                                                let flight = method_wire.as_ref().map(|receiver|
+                                                    host.async_instances.relay().lock().expect("relay lock poisoned")
+                                                        .admit_method(receiver).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))
+                                                ).transpose()?;
+                                                (maker.local.clone(), compiled, function, flight)
                                             };
                                             let depth = inv.depth.saturating_add(1);
                                             if depth > host.limits.depth {
