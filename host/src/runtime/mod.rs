@@ -7,10 +7,6 @@ pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
 pub(crate) mod reader_stream;
-#[allow(
-    dead_code,
-    reason = "S524 actor routing integrates this store-boundary module in the next slice"
-)]
 pub(crate) mod relay;
 use crate::{CallCode, CallError, HostError};
 use std::collections::{BTreeMap, HashMap};
@@ -299,6 +295,64 @@ fn linked_resource_shape_is_valid(
             && actual_results.len() == 1
             && linked_session_result(&expected_results[0], caller)
             && linked_session_result(&actual_results[0], provider))
+}
+
+/// A relay cannot copy store-bound async handles alongside a mod object.
+fn object_link_has_store_values(function: &ComponentFunc, component: &Component) -> bool {
+    fn shape(ty: &Type, component: &Component) -> (bool, bool) {
+        match ty {
+            Type::Own(resource) | Type::Borrow(resource) => {
+                (host_resource_name(component, *resource).is_none(), false)
+            }
+            Type::Future(value) => {
+                let (object, _) = value
+                    .ty()
+                    .map(|ty| shape(&ty, component))
+                    .unwrap_or_default();
+                (object, true)
+            }
+            Type::Stream(value) => {
+                let (object, _) = value
+                    .ty()
+                    .map(|ty| shape(&ty, component))
+                    .unwrap_or_default();
+                (object, true)
+            }
+            Type::ErrorContext => (false, true),
+            Type::List(value) => shape(&value.ty(), component),
+            Type::FixedLengthList(value) => shape(&value.ty(), component),
+            Type::Option(value) => shape(&value.ty(), component),
+            Type::Map(value) => merge(
+                shape(&value.key(), component),
+                shape(&value.value(), component),
+            ),
+            Type::Record(value) => value.fields().fold((false, false), |sum, field| {
+                merge(sum, shape(&field.ty, component))
+            }),
+            Type::Tuple(value) => value
+                .types()
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            Type::Variant(value) => value
+                .cases()
+                .filter_map(|case| case.ty)
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            Type::Result(value) => value
+                .ok()
+                .into_iter()
+                .chain(value.err())
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            _ => (false, false),
+        }
+    }
+    fn merge(a: (bool, bool), b: (bool, bool)) -> (bool, bool) {
+        (a.0 || b.0, a.1 || b.1)
+    }
+    let shape = function
+        .params()
+        .map(|(_, ty)| ty)
+        .chain(function.results())
+        .fold((false, false), |sum, ty| merge(sum, shape(&ty, component)));
+    shape.0 && shape.1
 }
 
 fn linked_resource_methods_match(
@@ -1100,6 +1154,13 @@ fn incompatible_link_export_components(
                 "{export}.{name}: host resource may cross a link only as a provider result<session,E>"
             ));
         }
+        if object_link_has_store_values(&expected, expected_component)
+            || object_link_has_store_values(&actual, actual_component)
+        {
+            return Some(format!(
+                "{export}.{name}: a mod object cannot cross a link with a future, stream or error context"
+            ));
+        }
         if expected.async_() != actual.async_()
             || !expected
                 .params()
@@ -1587,8 +1648,51 @@ mod tests {
         assert_eq!(
             super::incompatible_call_export_components(&guest_defined, link, &provider, link),
             Some(format!("provider export type mismatch at {link}.session")),
-            "a guest-defined resource cannot cross a link"
+            "a guest-defined resource cannot match a host session resource"
         );
+    }
+
+    #[test]
+    fn s524_object_link_refuses_store_bound_async_handles() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (import "mods:objects/api@0.1.0"
+                    (instance
+                        (export "object" (type $object (sub resource)))
+                        (export "with-stream" (func (param "item" (own $object)) (param "data" (stream u8))))
+                        (export "with-future" (func (param "item" (own $object)) (param "data" (future u8))))
+                        (export "plain" (func (param "item" (own $object))))))
+            )"#,
+        )
+        .unwrap();
+        let Some(ComponentItem::ComponentInstance(interface)) = component
+            .component_type()
+            .get_import(&engine, "mods:objects/api@0.1.0")
+            .map(|item| item.ty)
+        else {
+            panic!("object interface")
+        };
+        // The engine itself refuses error-context without its feature enabled.
+        for name in ["with-stream", "with-future"] {
+            let Some(ComponentItem::ComponentFunc(func)) =
+                interface.get_export(&engine, name).map(|item| item.ty)
+            else {
+                panic!("{name} function")
+            };
+            assert!(
+                super::object_link_has_store_values(&func, &component),
+                "{name}"
+            );
+        }
+        let Some(ComponentItem::ComponentFunc(plain)) =
+            interface.get_export(&engine, "plain").map(|item| item.ty)
+        else {
+            panic!("plain function")
+        };
+        assert!(!super::object_link_has_store_values(&plain, &component));
     }
 
     #[test]

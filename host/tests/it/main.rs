@@ -55,6 +55,8 @@ mod s452;
 mod s466;
 mod s524;
 mod s524_mismatch;
+mod s524_review_fence;
+mod s524_review_lifetime;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

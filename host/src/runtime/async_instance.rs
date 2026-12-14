@@ -386,6 +386,7 @@ pub(crate) struct AsyncInstances {
 struct Actor {
     sender: tokio::sync::mpsc::UnboundedSender<Command>,
     interrupt: Arc<CallInterrupt>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl Actor {
@@ -395,6 +396,7 @@ impl Actor {
         // the actor waits for that guest call to finish.
         self.interrupt.stop();
         let _ = self.sender.send(Command::Stop);
+        let _ = self.thread.join();
     }
 }
 
@@ -457,17 +459,37 @@ impl AsyncInstances {
     ) -> Result<WireReturn, CallError> {
         let host = Arc::downgrade(&frame.invocation.chain.host);
         let (reply, result) = tokio::sync::oneshot::channel();
-        let sender = self.actor_sender(engine, compiled, limits, &identity, interrupt, host)?;
-        sender
-            .send(Command::CallWire {
-                function,
-                params,
-                frame: Box::new(frame),
-                commit,
-                reply,
-            })
-            .map_err(|_| Self::ended())?;
+        let sender = match self.actor_sender(engine, compiled, limits, &identity, interrupt, host) {
+            Ok(sender) => sender,
+            Err(error) => {
+                self.discard_wire(params);
+                return Err(error);
+            }
+        };
+        if let Err(failed) = sender.send(Command::CallWire {
+            function,
+            params,
+            frame: Box::new(frame),
+            commit,
+            reply,
+        }) {
+            if let Command::CallWire { params, .. } = failed.0 {
+                self.discard_wire(params);
+            }
+            return Err(Self::ended());
+        }
         result.await.map_err(|_| Self::ended())?
+    }
+
+    fn discard_wire(&self, params: Vec<Wire>) {
+        let drops = self
+            .relay
+            .lock()
+            .expect("relay lock poisoned")
+            .discard_wire(params);
+        for (maker, epoch, handle) in drops {
+            self.drop_object(&maker, epoch, handle);
+        }
     }
 
     fn actor_sender(
@@ -486,7 +508,7 @@ impl AsyncInstances {
                 let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
                 let actor_identity = identity.to_owned();
                 let actor_interrupt = Arc::clone(&interrupt);
-                std::thread::Builder::new()
+                let thread = std::thread::Builder::new()
                     .name("watane-async-mod".into())
                     .stack_size(16 << 20)
                     .spawn(move || {
@@ -504,6 +526,7 @@ impl AsyncInstances {
                 entry.insert(Actor {
                     sender: sender.clone(),
                     interrupt: actor_interrupt,
+                    thread,
                 });
                 Ok(sender)
             }
@@ -614,7 +637,7 @@ impl AsyncInstances {
                     let actor_interrupt = Arc::clone(&interrupt);
                     let actor_host = std::sync::Weak::<Host>::clone(&host);
                     let actor_identity = identity.clone();
-                    std::thread::Builder::new()
+                    let thread = std::thread::Builder::new()
                         .name("watane-async-mod".into())
                         .stack_size(16 << 20)
                         .spawn(move || {
@@ -632,6 +655,7 @@ impl AsyncInstances {
                     entry.insert(Actor {
                         sender: sender.clone(),
                         interrupt: Arc::clone(&interrupt),
+                        thread,
                     });
                     sender
                 }
@@ -773,12 +797,12 @@ impl AsyncInstances {
     }
 
     pub(crate) fn stop(&self, identity: &str) {
-        if let Some(actor) = self
+        let actor = self
             .actors
             .lock()
             .expect("async actor map lock poisoned")
-            .remove(identity)
-        {
+            .remove(identity);
+        if let Some(actor) = actor {
             actor.stop();
         }
     }
@@ -1120,11 +1144,16 @@ fn drive(
             Ok(Ok(())) => {
                 // Stop also drops the guest's owned resources. A kept session has
                 // no Wasmtime destructor on store teardown, so end it explicitly.
+                close_relay_hands(&host, &identity, store_epoch);
                 close_owned_v2(&host, &identity);
                 return;
             }
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
+        // A trapped caller can start a replacement store once its reply
+        // arrives. Complete this store's cleanup before publishing errors.
+        close_relay_hands(&host, &identity, store_epoch);
+        close_owned_v2(&host, &identity);
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
         }
@@ -1135,7 +1164,6 @@ fn drive(
         {
             let _ = reply.send(Err(error.clone()));
         }
-        close_owned_v2(&host, &identity);
         // The poisoned store is gone. The next command starts a new instance.
     }
 }
@@ -1152,6 +1180,19 @@ fn close_owned_v2(host: &std::sync::Weak<Host>, identity: &str) {
         if let Some(bridge) = host.v2_toolsets.remove(rep) {
             host.close_handle(&bridge.id);
         }
+    }
+}
+
+fn close_relay_hands(host: &std::sync::Weak<Host>, identity: &str, epoch: u64) {
+    let Some(host) = host.upgrade() else { return };
+    let drops = host
+        .async_instances
+        .relay()
+        .lock()
+        .expect("relay lock poisoned")
+        .release_holder(identity, epoch);
+    for (maker, epoch, handle) in drops {
+        host.async_instances.drop_object(&maker, epoch, handle);
     }
 }
 

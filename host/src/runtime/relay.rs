@@ -76,10 +76,12 @@ impl Drain {
 type ObjectOrigin = (String, watane_pkg::InterfaceName);
 type MethodMaker = (String, u64, Option<ObjectOrigin>);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Hand {
     entry: u64,
     generation: u64,
+    holder: String,
+    holder_epoch: u64,
 }
 
 /// The caller must fence and drain calls before changing an entry's generation.
@@ -258,6 +260,56 @@ impl Relay {
         Some((entry.maker, entry.store_epoch, entry.handle))
     }
 
+    /// Store teardown does not invoke host-resource destructors. Release its
+    /// hands explicitly before the next instance of this holder starts.
+    pub(crate) fn release_holder(
+        &mut self,
+        holder: &str,
+        epoch: u64,
+    ) -> Vec<(String, u64, ResourceAny)> {
+        let reps: Vec<_> = self
+            .hands
+            .iter()
+            .filter_map(|(rep, hand)| {
+                (hand.holder == holder && hand.holder_epoch == epoch).then_some(*rep)
+            })
+            .collect();
+        reps.into_iter()
+            .filter_map(|rep| self.standin_dropped(rep))
+            .collect()
+    }
+
+    /// A failed send never gives the destination actor a chance to lower
+    /// moved owns. Reclaim entries whose source hands were already lifted.
+    pub(crate) fn discard_wire(&mut self, values: Vec<Wire>) -> Vec<(String, u64, ResourceAny)> {
+        let mut drops = Vec::new();
+        for value in values {
+            match value {
+                Wire::Object {
+                    entry, own: true, ..
+                } => {
+                    if !self.hands.values().any(|hand| hand.entry == entry)
+                        && let Some(saved) = self.entries.remove(&entry)
+                    {
+                        drops.push((saved.maker, saved.store_epoch, saved.handle));
+                    }
+                }
+                Wire::List(values) | Wire::Tuple(values) => drops.extend(self.discard_wire(values)),
+                Wire::Record(fields) => {
+                    drops.extend(self.discard_wire(fields.into_iter().map(|(_, v)| v).collect()))
+                }
+                Wire::Variant(_, Some(value)) | Wire::Option(Some(value)) => {
+                    drops.extend(self.discard_wire(vec![*value]))
+                }
+                Wire::Result(Ok(Some(value)) | Err(Some(value))) => {
+                    drops.extend(self.discard_wire(vec![*value]))
+                }
+                _ => {}
+            }
+        }
+        drops
+    }
+
     fn lift_resource(
         &mut self,
         mut store: impl AsContextMut<Data = Ctx>,
@@ -305,7 +357,7 @@ impl Relay {
         let hand = if dynamic.owned() {
             self.hands.remove(&rep)
         } else {
-            self.hands.get(&rep).copied()
+            self.hands.get(&rep).cloned()
         }
         .ok_or_else(|| wasmtime::Error::msg("unknown relay stand-in"))?;
         Ok(Wire::Object {
@@ -414,7 +466,15 @@ impl Relay {
                         self.next_hand =
                             self.next_hand.checked_add(1).expect("relay hand overflow");
                         let rep = self.next_hand;
-                        self.hands.insert(rep, Hand { entry, generation });
+                        self.hands.insert(
+                            rep,
+                            Hand {
+                                entry,
+                                generation,
+                                holder: holder.to_owned(),
+                                holder_epoch: self.maker_epoch(holder),
+                            },
+                        );
                         ResourceDynamic::new_own(rep, payload)
                     } else {
                         let rep = borrowed_hand.ok_or_else(|| {

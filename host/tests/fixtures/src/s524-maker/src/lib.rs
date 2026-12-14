@@ -13,6 +13,7 @@ impl GuestCounter for Counter {
         self.0
     }
     async fn get_checked(&self) -> Result<u32, exports::mods::s524_maker::api::GoneError> {
+        mods::s524_observer::api::entered().await;
         Ok(self.0)
     }
     async fn get_slow(&self) -> u32 {

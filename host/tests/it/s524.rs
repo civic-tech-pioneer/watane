@@ -97,7 +97,8 @@ async fn s524_withdraw_waits_for_in_flight_object_method() {
         host.call_async(Caller::Page, observer, "api.count".into(), json!(null))
             .await
             .unwrap(),
-        json!(1)
+        json!(1),
+        "checked method reached maker after the creation grant was withdrawn"
     );
 }
 

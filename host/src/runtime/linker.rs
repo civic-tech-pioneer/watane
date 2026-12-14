@@ -1121,7 +1121,7 @@ pub(super) fn linker(
                 let workflow_status =
                     import.to_string() == "watane:workflow/workflow@0.1.0" && name == "status";
                 if workflow_status {
-                    interface.func_new_async(name, move |cx, _ty, values, results| {
+                    interface.func_new_async(name, move |cx, ty, values, results| {
                         let inv = cx.data().frame().invocation.clone();
                         let cancel = Arc::clone(&cx.data().frame().cancel);
                         let refusal = Arc::clone(&cx.data().frame().refusal);
@@ -1146,7 +1146,7 @@ pub(super) fn linker(
                                         )
                                     })?;
                                 results[0] = super::json::decode(
-                                    &_ty.results().next().expect("status result"),
+                                    &ty.results().next().expect("status result"),
                                     fake,
                                     "$",
                                 )?;
@@ -1176,7 +1176,7 @@ pub(super) fn linker(
                             || func.results().any(|ty| has_mod_object(&ty, component)));
                     interface.func_new_concurrent(
                         name,
-                        move |accessor, _ty, values, results| {
+                        move |accessor, ty, values, results| {
                             let import = import.clone();
                             let name = name_owned.clone();
                             Box::pin(async move {
@@ -1214,7 +1214,7 @@ pub(super) fn linker(
                                             });
                                         let faked = fake.and_then(|fake| {
                                             accessor.with(|mut store| {
-                                                if let Some(ty) = _ty.results().next() {
+                                                if let Some(ty) = ty.results().next() {
                                                     results[0] =
                                                         harness_fake::decode(&mut store, &ty, fake)
                                                             .map_err(|error| {
@@ -1256,6 +1256,7 @@ pub(super) fn linker(
                                     let params = values.to_vec();
                                     if object_link {
                                         let is_object_method = name.starts_with("[method]");
+                                        let mut fence_refusal = false;
                                         let wire_result: Result<Vec<Val>, CallError> = async {
                                             let mut method_wire = if name.starts_with("[method]") {
                                                 let receiver = match params.first() {
@@ -1264,12 +1265,15 @@ pub(super) fn linker(
                                                 };
                                                 Some(accessor.with(|mut store| {
                                                     host.async_instances.relay().lock().expect("relay lock poisoned")
-                                                        .lift_value(&mut store, inv.local.as_ref(), Val::Resource(receiver), &[])
+                                                        .lift_value(&mut store, &inv.identity, Val::Resource(receiver), &[])
                                                 }).map_err(CallError::internal)?)
                                             } else { None };
                                             let method_receiver = method_wire.as_ref().map(|wire| {
                                                 host.async_instances.relay().lock().expect("relay lock poisoned")
-                                                    .method_maker(wire).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))
+                                                    .method_maker(wire).map_err(|error| {
+                                                        fence_refusal = true;
+                                                        CallError::new(crate::CallCode::NotGranted, error.to_string())
+                                                    })
                                             }).transpose()?;
                                             let (maker, compiled, function, _flight) = {
                                                 let catalog = host.catalog.lock().expect("catalog lock poisoned");
@@ -1280,17 +1284,25 @@ pub(super) fn linker(
                                                     let maker = catalog.mods.iter().find(|m|
                                                         m.identity == *maker_name && m.enabled && m.error.is_none()
                                                             && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
-                                                        .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, format!("object maker {maker_name} is unavailable")))?;
+                                                        .ok_or_else(|| {
+                                                            fence_refusal = true;
+                                                            CallError::new(crate::CallCode::NotGranted, format!("object maker {maker_name} is unavailable"))
+                                                        })?;
                                                     let current_epoch = host.async_instances.relay().lock().expect("relay lock poisoned")
                                                         .maker_epoch(maker_name);
                                                     if current_epoch != *epoch {
+                                                        fence_refusal = true;
                                                         return Err(CallError::new(crate::CallCode::NotGranted, "object maker was replaced"));
                                                     }
                                                     if let Some((origin_identity, origin_interface)) = origin {
                                                         let origin_holder = catalog.mods.iter().find(|m| m.identity == *origin_identity && m.enabled && m.error.is_none()
                                                             && catalog.install_of(&m.local) == inv.chain.snapshot.install_of(&m.local))
-                                                            .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "object origin was removed"))?;
+                                                            .ok_or_else(|| {
+                                                                fence_refusal = true;
+                                                                CallError::new(crate::CallCode::NotGranted, "object origin was removed")
+                                                            })?;
                                                         if !super::call::call_granted_for(origin_holder, origin_interface, &maker.identity, host.is_preview()) {
+                                                            fence_refusal = true;
                                                             return Err(CallError::new(crate::CallCode::NotGranted, "object creation grant was withdrawn"));
                                                         }
                                                     }
@@ -1315,7 +1327,10 @@ pub(super) fn linker(
                                                 let function = compiled.find(&format!("{}.{}", linked_interface, name), false)?.clone();
                                                 let flight = if let Some(receiver) = method_wire.as_ref() {
                                                     host.async_instances.relay().lock().expect("relay lock poisoned")
-                                                        .admit_method(receiver).map_err(|error| CallError::new(crate::CallCode::NotGranted, error.to_string()))?
+                                                        .admit_method(receiver).map_err(|error| {
+                                                            fence_refusal = true;
+                                                            CallError::new(crate::CallCode::NotGranted, error.to_string())
+                                                        })?
                                                 } else {
                                                     host.async_instances.relay().lock().expect("relay lock poisoned")
                                                         .admit_call((inv.identity.clone(), import.clone()), maker.identity.clone())
@@ -1334,7 +1349,7 @@ pub(super) fn linker(
                                             let exports: Vec<_> = holder_compiled.resource_exports.iter().map(|(ty, resource)| {
                                                 (*ty, relay.lock().expect("relay lock poisoned").payload(resource))
                                             }).collect();
-                                            let param_types: Vec<_> = _ty.params().map(|(_, ty)| ty).collect();
+                                            let param_types: Vec<_> = ty.params().map(|(_, ty)| ty).collect();
                                             let inbound = host.inbound.reserve(inv.identity.clone(), maker_identity.clone(),
                                                 &params, &param_types, &host.limits)?;
                                             let wire = accessor.with(|mut store| {
@@ -1343,7 +1358,7 @@ pub(super) fn linker(
                                                     if index == 0 && let Some(wire) = method_wire.take() {
                                                         return Ok(wire);
                                                     }
-                                                    relay.lift_value(&mut store, inv.local.as_ref(), value, &exports)
+                                                    relay.lift_value(&mut store, &inv.identity, value, &exports)
                                                 })
                                                     .collect::<wasmtime::Result<Vec<_>>>()
                                             }).map_err(CallError::internal)?;
@@ -1376,15 +1391,15 @@ pub(super) fn linker(
                                             let lowered = accessor.with(|mut store| {
                                                 let mut relay = relay.lock().expect("relay lock poisoned");
                                                 returned.values.into_iter().map(|value|
-                                                    relay.lower_value(&mut store, inv.local.as_ref(), value))
+                                                    relay.lower_value(&mut store, &inv.identity, value))
                                                     .collect::<wasmtime::Result<Vec<_>>>()
                                             }).map_err(CallError::internal)?;
                                             let _ = returned.timer_requested;
                                             Ok(lowered)
                                         }.await;
                                         let lowered = match wire_result {
-                                            Err(error) if is_object_method && error.code == crate::CallCode::NotGranted => {
-                                                let gone = _ty.results().next().and_then(|ty| object_gone_result(&ty));
+                                            Err(error) if is_object_method && fence_refusal => {
+                                                let gone = ty.results().next().and_then(|ty| object_gone_result(&ty));
                                                 match gone {
                                                     Some(value) => vec![value],
                                                     None => return Err(wasmtime::Error::msg(format!("object method refused: {error}"))),
@@ -1595,7 +1610,7 @@ pub(super) fn linker(
                                                     consumer_identity,
                                                     identity,
                                                     &other,
-                                                    &_ty.results().next().expect("checked result"),
+                                                    &ty.results().next().expect("checked result"),
                                                     &host.limits,
                                                 )?);
                                             }

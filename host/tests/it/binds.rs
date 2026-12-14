@@ -98,6 +98,58 @@ fn home(path: &Path, fake: Arc<ConfirmFake>) -> Arc<Host> {
 fn disk(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(crate::active_catalog(path)).unwrap()).unwrap()
 }
+
+#[tokio::test]
+async fn s524_bind_only_plan_keeps_checked_object_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s524-observer"), fixture("s524-maker")], 0)
+        .unwrap();
+    let log = Log::open(&dir.path().join("observer-release")).unwrap();
+    let observer = fixture("s524-observer");
+    let package = pkg::pack(&observer, false).unwrap();
+    let release = Release::new(&Mod::read(&observer).unwrap(), &package).unwrap();
+    let entry = log.append(RELEASE_KIND, &release.encode()).unwrap();
+    let pick = Bind {
+        consumer: "local/s524-maker".into(),
+        provider: Provider {
+            slug: "s524-observer".parse().unwrap(),
+            publisher: None,
+        },
+        to: format!("{}/s524-observer", log.identity().unwrap()),
+    };
+    let plan = host
+        .plan_with(vec![Source::Release { package, entry }], vec![pick])
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let other = Log::open(&dir.path().join("other-observer-release")).unwrap();
+    let package = pkg::pack(&observer, false).unwrap();
+    let release = Release::new(&Mod::read(&observer).unwrap(), &package).unwrap();
+    let entry = other.append(RELEASE_KIND, &release.encode()).unwrap();
+    let plan = host.plan(vec![Source::Release { package, entry }]).unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let changed = Bind {
+        consumer: "local/s524-maker".into(),
+        provider: Provider {
+            slug: "s524-observer".parse().unwrap(),
+            publisher: None,
+        },
+        to: format!("{}/s524-observer", other.identity().unwrap()),
+    };
+    let plan = host.plan_with(vec![], vec![changed]).unwrap();
+    let maker = plan
+        .entries()
+        .iter()
+        .find(|entry| entry.identity == "local/s524-maker")
+        .unwrap();
+    assert!(matches!(maker.change, Change::Update { .. }));
+    assert!(
+        maker
+            .object_methods_without_gone
+            .iter()
+            .any(|name| name == "mods:s524-maker/api@0.1.0.counter.get")
+    );
+}
 fn rec(value: &Value) -> &Value {
     value["mods"]
         .as_array()

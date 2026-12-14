@@ -6,6 +6,8 @@ interface api {
   read-slow: async func() -> u32;
   read-checked: async func() -> bool;
   empty: async func() -> bool;
+  marker: async func() -> u32;
+  trap: async func();
   release: async func();
   pass: async func() -> u32;
 }

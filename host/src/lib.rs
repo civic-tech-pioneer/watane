@@ -1105,11 +1105,11 @@ impl Host {
                 .withdraw_maker(&identity);
             (Some(identity), drain)
         };
-        drain.wait();
         if let Some(identity) = identity {
             self.interrupt_calls(&identity);
             self.hub.end_mod(&identity);
         }
+        drain.wait();
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
         Ok(())

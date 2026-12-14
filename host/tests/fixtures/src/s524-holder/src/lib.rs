@@ -1,6 +1,8 @@
 wit_bindgen::generate!({ path: "../../mods/s524-holder/wit", world: "s524-holder", generate_all });
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 static HELD: Mutex<Option<mods::s524_maker::api::Counter>> = Mutex::new(None);
+static MARKER: AtomicU32 = AtomicU32::new(0);
 struct Holder;
 impl exports::mods::s524_holder::api::Guest for Holder {
     async fn receive() -> u32 {
@@ -12,6 +14,7 @@ impl exports::mods::s524_holder::api::Guest for Holder {
     async fn hold() {
         let counter = mods::s524_maker::api::make(11).await;
         *HELD.lock().unwrap() = Some(counter);
+        MARKER.fetch_add(1, Ordering::Relaxed);
     }
     async fn read() -> u32 {
         let counter = HELD.lock().unwrap().take().expect("counter missing");
@@ -36,6 +39,12 @@ impl exports::mods::s524_holder::api::Guest for Holder {
     }
     async fn empty() -> bool {
         HELD.lock().unwrap().is_none()
+    }
+    async fn marker() -> u32 {
+        MARKER.load(Ordering::Relaxed)
+    }
+    async fn trap() {
+        panic!("deliberate holder restart");
     }
     async fn release() {
         let counter = HELD.lock().unwrap().take();

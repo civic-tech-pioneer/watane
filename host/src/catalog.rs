@@ -337,6 +337,8 @@ pub struct InstalledMod {
     pub slug: Slug,
     pub name: String,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_methods_without_gone: Vec<String>,
     pub version: Version,
     pub publisher: Option<PublisherKey>,
     pub package: PackageId,
@@ -633,6 +635,7 @@ fn view(m: &Mod, local: LocalName, package: PackageId) -> InstalledMod {
         slug: m.slug().clone(),
         name: m.name().into(),
         summary: m.summary().into(),
+        object_methods_without_gone: m.object_methods_without_gone().to_vec(),
         version: m.version().clone(),
         publisher: None,
         package,
@@ -808,6 +811,7 @@ impl Catalog {
                     slug: slug.clone(),
                     name: slug.to_string(),
                     summary: String::new(),
+                    object_methods_without_gone: vec![],
                     version: Version {
                         major: 0,
                         minor: 0,
@@ -1048,7 +1052,7 @@ impl Catalog {
                 slug: installed.slug.clone(),
                 name: installed.name.clone(),
                 summary: installed.summary.clone(),
-                object_methods_without_gone: m.object_methods_without_gone().to_vec(),
+                object_methods_without_gone: installed.object_methods_without_gone.clone(),
                 version: installed.version.clone(),
                 publisher: installed.publisher.clone(),
                 package: installed.package.clone(),
@@ -1118,11 +1122,7 @@ impl Catalog {
                     slug: m.slug.clone(),
                     name: m.name.clone(),
                     summary: m.summary.clone(),
-                    object_methods_without_gone: Mod::read(
-                        &mods_root(home)?.join(m.local.as_ref()),
-                    )
-                    .map(|source| source.object_methods_without_gone().to_vec())
-                    .unwrap_or_default(),
+                    object_methods_without_gone: m.object_methods_without_gone.clone(),
                     version: m.version.clone(),
                     publisher: m.publisher.clone(),
                     package: m.package.clone(),
@@ -1982,6 +1982,31 @@ impl Drop for Stage {
 #[cfg(test)]
 mod ambiguous_tests {
     use super::*;
+
+    #[test]
+    fn s524_installed_mod_keeps_checked_object_warning_without_rereading_folder() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/s524-maker");
+        let source = Mod::read(&folder).unwrap();
+        let package = watane_pkg::pack(&folder, false).unwrap().id();
+        let installed = view(&source, LocalName::parse("s524-maker").unwrap(), package);
+        assert_eq!(
+            installed.object_methods_without_gone,
+            source.object_methods_without_gone()
+        );
+        assert!(!installed.object_methods_without_gone.is_empty());
+        assert!(
+            installed
+                .object_methods_without_gone
+                .iter()
+                .any(|name| name == "mods:s524-maker/api@0.1.0.counter.get")
+        );
+        let retained = installed.clone();
+        drop(source);
+        assert_eq!(
+            retained.object_methods_without_gone,
+            installed.object_methods_without_gone
+        );
+    }
 
     #[test]
     // HOST-F-29 (part): checks that a derived local name is unique in the home, cut to 21 bytes and suffixed `-2` when taken; not the grammar table, which a sibling checks.
