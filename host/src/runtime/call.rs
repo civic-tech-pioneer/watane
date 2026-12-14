@@ -2113,6 +2113,27 @@ struct Delivery {
     hop: u8,
     accepted: Arc<AtomicBool>,
 }
+impl Pending {
+    fn take_ready(
+        &mut self,
+        chain: &Arc<Chain>,
+        background_emitter: Option<&LocalName>,
+    ) -> Option<Delivery> {
+        self.emitters.iter_mut().find_map(|(local, emitter)| {
+            if emitter.active
+                || !emitter.events.front().is_some_and(|e| {
+                    e.chain.ready.load(Ordering::Acquire)
+                        && (Arc::ptr_eq(&e.chain.job, &chain.job)
+                            || background_emitter == Some(local))
+                })
+            {
+                return None;
+            }
+            emitter.active = true;
+            emitter.events.pop_front()
+        })
+    }
+}
 struct Publication {
     job: Arc<Job>,
     // Emitted event messages are included only if they survive the limits.
@@ -2287,19 +2308,7 @@ impl Deliveries {
             if chain.job.complete() {
                 return;
             }
-            let next = pending.emitters.iter_mut().find_map(|(local, emitter)| {
-                if emitter.active
-                    || !emitter.events.front().is_some_and(|e| {
-                        e.chain.ready.load(Ordering::Acquire)
-                            && (Arc::ptr_eq(&e.chain.job, &chain.job)
-                                || background_emitter == Some(local))
-                    })
-                {
-                    return None;
-                }
-                emitter.active = true;
-                emitter.events.pop_front()
-            });
+            let next = pending.take_ready(chain, background_emitter);
             let Some(delivery) = next else {
                 pending = self
                     .wake
@@ -2436,6 +2445,48 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    #[test]
+    fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let earlier = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        let local = LocalName::parse("emitter").unwrap();
+        let delivery = |chain: Arc<Chain>| Delivery {
+            chain,
+            emitter: local.clone(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+        };
+        earlier.ready.store(true, Ordering::Release);
+        later.ready.store(true, Ordering::Release);
+        let mut pending = Pending::default();
+        pending
+            .emitters
+            .entry(local.clone())
+            .or_default()
+            .events
+            .push_back(delivery(Arc::clone(&earlier)));
+
+        assert!(pending.take_ready(&later, None).is_none());
+        let emitter = pending.emitters.get(&local).unwrap();
+        assert_eq!(emitter.events.len(), 1);
+        assert!(!emitter.active);
+
+        let taken = pending.take_ready(&later, Some(&local)).unwrap();
+        assert!(Arc::ptr_eq(&taken.chain, &earlier));
+        let emitter = pending.emitters.get_mut(&local).unwrap();
+        emitter.active = false;
+        emitter.events.push_back(delivery(Arc::clone(&later)));
+        let taken = pending.take_ready(&later, None).unwrap();
+        assert!(Arc::ptr_eq(&taken.chain, &later));
+    }
 
     // HOST-F-84 (part): page acceptance requires a stream-shaped body and the
     // host-issued reader generation for the executing owner and connection.
