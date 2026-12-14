@@ -2323,11 +2323,13 @@ polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
 wait cycle (S434 2.2). S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
-thread runs per emitter. It takes any ready queue head of that emitter, regardless
-of job, and waits when no head is ready or a subscriber does not return. It
-preserves commit order and has no delivery timeout.
-The detached work shares its root job's 256-delivery cap (6.6 step 6); a failed
-or panicked drainer can leave its queued deliveries waiting for a later commit.
+thread runs per emitter. A background drainer takes any ready queue head,
+regardless of emitter or job, and waits when no head is ready or a subscriber
+does not return. It preserves commit order and has no delivery timeout.
+The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
+that fails to start leaves its queue waiting for a later detached commit; a host
+panic in a drainer can poison the pending lock or leave an emitter active, so
+that emitter's queue stays stuck until a restart (R2.3, R3.1).
 
 ### 9.3 Page bus
 

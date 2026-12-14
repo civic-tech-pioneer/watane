@@ -2119,12 +2119,11 @@ impl Pending {
         chain: &Arc<Chain>,
         background_emitter: Option<&LocalName>,
     ) -> Option<Delivery> {
-        self.emitters.iter_mut().find_map(|(local, emitter)| {
+        self.emitters.iter_mut().find_map(|(_local, emitter)| {
             if emitter.active
                 || !emitter.events.front().is_some_and(|e| {
                     e.chain.ready.load(Ordering::Acquire)
-                        && (Arc::ptr_eq(&e.chain.job, &chain.job)
-                            || background_emitter == Some(local))
+                        && (Arc::ptr_eq(&e.chain.job, &chain.job) || background_emitter.is_some())
                 })
             {
                 return None;
