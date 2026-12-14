@@ -6,6 +6,10 @@ uses, and the requirements that span them. Ids `HOST-F-<n>`, in every capability
 traces to `spec/FUNCTIONAL.md`. The fixture mods named in the scenarios (`counter`, `echo`, `hog`,
 `shelf`, `recs`, `net`) are defined in TECHNICAL 13.1.
 
+Two versions of the host interface run side by side, `watane:host@0.1.0` and `@0.2.0`. A
+requirement or section states the rule for a 0.1.0 mod; a note "For a 0.2.0 mod" states where a
+0.2.0 mod differs. Both are current.
+
 ## 0. Capabilities
 
 | Capability | Responsibility | Offers to the others | Code | TECHNICAL sections |

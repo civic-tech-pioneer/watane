@@ -7,6 +7,10 @@ capability or of this index. `spec/TECHNICAL.md` sections are cited as "spec §n
 document. Build history, and the questions on where `host` and `spec/` differed, moved to
 [NOTES.md](NOTES.md).
 
+Two versions of the host interface run side by side, `watane:host@0.1.0` and `@0.2.0`. A
+requirement or section states the rule for a 0.1.0 mod; a note "For a 0.2.0 mod" states where a
+0.2.0 mod differs. Both are current.
+
 ## 20. Capabilities
 
 Realises: – (the split of `host` into capabilities; how a reader finds a section)
