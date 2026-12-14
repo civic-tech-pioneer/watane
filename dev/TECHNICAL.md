@@ -2,10 +2,9 @@
 
 How `watane-dev` does what `FUNCTIONAL.md` says. Sections 13 and 14 are
 the contract with the other subsystems, section 15 the test plan, section
-16 the build plan, section 17 the questions for `spec/`, section 18 the
-fakes of the agent layer (step 11). The sibling names
-used here follow the draft `TECHNICAL.md` files of `pkg`, `host` and `app`
-of 2026-11-10; section 14 lists every item.
+18 the fakes of the agent layer. The sibling names used here follow the
+`TECHNICAL.md` files of `pkg`, `host` and `app`; section 14 lists every
+item.
 
 ## 1. Crate and layout
 
@@ -141,8 +140,8 @@ Distribution builds use `cargo build --release --no-default-features
 fakes (18.1). Default builds include it so integration tests need no feature flag.
 
 Version notes:
-- S2 adds `toml` and `semver` to the S1 manifest. S4-2 adds direct `wasmtime`
-  dependencies to run unit tests as Wasm.
+- `toml` and `semver` read the mod's manifests; direct `wasmtime`
+  dependencies run unit tests as Wasm.
 - `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (51).
   The APIs used in section 7
   (`component::Linker::define_unknown_imports_as_traps`,
@@ -169,18 +168,18 @@ watane-dev [--json] [--dir <path>] <command>
     [--profile-manager-answer allow|deny] [--profile-access-answer allow|deny]
     [--profile-change-answer allow|deny]
   doctor
-  add <mod folder>                                          (step 2)
-  install [--home <path>] [--wait <seconds>]                (step 2)
-  publish [--no-source] [--home <path>] [--wait <seconds>]  (step 3)
-  search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]   (step 4)
-  new [<slug>] --from <link> [--home <path>]                (step 5)
-  add --release <link or release> [--home <path>]           (step 5)
-  deps sync [--offline]                                              (S425)
-  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425; not built yet)
-  deps update <ReleaseRef> [--channel <link>] [--offline]            (S425; not built yet)
-  deps update --watane <version> [--offline]                        (S425; S427-3)
-  publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]  (step 6)
-  release [--resume <request-id>]                                   (S425)
+  add <mod folder>
+  install [--home <path>] [--wait <seconds>]
+  publish [--no-source] [--home <path>] [--wait <seconds>]
+  search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]
+  new [<slug>] --from <link> [--home <path>]
+  add --release <link or release> [--home <path>]
+  deps sync [--offline]                                             
+  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (not built yet)
+  deps update <ReleaseRef> [--channel <link>] [--offline]            (not built yet)
+  deps update --watane <version> [--offline]
+  publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]
+  release [--resume <request-id>]                                  
 ```
 
 - `--help` describes every command, positional argument and option. `serve --stop`
@@ -281,7 +280,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `mod.no_contract_tests` | 1 | a logic part and no `tests/*.json` | `the mod has a logic part and no contract test` | `Add tests/<name>.json (see AGENTS.md)` |
 | `mod.self_dependency` | 1 | `add` of the mod itself | `a mod cannot depend on itself` | `Pass the folder of another mod to add` (for `add --release`: `Pick the link or release of another mod, then run: watane-dev add --release <link> --dir <canonical mod folder>[ --home <resolved home>]`; `<link>` is literal, `--home` only when given) |
 | `mod.dependency_cycle` | 1 | the local providers make a cycle | `<a> -> <b> -> <a> is a cycle` | From `add`: `Do not add <provider slug>: it already depends on this mod`. From traversal: `Remove mods:<slug> from deps.json and wit/deps/<slug>/ in <absolute folder>` (without ` and wit/deps/<slug>/` when that folder does not exist) for the edge that closes the cycle. |
-| `mod.provider_missing` | 1 | a local provider has no folder in `.watane-dev.json`, or the folder is gone | `the local provider <slug> has no known folder` | `Run: watane-dev add <folder of <slug>> --dir <absolute folder of the mod whose deps.json names it>, then run: <rerun>` (`<rerun>` the command's own, 2.4; S402 user-sim) |
+| `mod.provider_missing` | 1 | a local provider has no folder in `.watane-dev.json`, or the folder is gone | `the local provider <slug> has no known folder` | `Run: watane-dev add <folder of <slug>> --dir <absolute folder of the mod whose deps.json names it>, then run: <rerun>` (`<rerun>` the command's own, 2.4) |
 | `build.resolve` | 1 | cargo cannot resolve with the allowlist | cargo's text | `Use only the crates and features of the allowlist: <list>, then run: <rerun>` |
 | `build.compile` | 1 | each rustc error | the rustc message, with its location | `Correct the Rust error at the reported location, then run: <rerun>` |
 | `build.reads_outside` | 1 | the compiler read a file outside the folders of 6.4 step 6 | `the build read <path>, outside the mod`; for n > 1 outside `.wit` paths, one problem: `the build read <n> .wit files under <folder>, outside the mod` | `Remove the include_bytes!, include_str!, include! or #[path] that names it`; for a path ending in `.wit`: `Point wit_bindgen::generate! in logic/src at this mod's own wit/ folder (path: "../wit"), not at <path>` (`<folder>`, their deepest common ancestor, for n > 1); each ends `, then run: <rerun>` |
@@ -292,7 +291,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `test.contract` | 1 | each failed contract step | `<file> step <n> (<call>): expected <x>, got <y>` | — |
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
-| `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
+| `usage.no_source` | 2 | `new --from` of a release whose package holds no source | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
 | `mod.release_provider_missing` | 1 | a provider named with a publisher in legacy `deps.json` (10.1) has no cached package, or a locked provider package or its evidence is absent from the cache (10.3.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | With `watane.lock`: `Run: watane-dev deps sync --dir <canonical mod folder>`. For the legacy flow in 10.1: `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
 | `deps.lock_invalid` | 1 | bad lock, a locked graph that disagrees with the verified packages or with the maker's world, or an unresolved WIT import (10.3.1) | `cannot use <path>: <cause>`; the cause names the field or the pin | `Correct the named pin in watane.lock (or restore it from version control), then run the command again` |
 | `env.deps_platform` | 3 | the running dev version or actual host WIT does not match the applicable pin, or the helper `watane-fetch` is missing (3) | `watane-dev <actual-version> supplies host WIT sha256 <actual-digest>, expected watane-dev <required-version> with host WIT sha256 <required-digest>` (omit both digest clauses if no digest has been pinned yet) | give the runnable setup and retry command of 10.3.1 for the platform and required version |
@@ -302,13 +301,13 @@ The exit status is the class of the first error; 0 when there is none.
 | `release.target` | 1 | invalid or missing local controller or source selection | `cannot release <mod>: invalid <field>: <cause>` | select the configured controller or a valid source revision |
 | `release.denied` | 4 | controller refused dispatch or release | `release request <request-id> was refused: <cause>` (use `release request was refused: <cause>` without an id) | correct the reported cause before retrying |
 | `release.incomplete` | 4 | run or public read-back stopped with a resumable request | `release request <request-id> stopped at <stage>: <cause>` | `Run: watane-dev release --resume <request-id> --dir <canonical mod folder>` |
-| `env.git_missing` | 3 | step 6: `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
+| `env.git_missing` | 3 | `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
 | `env.gh_missing` | 3 | `publish --push` or `release` finds no `gh` on `PATH` | `the GitHub CLI gh was not found on PATH`, followed for `publish --push` by `; publish --push creates repositories with it` | `Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: <rerun>` |
 | `env.gh_auth` | 3 | `gh` authentication for `publish --push` or `release` is absent or expired | `gh is not logged in: <gh's last stderr line>` | `Ask the person to run: gh auth login (dev never logs in for them), then run: <rerun>` |
-| `env.git_identity` | 3 | step 6: `git var GIT_COMMITTER_IDENT` fails in the mod folder | `git has no name and email for commits: <git's last stderr line, without its guess (got 'user@host...')>` (no colon when stderr is empty) | `Ask the person to run: git config --global user.name "<name>" and git config --global user.email "<email>", then run: <rerun>` |
-| `publish.origin_differs` | 1 | step 6: the mod folder's git remote `origin` is not the `repository` of `mod.toml`, or there is no `repository` | `the mod folder's git remote origin is <url>, and mod.toml names <repository, or no repository>` (file `mod.toml`) | `Set repository in mod.toml to the https URL of the origin repository, or change the origin with: git -C '<dir>' remote set-url origin <repository>; then run: <rerun>` |
-| `publish.repository_exists` | 1 | step 6: `<owner>/<slug>` exists on GitHub, is not empty, and `mod.toml` names no repository | `https://github.com/<owner>/<slug> exists and holds commits that watane-dev did not push for this mod` (file `mod.toml`) | `Set repository in mod.toml to the https URL of an empty or new repository for this mod, then run: <rerun>` |
-| `publish.push_failed` | 4 | step 6: a git or gh command of 10.4.1 failed | `<command> failed in <folder>: <git's or gh's last 5 non-empty stderr lines, a repeated leading "remote: " collapsed to one, trailing whitespace trimmed>` | `<the failed command and the rest of its list>`, shown without dev's transfer guard flags (`-c http.lowSpeed*`), which dev still passes to git |
+| `env.git_identity` | 3 | `git var GIT_COMMITTER_IDENT` fails in the mod folder | `git has no name and email for commits: <git's last stderr line, without its guess (got 'user@host...')>` (no colon when stderr is empty) | `Ask the person to run: git config --global user.name "<name>" and git config --global user.email "<email>", then run: <rerun>` |
+| `publish.origin_differs` | 1 | the mod folder's git remote `origin` is not the `repository` of `mod.toml`, or there is no `repository` | `the mod folder's git remote origin is <url>, and mod.toml names <repository, or no repository>` (file `mod.toml`) | `Set repository in mod.toml to the https URL of the origin repository, or change the origin with: git -C '<dir>' remote set-url origin <repository>; then run: <rerun>` |
+| `publish.repository_exists` | 1 | `<owner>/<slug>` exists on GitHub, is not empty, and `mod.toml` names no repository | `https://github.com/<owner>/<slug> exists and holds commits that watane-dev did not push for this mod` (file `mod.toml`) | `Set repository in mod.toml to the https URL of an empty or new repository for this mod, then run: <rerun>` |
+| `publish.push_failed` | 4 | a git or gh command of 10.4.1 failed | `<command> failed in <folder>: <git's or gh's last 5 non-empty stderr lines, a repeated leading "remote: " collapsed to one, trailing whitespace trimmed>` | `<the failed command and the rest of its list>`, shown without dev's transfer guard flags (`-c http.lowSpeed*`), which dev still passes to git |
 | `host.declined` | 4 | the host answers with error code `refused` | install: `The person declined installing <slug> in their watane app`; publish: `The person declined publishing <slug> from their watane app` (or the mod folder) | `The person declined in the app. Ask them, then run: <rerun>` (install and publish; the rerun as given) |
 | `host.refused` | 4 | 4xx or other non-5xx error answers of the host or app; fetch 502 `fetch_failed` is also a refusal | `[<code>] <message>` | — |
 | `host.failed` | 4 | app 5xx, except 503 `unavailable` and fetch 502 `fetch_failed` | `[<code>] <message>` | `The watane app failed on this request; ask the person to read the watane app's log, then run: <rerun>` |
@@ -353,10 +352,10 @@ https URL of the mod's git repository (for example
 https://github.com/<owner>/<slug>), or remove the line`; when the mod's own slug is
 readable from `wit/world.wit`, `<slug>` is that slug.
 A `mod.invalid` from a pkg `mod-toml` violation whose message starts with
-`` `judge` `` (pkg 4.2, S241) gets the fix `Set judge in mod.toml to true only
+`` `judge` `` (pkg 4.2) gets the fix `Set judge in mod.toml to true only
 for the mod that keeps the judge key, with its host under [http] hosts; a mod
 that uses a judge does not carry it: remove the line and import the judge
-mod's interface (watane-dev add)` (D005 as narrowed, S247). A valid `judge = true` is accepted by
+mod's interface (watane-dev add)` (D005 as narrowed). A valid `judge = true` is accepted by
 `check`, `test`, `serve`, `install` and `publish` with no problem, and dev
 keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 
@@ -448,7 +447,7 @@ They end with `<command>: failed`, never a blank command name.
 `files` are relative paths, sorted. If the template destination's parent
 does not exist, `usage.args` names the destination and its parent. The fix and `next`
 ask the maker to create the parent and give the original command with the destination. If resolving the destination
-fails, the error names the requested path and the cause. S2 `next`: `Edit wit/world.wit, logic/src/lib.rs and ui/, then run: watane-dev serve --json`. Without `--dir`, it ends ` --dir <the new folder, quoted>` so it runs from where `new` ran.
+fails, the error names the requested path and the cause. `next`: `Edit wit/world.wit, logic/src/lib.rs and ui/, then run: watane-dev serve --json`. Without `--dir`, it ends ` --dir <the new folder, quoted>` so it runs from where `new` ran.
 
 **check** (also the `check` field of `test`)
 ```json
@@ -461,7 +460,7 @@ fails, the error names the requested path and the cause. S2 `next`: `Edit wit/wo
  "calls": [], "subscriptions": [],
  "providers": [{"slug": "a", "publisher": null, "path": "../a"}]}
 ```
-`judge` is `Mod::judge()` (pkg 4.2): the mod keeps a judge key (S247).
+`judge` is `Mod::judge()` (pkg 4.2): the mod keeps a judge key.
 `grants` are the `Display` texts of `watane_pkg::Grant`. The five lists
 are the fields of `watane_pkg::World` (`collects` are the outlets whose
 function returns a list). `path` is the value recorded for
@@ -482,7 +481,7 @@ so doctor can suggest serving the same mod.
               "failures": [{"file": "tests/counter.json", "step": 2, "call": "api.add",
                             "message": "...", "expected": 1, "got": 2}]}}
 ```
-S4 runs unit tests and then contracts, retaining unit failures while running
+`test` runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
 `unit` are null; `check` and `contract` run as usual. `build`, `unit` and
@@ -551,7 +550,7 @@ that is not an error. When `stopped` is true, `next` is
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
 ```
-A missing part is null and adds its error; a missing `fake_claude` is null and adds the warning `preview.fake_claude_missing`, never an error (step 11). A discovered toolchain without
+A missing part is null and adds its error; a missing `fake_claude` is null and adds the warning `preview.fake_claude_missing`, never an error. A discovered toolchain without
 its Wasm target remains an object with `wasm32_wasip2: false` and adds
 `env.no_wasm_target`; discovery still reads its version and never runs cargo.
 `doctor` reports every gap, not only the first. A home host that does not
@@ -562,7 +561,7 @@ On success, `next` is `watane-dev serve --json` when the current folder
 On a gap, it is `Run each error's fix, then run: watane-dev doctor --json`.
 The doctor and serve commands in `next` carry `--dir` when it was given.
 
-**new --from** (step 5)
+**new --from**
 ```json
 {"slug": "ratings", "dir": "/abs/ratings", "files": ["AGENTS.md", "..."],
  "origin": "<Alice key>/reading-list@0.1.0", "from_slug": "reading-list",
@@ -587,7 +586,7 @@ exports), then run: ...`; renamed, `<the mentions part, if any>, write the
 logic source under logic/ (logic/Cargo.toml and logic/src) for <slug>, then
 run: ...` (without mentions it starts `Write the logic source ...`).
 
-**add --release** (step 5)
+**add --release**
 ```json
 {"slug": "ratings", "version": "0.1.0", "path": null, "wit_dir": "wit/deps/ratings",
  "publisher": "<Carol key>", "release": "<Carol key>/ratings@0.1.0",
@@ -599,7 +598,7 @@ run: ...` (without mentions it starts `Write the logic source ...`).
 are all released packages fetched into the cache, this one first. `next`:
 the `add` text, plus ` Contract tests use a fake of it (see AGENTS.md).`
 
-**add** (step 2)
+**add**
 ```json
 {"slug": "a", "version": "0.1.0", "path": "../a", "wit_dir": "wit/deps/a",
  "imports": ["import mods:a/api@0.1.0;"],
@@ -607,7 +606,7 @@ the `add` text, plus ` Contract tests use a fake of it (see AGENTS.md).`
 ```
 `next`: `Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir <canonical mod folder>`; `add --release` adds `; contract tests use a fake of it, see AGENTS.md` inside the parentheses.
 
-**install** (step 2)
+**install**
 ```json
 {"home": "/abs/.watane", "installed": [{"slug": "a", "local": "a", "version": "0.1.0",
   "package": "<64 hex>", "page": "http://a.localhost:47341/", "folder_grant_withheld": false}]}
@@ -628,19 +627,19 @@ A declined install returns `host.declined` with the consumer slug (or mod
 folder), says the person declined installing it in their watane app, and
 says to ask them and then run the install rerun (2.2). Its `next` is the first error's fix (the rule of 2.1).
 
-**publish** (step 3)
+**publish**
 ```json
 {"home": "/abs/.watane",
  "release": "<publisher key>/reading-list@0.1.0",
  "package": "<64 hex>", "source": true, "site": "/abs/site folder", "link": "watane:...#reading-list",
  "providers": [{"provider": "<key>/tags", "listed": true}]}
 ```
-`providers` (step 5) is the app's answer as it is (app 8.1), `[]` when the
+`providers` is the app's answer as it is (app 8.1), `[]` when the
 answer has none; each `listed: false` adds `publish.provider_unlisted`.
 `home` is the resolved home; `package` is the posted package id and `source`
 is `Package::has_source()` (false also when the mod has no source files).
 `release`, `site` and `link` come from the app's answer; `link` is null
-while no site URL is set. Step 6: with `--push`, the result adds `push`
+while no site URL is set. With `--push`, the result adds `push`
 and its own `next` (10.4.1). With a link, `next` is
 `Put the site folder <absolute site> on your static web host, then give the person this link: <link>`; without one, it is
 `Ask the person to set your site's URL in the watane app, then run: <rerun>`.
@@ -658,13 +657,13 @@ Every publish refusal has a `next`:
 - `host.no_answer`: `Run again with a longer --wait: <rerun with --wait doubled>` (2.2).
   The timeout next uses the complete canonical publish rerun of 9.7; error fixes stay as in 2.2.
 - A provider with no release and no known folder: `mod.provider_missing` of 9.2, with
-  its fix, before any request (DEV-F-54; `publish.local_dependency` is retired, S402).
+  its fix, before any request (DEV-F-54; `publish.local_dependency` is retired).
 - `host.declined` and the other errors of one package in a publish order: 9.7.1.
 - `env.host_not_running`: repeat publish with `--json`, canonical `--dir`,
   home and explicit wait, as in 9.7 step 2; other environment gaps use doctor.
 - Pipeline failures retain their test `next`; other failures follow the rule of 2.1.
 
-**search** (step 4)
+**search**
 ```json
 {"home": "/abs/.watane", "indexes": 1,
  "results": [{"release": "<key>/reading-list@0.1.0", "name": "Reading list",
@@ -695,7 +694,7 @@ changes and added, removed or changed transitive pins for a successful
 init or update. Sync gives `changes: null`. Failure before a usable plan
 gives a null `result`.
 
-`deps update --watane <version>` (S427-3) gives `changes` as
+`deps update --watane <version>` gives `changes` as
 `{"watane": {"changed": bool, "old": {"version", "host_wit_sha256", "wit"}, "new": {"version",
 "host_wit_sha256", "declarations"}, "declarations": null | {"added": [name], "removed": [name],
 "changed": [{"name", "old", "new"}]}}}`. `old.wit` is `present` when the verified old host WIT
@@ -776,9 +775,9 @@ The cache folder (dev creates and canonicalizes it):
   target/                the shared cargo target folder of all mods
   packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
   providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
-  release-inputs/        keyless helper store owned by dist 5.7.1 (S425)
+  release-inputs/        keyless helper store owned by dist 5.7.1
   stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it; `stages/<h16>.providers/<id>/` are its unpacked providers, rebuilt on every preparation (10.3.1)
-  host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff (S425)
+  host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff
   previews/<slug>-<h8>/  h8: the first 8 hex characters of BLAKE3(canonical mod path)
     home/                the preview home
     ready.json           the ready line of the preview host (mode 0600)
@@ -808,7 +807,7 @@ wrote into the project view and the SHA-256 of its bytes, sorted by path. Dev re
 file there only when its bytes still hash to the record.
 
 Keys are slugs; `local_providers` values are paths relative to the mod
-folder, with `/`. `release_providers` (step 5, default `{}`) names the
+folder, with `/`. `release_providers` (default `{}`) names the
 released providers of this mod and of its providers, with the package id
 of each in the cache (10.1), and the link that `add --release` was given
 (null for a ReleaseRef or a provider of a provider); `add --release` and
@@ -847,7 +846,7 @@ After the replacement no `{{` may remain; a unit test checks this.
 | `ui/app.js` | `template/ui/app.js` |
 | `ui/drift.css` | `template/ui/drift.css`: the house style, 4.2 |
 | `ui/fonts/*` | `template/ui/fonts/`: Geist and Space Mono and their licences, 4.2 |
-| `tests/counter.json` (S4) | `template/tests/counter.json` |
+| `tests/counter.json` | `template/tests/counter.json` |
 
 `new` writes no `deps.json` (absent means no provider) and no
 `logic/Cargo.lock` (the first build writes it, 6.4). If a write fails,
@@ -987,13 +986,13 @@ mod tests {
 }
 ```
 
-**The 0.2.0 template** (A5). The files and the order of 4.1 stay. These
+**The 0.2.0 template**. The files and the order of 4.1 stay. These
 parts change; nothing else does.
 
 `wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with two
 async functions. The package line, `get` and the unit tests stay. The old
 `changes` remains omitted from the template. An async maker may add an own
-outlet using the S452 error-bearing form (pkg 4.7), and contract fakes for
+outlet using the error-bearing form (pkg 4.7), and contract fakes for
 its collects still provide the joined list (8.1).
 
 Host version selection scans `import` and `use` lines in `wit/world.wit`;
@@ -1122,8 +1121,7 @@ with these sections in this order (section 10 joins with its slice):
    and no host imports: test pure functions there. A panic ends the whole
    unit test run, so the tests after it do not run. Contract tests: the
    form of 8.1 in short, with an `emits` example, failure matching and
-   reports. S4 runs contracts; fake linking and `deliver` examples arrive
-   with links between mods (step 2). Step 10: a mod that imports
+   reports, fake linking and `deliver` examples. A mod that imports
    `watane:host/manage` manages mods: fake its reads under the key
    `watane:host/manage`, and check its reductions and requests with
    `manages`. Each import of it is a grant that the participant approves;
@@ -1224,7 +1222,7 @@ stage with an error.
    on the folder (the WIT directory rule) instead of replacing it with a
    generic `mod.symlink` at the link.
 5. **Cargo manifest**: 5.2, when `logic/` exists.
-6. **Contract tests** (S4-2): when the mod has a logic part, at least one
+6. **Contract tests**: when the mod has a logic part, at least one
    regular `tests/*.json` file (not in subfolders), else `mod.no_contract_tests`.
 7. **Warnings**: `ui.external`, `ui.inline_script`.
 
@@ -1293,7 +1291,7 @@ The shared pipeline order and prebuilt exception are in 7.1.
 `check` writes `watane:host@0.2.0` and the build uses `wasm32-wasip3` when `wit/world.wit`, outside comments, imports or uses `watane:host/*@0.2.0` or imports, uses, or exports `watane:workflow/*`; otherwise `check` writes host 0.1.0 and the build uses `wasm32-wasip2`.
 
 The guest target of a mod for `watane:host@0.2.0` is `wasm32-wasip3`
-(`spec/design/S434.md` 6, A5; `spec/design/A1.md`: with Rust 1.100,
+(`spec/design/S434.md` 6; `spec/design/A1.md`: with Rust 1.100,
 `rustup target add wasm32-wasip3` succeeded, and the offline build of an
 async guest succeeded for it). It is the direct target of `wasi:http@0.3`,
 which the 0.2.0 host links through wasmtime-wasi's `p3` (`spec/TECHNICAL.md`
@@ -1303,9 +1301,9 @@ wasm32-wasip3`; the release build (6.4 step 5) uses `--target wasm32-wasip3`,
 with the rustflags of 6.4 under `target.wasm32-wasip3` too.
 
 What stays on `wasm32-wasip2`: the build of a mod whose world imports
-`watane:host@0.1.0`, until R; and the unit tests of every mod (7.1, a
+`watane:host@0.1.0`; and the unit tests of every mod (7.1, a
 `wasi:cli/command` run with `wasmtime_wasi::p2`; they call pure functions
-and no host import, and A1 built and ran an async guest on `wasm32-wasip2`).
+and no host import, and an async guest builds and runs on `wasm32-wasip2`).
 So `doctor` keeps its `wasm32_wasip2` field (2.4) and gains `wasm32_wasip3`.
 
 The release build of a 0.2.0 host guest uses `wasm32-wasip3`; unit tests
@@ -1324,13 +1322,13 @@ The allowlist is the closed set of crates that a logic part may use.
   `[lib] path = "lib.rs"`.
 - 0.2.0: the list changes in three ways, each with the part that adds it:
   - `wit-bindgen = "=0.63.0"` takes the features `async-spawn` and
-    `inter-task-wakeup`, plus the default `async` (A5, A6). `async-spawn` gives `spawn_local`, which an async export
+    `inter-task-wakeup`, plus the default `async`. `async-spawn` gives `spawn_local`, which an async export
     needs to return early and keep working, as `timer-sink.fired` and a
     durable run do (`spec/design/S434.md` 1.3, 4.2; `spec/design/A1.md`,
     row "Async export and async `timer-sink.fired` return early").
     `inter-task-wakeup` lets a timer runner wake a returned future's
     background writer through the durable crate's Rust oneshot channel.
-  - `futures` (A5), the dependency of `wit-bindgen`'s `async-spawn`. Without
+  - `futures`, the dependency of `wit-bindgen`'s `async-spawn`. Without
     it in the allowlist the offline build fails: `error: no matching package
     named futures found; location searched: directory source
     .../dev/allowlist/vendor; required by package wit-bindgen v0.63.0`
@@ -1354,7 +1352,7 @@ The allowlist is the closed set of crates that a logic part may use.
   WASI guest `thread_local!` storage is task scoped here, so separate start
   and timer exports cannot share those tables through a thread local.
   On first capture, the library accepts its own resolved origin only for the
-  host-supplied immediate caller `page` (S434 4.2). It records the executing
+  host-supplied immediate caller `page` (`spec/design/S434.md` 4.2). It records the executing
   mod's identity as the origin. Every other immediate owner, including a mod,
   `host` or `agent:*`, still gets `failed("origin ambiguous")` before a step;
   later firing, rejoin and cancel compare the resolved origin with the journaled
@@ -1615,7 +1613,7 @@ Each is one JSON object. Unknown fields are errors.
 
 | Field | Meaning |
 |---|---|
-| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. In an async-model world that fake is still a bare list: the guest gets `ok(list)` or `ok([])` with no fake. A refusal cannot be faked; `{"ok":[...]}` or `{"err":...}` fails as `$.ok: expected list`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). The `wasi:http/client` fake waits for the A4 host import. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
+| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. In an async-model world that fake is still a bare list: the guest gets `ok(list)` or `ok([])` with no fake. A refusal cannot be faked; `{"ok":[...]}` or `{"err":...}` fails as `$.ok: expected list`. the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). The `wasi:http/client` fake waits for the A4 host import. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `caller`, `scope` | Optional on a `call` step. `caller` is a mod slug. With it, Harness invokes the export as that named caller for this test call. Optional `scope` is the approved request scope; omitted means no scope. A `scope` without `caller` is invalid. |
@@ -1625,7 +1623,7 @@ Each is one JSON object. Unknown fields are errors.
 | `fails` | `true`: the call must fail. A string: the call must fail, and `"<code>: <message>"` of the error must contain it (`"not_granted"`, `"trap"`, a word of a panic). |
 | neither | The call must succeed; any value. |
 | `emits` | Optional. The call must send exactly these events, in this order. `event` is `<iface>.<fn>` for an interface of the own package, or `mods:<slug>/<iface>.<fn>`. `args` is an object by parameter name. A failed call sends none. |
-| `manages` | Optional (step 10). The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
+| `manages` | Optional. The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
 
 For a workflow contract run through the Harness, a maker must set
 `fakes["watane:host/timers"]["firing-origin"]` to
@@ -1644,7 +1642,7 @@ finished result in a JSON contract, expose a mod function that awaits the
 may poll `status` until it is `done` and then rejoin. JSON contracts have no
 wait step.
 
-For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
+For `watane:host/reader-stream`, `fakes` may give `write` a WIT
 result such as `{"err":"timed-out"}` and `reader-ended` a result such as
 `{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does.
 An actual page detach or drop maps to `reader-gone` in `reader-ended` and
@@ -1675,7 +1673,7 @@ or list), as the page adapter finds them (`spec/design/S434.md` 1.4):
   would.
 - A `future<T>` in a result is written `{"future": <value>}`. The runner
   awaits the future, and the step passes when its resolved value equals
-  `<value>`. On A3, cross-boundary future payloads are `list<u8>`.
+  `<value>`. Cross-boundary future payloads are `list<u8>`.
 - A `stream<T>` in a result is written `{"stream": [<item>, ...]}`. The runner
   reads it to its end, and the step passes when the items, in order, equal the
   array. A stream of `u8` is read as chunks: an item is a string, or
@@ -1700,14 +1698,13 @@ writes `{"future": <id>}`). These forms are what dev needs from the Harness
 encoding, and their text wins.
 For `future<list<u8>>`, `v` is an array of byte numbers; stream chunks accept text or `{"hex":"..."}`.
 
-> 0.2.0: A5 runs async exports and finite future and stream fakes through the
-> host Harness (host TECHNICAL 2.6). The `wasi:http/client` fake uses the
-> response form above.
+For a 0.2.0 mod, the host Harness (host TECHNICAL 2.6) runs async exports and
+finite future and stream fakes. The `wasi:http/client` fake uses the
+response form above.
 
 Known limits: Harness reads a mod's own future or stream without a bound if
 the mod never resolves or closes it; dev's runner deadline covers a test run.
-S449 covers the `wasi:http/client` fake's body parts and failed subsequent
-read. The Harness time limit keeps #587 open.
+The Harness itself has no time limit.
 
 Two values are equal when `json_eq` holds: the same type and members, object members in
 any order, numbers by value (`1` equals `1.0`).
@@ -1766,13 +1763,9 @@ given (2.4).
 
 Realises: DEV-F-25, DEV-F-26, DEV-F-27, DEV-F-28, DEV-F-29, DEV-F-31, DEV-F-32, DEV-F-33, DEV-F-34, DEV-F-35, DEV-F-54
 
-Once A3 and A4 land, `serve` starts a preview of the 0.2.0 host, and a mod
-built for `watane:host@0.2.0` runs in it, async exports and all
-(`spec/design/S434.md` 5.1: mods move against preview builds). Until R a
-preview also serves 0.1.0 mods, and dev builds them as before (6.1).
-
-> 0.2.0: the preview host is built in A3 and A4; dev's part (the target, the
-> template, the fakes) in A5.
+`serve` starts a preview of the 0.2.0 host, and a mod built for
+`watane:host@0.2.0` runs in it, async exports and all. A preview also
+serves 0.1.0 mods, and dev builds them as 6.1 says.
 
 The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` is `bad_request`; a missing, invalid or duplicate-key file makes `Host::set_followed_keys_fixture` return `HostError::BadRequest`. A contract fake for `list` is `{"ok":[...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`. The serve fixture itself remains a bare array. Preview reuse compares the fixture's absolute path and content hash, or the absence of one. A content change restarts the preview.
 
@@ -1802,7 +1795,7 @@ P17: a mod that imports `watane:host/identity-sign` reaches no real identity in 
   `host.no_answer`. Release-list errors are always `host.refused`; a publish
   409 `version_exists` uses 9.7.
 
-- **The program `fake-claude`** (step 11): `WATANE_FAKE_CLAUDE` (if set and
+- **The program `fake-claude`**: `WATANE_FAKE_CLAUDE` (if set and
   missing: the warning `preview.fake_claude_missing`); else `fake-claude`
   beside the running executable; else on `PATH`; else the same warning. A
   missing fake is never an error: only a mod that starts Claude Code needs it.
@@ -1860,7 +1853,7 @@ and the command's `next` are
    `<P>/claude/fake-claude.json` does not exist, write the default script of
    18.4; the maker's own script is never overwritten. If not found, add the
    warning `preview.fake_claude_missing` and go on.
-3. Start: spawn `<watane> --preview <P/home>` (step 11, with `--fake-claude
+3. Start: spawn `<watane> --preview <P/home>` (with `--fake-claude
    <P>/claude/fake-claude` when step 2 linked it; host 12.2, 19.9) with stdin null, stdout
    piped, stderr appended to `P/watane.log`, and on Unix
    `process_group(0)`, so the preview outlives dev and the agent's shell.
@@ -1913,7 +1906,7 @@ when no preview folder matches.
    lock outlives the state database. The two waits share a 10 s limit.
 4. Delete `P`.
 
-### 9.5 `add <mod folder>` (step 2)
+### 9.5 `add <mod folder>`
 
 Resolve a relative provider folder against the current working folder, independently of `--dir`.
 From a provider folder, `add . --dir <consumer>` works with a relative or
@@ -1940,7 +1933,7 @@ Run elsewhere (the consumer's parent, a subfolder of the provider), `.` is
    `provider.world().exports` and an `export <iface>;` line for each of
    `provider.world().events` (full names with version).
 
-### 9.6 `install` (step 2)
+### 9.6 `install`
 
 Before any mod traversal or test pipeline, resolve home: `--home`, else
 `watane_host::default_home()`; use the canonical existing ancestor plus any
@@ -1964,7 +1957,7 @@ fix `Ask the person to restart the watane app, then run: <rerun>`.
 Other 5xx answers from install, publish, search and releases are `host.failed`
 with `[<code>] <message>` and the app-log fix of 2.2. 4xx keeps
 `host.refused` and its current fixes (or `host.declined` for consent).
-Step 5: a `missing_providers` answer that names
+A `missing_providers` answer that names
 a provider with a publisher gets the fix `Install <ReleaseRef> in the
 watane app (from its link), then run: <rerun>`. When
 `.watane-dev.json` `release_providers.<slug>.link` is present, use
@@ -1974,7 +1967,7 @@ Pipeline failures send no install request and retain the provider-specific
 next command and fixes of `serve`.
 A project with `watane.lock` runs all of this on its stage (10.3.1).
 
-### 9.7 `publish` (step 3)
+### 9.7 `publish`
 
 A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage (10.3.1).
 
@@ -2003,11 +1996,11 @@ A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage 
    `Content-Type: application/octet-stream` and `Package::as_bytes()` as
    the body, using the proxy-free localhost transport of `install`.
    `--wait` defaults to 600 seconds and counts only this request: the test
-   pipeline of step 4 runs before it (measured in S93 against `fake-watane`, warm
+   pipeline of step 4 runs before it (measured against `fake-watane`, warm
    cache: about 1.1 s to the request and in all; a cold cache about 31 s, all of
    it before the request). The app asks the participant, who sees
    whether source is included; consent is the agreement to include it
-   (F-PUB-4). Step 5: the header `Watane-Provider-Links` carries the
+   (F-PUB-4). The header `Watane-Provider-Links` carries the
    non-null `link` of each `release_providers` entry whose slug is a
    provider in `deps.json` (app 8.1), and the request timeout is `--wait`
    times (1 + the number of providers with another publisher's key), since
@@ -2030,18 +2023,18 @@ version-bump fix and file as the preflight refusal. The 409 race path uses
 `host.no_answer` uses `Run again with a longer --wait: <rerun with --wait doubled>`.
 The rerun is `watane-dev publish --json --dir <canonical mod> [--home <canonical home>]`
 (`--home` only when the command was given `--home`),
-with `--no-source`, `--push` and an explicit `--owner <account>` (step 6), and explicit `--wait <n>` retained, paths shell quoted.
+with `--no-source`, `--push` and an explicit `--owner <account>`, and explicit `--wait <n>` retained, paths shell quoted.
 This includes default homes and timeouts while listing releases, and does
 not change error fix texts.
 Other errors are `host.refused` with `[<code>] <message>` and `next` equal
 to the fix. Success chooses the link-dependent instruction of 2.4.
 
-### 9.7.1 Publishing local providers first (DEV-F-54, F-PUB-9; S402)
+### 9.7.1 Publishing local providers first (DEV-F-54, F-PUB-9)
 
-When `deps.json` of the mod names a local provider (step 1), publish sends one
+When `deps.json` of the mod names a local provider, publish sends one
 publish order instead of the single package of step 5.
 
-1. The own key: `GET /api/releases` (step 2b) also answers `key`, the own publisher
+1. The own key: `GET /api/releases` also answers `key`, the own publisher
    key (app 8.1.1). A keyless home answers 409 `no_identity` there, which step 2b
    makes `host.refused` with `[no_identity] <message>`, fix `Ask the person to create
    or restore their identity in the watane app, then run: <rerun>`; nothing is sent.
@@ -2059,13 +2052,13 @@ publish order instead of the single package of step 5.
    `wit/world.wit`; else `publish.provider_version`, exit 1, message `<user slug>
    depends on <slug> <deps version>, and the folder <absolute provider folder> holds
    <slug> <folder version>`, fix `Run: watane-dev add <provider folder> --dir <user
-   folder>, then run: <rerun>` (S402 adversary). Reuse compares slug and version only:
+   folder>, then run: <rerun>`. Reuse compares slug and version only:
    a provider changed since its release at the same version, or a withdrawn release,
    is reused as it is (a limit; `/api/releases` carries no package id or withdrawal).
 3. Each sent folder is packed (`--no-source` applies to every one) from a staging
    copy in a uniquely named folder created under `<cache>/publish/` for this run
    alone (a temporary folder, removed after packing, so two publishes of one folder
-   never share it; S402 adversary): the files
+   never share it): the files
    that `pack` reads from that folder, with `deps.json` rewritten by `Deps::write`
    so that each provider with no publisher names the own key. The maker's folders
    are never changed. The package's provider identity is then
@@ -2090,12 +2083,12 @@ publish order instead of the single package of step 5.
    "published": [<ReleaseRef>], "not_published": ["<slug>@<version>"]}`: the
    releases signed before the stop, and the stopped package with every one after
    it (F-PUB-9). A rerun reuses the published ones.
-6. `--push` (step 6) pushes the mod's own repository and the site, as today; the
+6. `--push` pushes the mod's own repository and the site, as today; the
    providers published first get no repository push. That is a limit: their
    releases carry no repository tag until each provider is published with `--push`
    on its own, which reuses nothing and reports `publish.version_exists`.
 
-## 10. Step 4: `search`; step 5: `new --from`, `add --release`; step 6: GitHub
+## 10. Build on releases and share on GitHub: `search`, `new --from`, `add --release`, `publish --push`
 
 Realises: DEV-F-37, DEV-F-38, DEV-F-39, DEV-F-40, DEV-F-41, DEV-F-42, DEV-F-43, DEV-F-44, DEV-F-45, DEV-F-46, DEV-F-47, DEV-F-55, DEV-F-56
 
@@ -2116,7 +2109,7 @@ answers are `host.refused` with `[<code>] <message>`, including `refused`.
 For every search request error, `next` is the error's fix. dev never
 installs a result: the person does that in the app (F-AGENT-4).
 
-### 10.1 Released packages (step 5)
+### 10.1 Released packages
 
 `Client::fetch(target)` sends `POST /api/fetch` with `{"link": <text>}` or
 `{"release": <ReleaseRef text>}` (app 8.3) over the proxy-free localhost
@@ -2171,7 +2164,7 @@ the same for the providers of that cached folder. At most 32 packages per
 command; more is `host.refused` with `too many released providers`.
 Record each one in `release_providers` (sorted keys). Return the list.
 
-### 10.2 `new [<slug>] --from <link>` (step 5)
+### 10.2 `new [<slug>] --from <link>`
 
 1. `<slug>`, when given, must parse (`usage.slug`). With `--dir` that path
    is the folder, else `./<slug>`; it must not exist (`usage.exists`).
@@ -2212,7 +2205,7 @@ Record each one in `release_providers` (sorted keys). Return the list.
    it from `mentions`. Any failure before step 5 writes nothing; a failure
    in steps 5 to 7 removes the folder.
 
-### 10.3 `add --release <link or release>` (step 5)
+### 10.3 `add --release <link or release>`
 
 1. Resolve the home and check the app status as `install` (9.6 step 1).
 2. `Client::fetch`: a text that starts with `watane:` is a link, else a
@@ -2231,7 +2224,7 @@ Contract tests fake the provider (section 8), so `test` needs no network
 and no app. `serve` installs the cached folders in the preview (9.2, 9.3).
 `install` in a home needs the provider installed from the app (9.6).
 
-#### 10.3.1 Release-managed projects (S425)
+#### 10.3.1 Release-managed projects
 
 Realises: F-BUILD-5, DEV-F-56.
 
@@ -2270,7 +2263,7 @@ The cache is separate from a participant home. An unpacked directory
 alone never satisfies a pin.
 Missing or invalid inputs stop the build and name the pin and remedy.
 
-##### What dev builds (S427)
+##### What dev builds
 
 `src/pins.rs` holds the lock and the preparation. `Lock` is read by `read_lock(dir)` (`None` when
 the project has no `watane.lock`): every refusal of the format above is `deps.lock_invalid`,
@@ -2336,8 +2329,7 @@ outcome then names the maker's folder: `dir` is the canonical mod folder, a rela
 joined to it and a stage path in a message, fix or `next` is replaced by it. `serve --stop` and
 the preview key use the stage path, which is the same for every run. A project with no
 `watane.lock` never calls the helper and never creates `<cache>/release-inputs/`.
-`publish --push` of a managed project is `usage.args` (it needs the maker's git folder; not built
-yet). `install` and `publish` pack the stage and keep the consent and home checks of 9.6 and 9.7.
+`publish --push` of a managed project is `usage.args` (it needs the maker's git folder). `install` and `publish` pack the stage and keep the consent and home checks of 9.6 and 9.7.
 
 `deps sync [--offline]` runs `prepare` with the given `offline` (no `--offline` argument to the
 helper otherwise), makes the stage, and writes the project view: `deps.json` and each file of
@@ -2384,7 +2376,7 @@ local `add` and the existing app-dependent forms of `add --release` and
 `new --from` continue to work on their existing inputs.
 
 `deps update <ReleaseRef> [--channel <link>] [--offline]` (not built yet, as `deps init`) and
-`deps update --watane <version> [--offline]` (S427-3, built) verify the candidate inputs
+`deps update --watane <version> [--offline]` verify the candidate inputs
 before committing changes. With `--offline`, provider reads use only the
 verified cache. Provider updates report old and new pins, changed WIT
 paths and declarations, grant changes and changes to the transitive closure.
@@ -2454,7 +2446,7 @@ Fresh CI can discard the staging archive once extracted. A normal CI
 build of an unchanged lock uses the version in the lock and runs
 `deps sync`, then `test`, in place of `deps update --watane`.
 
-### 10.4 Step 6: share on GitHub (W29, W30; designed in S40)
+### 10.4 Share on GitHub (W29, W30)
 
 dev itself still opens no connection except HTTP to `localhost`. Step 6
 runs the maker's own `git` and `gh` as child processes (`src/share.rs`),
@@ -2590,7 +2582,7 @@ fix and provider `next` with `--push` retains an explicit `--owner <account>`.
 6. The mod, unless `--no-source`: `git rm -r -q --cached --ignore-unmatch .`,
    then `git add -f -- <each path of the package except logic.wasm>`
    (a prebuilt mod, with no `logic/Cargo.toml`, keeps `logic.wasm`: it is
-   that mod's only logic; S42), so
+   that mod's only logic), so
    the commit holds exactly the source that the person agreed to publish
    (F-PUB-4) and no other file of the folder. When `git diff --cached
    --quiet` fails, `git commit -q -m "<slug> <version>"`. Then `git tag
@@ -2713,7 +2705,7 @@ Warnings (they never change `ok`):
 |---|---|---|
 | `publish.fork_unavailable` | `could not fork <upstream, or "no upstream repository"> as <owner>/<slug> (<gh's last stderr line, or "the account already has a fork of it">); https://github.com/<owner>/<slug> was created without GitHub's fork link` | — (the release and the push are complete; the signed `[origin]` still names the origin) |
 
-#### 10.4.3 Unattended release and resume (S425)
+#### 10.4.3 Unattended release and resume
 
 Realises: F-PUB-10, DEV-F-55.
 
@@ -2745,7 +2737,7 @@ Pages destination, verifies them online via dist 5.7.1 and coordinates
 source tags under W29. A missing provider or listing, changed content for
 an existing version, withdrawn release or conflicting tag or site stops
 with the cause. Resume from the authoritative release record without
-changing the entry or signing it again after commit. [S425 workflow](../spec/design/S425.md#unattended-publishing)
+changing the entry or signing it again after commit.
 
 ## 11. Security properties
 
@@ -2762,13 +2754,13 @@ Realises: DEV-F-4, DEV-F-5, DEV-F-15
 | Unit tests are sandboxed | No folder, environment or network; fixed args; time, memory and output limits (7.1). |
 | dev has no authority | No key; requests go only to `localhost`, with no proxy; each install and publish in the home waits for the participant in the app (F-AGENT-4); the home host refuses without the app. |
 | The preview has no participant data | Its own home under the cache, in preview mode (W5). |
-| A derived mod's instructions are dev's (step 5) | `new --from` writes the template's `AGENTS.md` and `CLAUDE.md`; a package cannot hold them (pkg 6.1). |
+| A derived mod's instructions are dev's | `new --from` writes the template's `AGENTS.md` and `CLAUDE.md`; a package cannot hold them (pkg 6.1). |
 | Released packages are checked twice | the app's dist verifies signature and hash (dist 5.7); dev checks the format and the id again, and names cache paths only by the id it computed (10.1). |
 | Source of another publisher runs only in the builder | a derived mod is built and tested like any mod (sections 5 to 8). |
-| dev holds no GitHub token (step 6) | git and gh run as the maker's own programs with the maker's login; dev reads only gh's login and exit status (10.4). |
-| Only consented source is pushed (step 6) | the mod commit holds exactly the package's paths, except a built `logic.wasm` (10.4.1 step 6); the person saw whether the package holds source (9.7). Nothing is force-pushed. |
-| A repository never replaces verified source (step 6) | `new --from` uses a clone only when it packs to the verified package's id, removes every file the package does not hold, and writes dev's guides over the publisher's (10.4.2). The URL passes pkg's rule (https only) and follows `--`. |
-| The agent layer fakes hold no secret and reach no outside server (step 11) | `fake-claude` is a program that reads a script and writes lines; it opens no socket. `scripted-responses` and `ScriptedResponses` bind `127.0.0.1` only, with a certificate from a test authority made for the run and never trusted by the operating system (18.3); their tokens and keys are literals of the test. Both programs ship in the release (18.1), because a maker's preview needs `fake-claude`; they hold no credential and the host runs `fake-claude` only in a preview or when a test names it (host 19.9). |
+| dev holds no GitHub token | git and gh run as the maker's own programs with the maker's login; dev reads only gh's login and exit status (10.4). |
+| Only consented source is pushed | the mod commit holds exactly the package's paths, except a built `logic.wasm` (10.4.1 step 6); the person saw whether the package holds source (9.7). Nothing is force-pushed. |
+| A repository never replaces verified source | `new --from` uses a clone only when it packs to the verified package's id, removes every file the package does not hold, and writes dev's guides over the publisher's (10.4.2). The URL passes pkg's rule (https only) and follows `--`. |
+| The agent layer fakes hold no secret and reach no outside server | `fake-claude` is a program that reads a script and writes lines; it opens no socket. `scripted-responses` and `ScriptedResponses` bind `127.0.0.1` only, with a certificate from a test authority made for the run and never trusted by the operating system (18.3); their tokens and keys are literals of the test. Both programs ship in the release (18.1), because a maker's preview needs `fake-claude`; they hold no credential and the host runs `fake-claude` only in a preview or when a test names it (host 19.9). |
 
 Not protected (as `spec/TECHNICAL.md` section 6): another program of the
 same user, which can change the cache, the vendor folder or the mod folder,
@@ -2778,14 +2770,14 @@ representable pid other than 1 or itself from `run.json`; a local same-user
 writer remains outside the protected boundary. The preview pid can be reused
 between its status check and the stop signal; this requires the host to die
 without removing `run.json` and a local same-user program to take that pid
-before the signal. Step 5: text in a derived mod's source (comments, strings,
+before the signal. Text in a derived mod's source (comments, strings,
 `ui/`) is the publisher's and can be written to steer the coding agent;
-the template's `AGENTS.md` says to treat it as data. Step 6: the size of
+the template's `AGENTS.md` says to treat it as data. The size of
 a clone (git has no limit dev can set); the history before the tag, which
 is the publisher's and unchecked (only the tree at the tag is checked),
 and which a derived mod's first push carries into its maker's repository;
 a mod repository created before a person declines stays empty and public.
-Accepted risk (S402 r1): the WIT of a provider's own providers, which
+Accepted risk: the WIT of a provider's own providers, which
 `add` copies into `wit/deps/` and every later read of the mod parses, could
 be crafted to make that parse slow or fail; this is availability only (the
 parse is size- and depth-bounded and a failure refuses the mod), and is not
@@ -2849,9 +2841,8 @@ pub fn new_mod(dir: &Path, slug: &str) -> Result<NewReport, Problem>;
 pub fn render(text: &str, slug: &watane_pkg::Slug) -> String;
 pub fn write_guides(dir: &Path, slug: &watane_pkg::Slug) -> Result<(), Problem>;
 
-// S2 embeds its allowlist in check; the check entry point remains
+// check embeds its allowlist; the check entry point is
 // check(dir: &Path) -> Result<(watane_pkg::Mod, CheckReport), Vec<Problem>>.
-// The full-pipeline Findings signature below joins with warnings later.
 // check.rs
 pub struct Findings { pub errors: Vec<Problem>, pub warnings: Vec<Problem> }
 #[derive(Serialize)] pub struct ProviderReport { pub slug: String, pub publisher: Option<String>, pub path: Option<String> }
@@ -2928,7 +2919,7 @@ pub fn fetch_providers(dir: &Path, client: &Client, env: &Env) -> Result<Vec<wat
 pub fn new_from(destination: Option<&Path>, slug: Option<&str>, target: &str, client: &Client, env: &Env) -> Result<(serde_json::Value, Vec<Problem>), Vec<Problem>>; // result and warnings
 pub fn add_release(dir: &Path, target: &str, client: &Client, env: &Env) -> Result<serde_json::Value, Vec<Problem>>;
 
-// share.rs (step 6, 10.4)
+// share.rs (10.4)
 pub fn owner(dir: &Path, rerun: &str) -> Result<String, Problem>;   // git, identity, then gh api user
 pub fn prepare_mod(dir: &Path, owner: &str, login: &str, rerun: &str) -> Result<(serde_json::Value, Vec<Problem>), Vec<Problem>>;   // 10.4.1 step 3: result and warnings
 pub fn push(dir: &Path, site: &Path, package: &watane_pkg::Package, owner: &str, release: &str, prepared: Option<serde_json::Value>)
@@ -3011,7 +3002,7 @@ it and change this list.
   text by `CallError` (used for `fails` matching).
   `Harness::deliver(function, args)` invokes a short subscription name;
   `Harness::functions()` and
-  `FunctionInfo` join with S5 toolsets; dev's `test.uncovered` does not wait for them.
+  `FunctionInfo` serve the toolsets; dev's `test.uncovered` does not wait for them.
 - The program: `watane --preview <dir>` prints the ready line on stdout
   and then writes only to stderr; SIGTERM stops it and removes `run.json`.
   In a preview, the toolset `preview` holds every function of every
@@ -3037,23 +3028,22 @@ wait expires; dev maps an error answer to `host.refused`. The consent view
 shows whether the package holds source.
 `POST /api/search` takes `{"text":string,"publisher":string|null,"interface":string|null}`
 and returns `{"indexes":number,"results":[...]}` (app 8.2); 400 is
-`bad_request`, 503 is `unavailable`. Stage 8 uses fake-watane while S29 builds
-the real route. Step 5: `POST /api/fetch` with `{"link"}` or `{"release"}`
+`bad_request`, 503 is `unavailable`. `POST /api/fetch` with `{"link"}` or `{"release"}`
 answers the package bytes with `Watane-Release` and `Watane-Package`
 headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
 
-**pkg** (step 5): `Package::unpack`, `PackageId::of`, `MAX_PACKAGE_BYTES`,
+**pkg**: `Package::unpack`, `PackageId::of`, `MAX_PACKAGE_BYTES`,
 `ReleaseRef: FromStr`, `add_provider(dir, &provider, Some(key))`, and
 `Mod::origin`; `mod.toml` `[origin]` (pkg 4.2).
 
-**host** (step 5): a preview links a provider by slug (W27, host 4.2).
+**host**: a preview links a provider by slug (W27, host 4.2).
 
-**pkg** (step 6): `mod.toml` `repository` and `Mod::repository() -> Option<&str>` (pkg 4.2, stage 8).
+**pkg**: `mod.toml` `repository` and `Mod::repository() -> Option<&str>` (pkg 4.2, stage 8).
 
-**Programs** (step 6): the maker's `git` (2.28 or newer, for `init -b`) and
+**Programs**: the maker's `git` (2.28 or newer, for `init -b`) and
 `gh`, on `PATH` (10.4). They are not siblings; tests use real git and `fake-gh`.
 
-**host** (step 11; host 19.9, 12.2):
+**host** (host 19.9, 12.2):
 - `watane --preview <dir> ... --fake-claude <path>`, which calls `Host::set_fake_claude(&self, program: &Path)` (a preview only): `serve` passes the `fake-claude` it linked (9.3, 18.4). Tests in a participant home give the path through their fake `AccountSource::claude_binary()` (host 19.4).
 - The debug-only host hook `Host::set_test_net(&self, TestNet)` and `pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }`: a host test spawns `scripted-responses`, reads its addresses and `ca_pem` from its first line (18.3) and passes `routes` for `api.openai.com` and the judge host with that root. Both `watane_dev_profile` and `debug_assertions` must be set; the hook is absent in release.
 - A preview refuses the two Claude Code grants and participant accounts
@@ -3063,20 +3053,19 @@ headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
 **host** (0.2.0; host 6.6 and 2.6): `ASYNC_HOST_WIT` holds `watane:host@0.2.0`; the
 Harness runs an async export to its return, reads each future and stream of
 the result to its end into the forms of 8.1, and fakes finite byte-list
-futures and byte or byte-list streams. The `wasi:http/client` fake waits for A4.
+futures and byte or byte-list streams, and a `wasi:http/client` response whose body comes in parts.
 **pkg** (0.2.0; pkg 4.7): `Mod::read` accepts `watane:host@0.2.0`,
 and refuses a payload type that `spec/TECHNICAL.md` 4 does not allow in a linked interface or a
 page-callable function as `invalid_mod`. dev only reports it.
 
-The 0.2.0 host and guest path is built in A3 to A5.
 
-**install** (step 11): the distribution of `watane-dev` must pack `fake-claude` and `scripted-responses` beside `watane-dev` (9.1 finds `fake-claude` there), built with `--features fake-claude` (1.1). This is a need of `install/`, which dev does not edit: question 14.
+**install**: the distribution of `watane-dev` must pack `fake-claude` and `scripted-responses` beside `watane-dev` (9.1 finds `fake-claude` there), built with `--features fake-claude` (1.1). This is a need of `install/`, which dev does not edit.
 
-**pkg** (step 11): the grants `ClaudeCode` and `ClaudeCodeShell` (pkg 5.1), so that `check` shows a mod that imports the new interfaces.
+**pkg**: the grants `ClaudeCode` and `ClaudeCodeShell` (pkg 5.1), so that `check` shows a mod that imports the new interfaces.
 
-**app** (step 11): nothing; the fakes need no app.
+**app**: nothing; the fakes need no app.
 
-**Crates** (step 11): `claude-codes` with its types feature, as a dev-dependency only: the tests of `fake-claude` parse its lines with the kernel's types (agentic-harness TECHNICAL 13; 18.1); for `ScriptedResponses`, a TLS server library and a test certificate generator, both only under the feature `fake-claude`, named by the stage D brief.
+**Crates**: `claude-codes` with its types feature, as a dev-dependency only: the tests of `fake-claude` parse its lines with the kernel's types (agentic-harness TECHNICAL 13; 18.1); for `ScriptedResponses`, a TLS server library and a test certificate generator, both only under the feature `fake-claude`, named by the stage D brief.
 
 **log**, **dist**: nothing directly; through the home host only.
 
@@ -3088,12 +3077,12 @@ Each oracle is literal, read independently from fixture files, or computed by
 an independent tool; never call the code under test for the expectation.
 Default `cargo test -p watane-dev` has a 120 s wall budget with binaries compiled.
 Cold builds, real preview life cycles and journeys are `slow:`; asserted
-execution deadlines are `timing:`. The S16 missing-vendor regression runs by default (S17-1).
+execution deadlines are `timing:`. The missing-vendor regression runs by default.
 The vendor-script integration runs offline only when registry metadata confirms
 that the local cache has the crates; otherwise its ignored
 `ac3_vendor_script_with_registry_downloads` counterpart runs the bootstrap.
 
-Cache experiment (S13): original cold 33.41 s, same path warm 6.78 s, copied cache 13.68 s; the cache-path remap changes Cargo's rustflags fingerprint, so `tests/support/mod.rs` builds one template and every dev test binary shares that original cache folder, never a copy. The folder is `<target>/tmp/watane-dev-warm` (`CARGO_TARGET_TMPDIR`), built under a file lock and kept between runs, not a `TempDir`; a changed `watane-dev` binary rebuilds the template but keeps the cache's `target/`, so Cargo recompiles only what changed: a `static` is never dropped, so a `$TMPDIR` cache leaked GBs per run (S78). `cargo clean` removes it.
+Cache experiment: original cold 33.41 s, same path warm 6.78 s, copied cache 13.68 s; the cache-path remap changes Cargo's rustflags fingerprint, so `tests/support/mod.rs` builds one template and every dev test binary shares that original cache folder, never a copy. The folder is `<target>/tmp/watane-dev-warm` (`CARGO_TARGET_TMPDIR`), built under a file lock and kept between runs, not a `TempDir`; a changed `watane-dev` binary rebuilds the template but keeps the cache's `target/`, so Cargo recompiles only what changed: a `static` is never dropped, so a `$TMPDIR` cache leaked GBs per run. `cargo clean` removes it.
 
 Tests keep their mod folders independent. The builder's per-slug lock guards
 source preparation and compilation; the unit fixture also serializes its
@@ -3123,15 +3112,15 @@ stop before compilation need no warmed cache. No product code changes.
 | json_eq | `ac7_json_equality_literal_pairs` | unit: literal number, type, nesting, order and large-integer pairs |
 | deps | `ac3_missing_provider_text_and_fix`, `ac3_local_order_and_missing_folders` | unit: literal order, missing-provider message/fix |
 | build_on | `ac1_package_declaration_accepts_comments_and_whitespace`, `ac1_files_are_sorted_by_relative_path_text` | unit: WIT package declaration with comments and spacing; textual path order |
-| share (step 6) | `tests/it/share.rs` asserts whole command lists on the scripted runner (15.4); here: the command lists of 10.4.1 steps 5 and 6 for a new and an existing `.git`; the `push_failed` fix from the failed index (quoting as 2.4); URL equality (trailing `/`, `.git`); `raw` from stored origin URLs (`https://github.com/o/r`, `.../r.git`, `git@github.com:o/r`, another host); the gh stderr classes (404, 401, `gh auth login`, other); stage 11: first differing path of two packages (missing, extra, different, byte order), GitHub upstream parsing, and the watane branch list ending in repo edit | unit: literal argument vectors and texts; packages built by `watane_pkg::pack` from literal folders, no git run |
+| share | `tests/it/share.rs` asserts whole command lists on the scripted runner (15.4); here: the command lists of 10.4.1 steps 5 and 6 for a new and an existing `.git`; the `push_failed` fix from the failed index (quoting as 2.4); URL equality (trailing `/`, `.git`); `raw` from stored origin URLs (`https://github.com/o/r`, `.../r.git`, `git@github.com:o/r`, another host); the gh stderr classes (404, 401, `gh auth login`, other); stage 11: first differing path of two packages (missing, extra, different, byte order), GitHub upstream parsing, and the watane branch list ending in repo edit | unit: literal argument vectors and texts; packages built by `watane_pkg::pack` from literal folders, no git run |
 
 ### 15.2 Scenario proofs (`tests/` unless qualified)
 
-S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`), `fix5_a_record_path_outside_wit_deps_is_never_removed`, `fix5_sync_never_removes_a_maker_file_named_like_its_temp_file`, `fix5_sync_never_replaces_a_gitignore_it_cannot_read`; `regress_s427_sync_never_replaces_a_deps_json_it_did_not_write`, `regress_s427_a_lock_version_with_shell_text_never_reaches_a_fix`; `fix6_ac1_...` (unit, plain record keys), `fix6_ac2_...` (non-ASCII and case variants under `wit/`).
+Release-managed project proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`), `fix5_a_record_path_outside_wit_deps_is_never_removed`, `fix5_sync_never_removes_a_maker_file_named_like_its_temp_file`, `fix5_sync_never_replaces_a_gitignore_it_cannot_read`; `regress_s427_sync_never_replaces_a_deps_json_it_did_not_write`, `regress_s427_a_lock_version_with_shell_text_never_reaches_a_fix`; `fix6_ac1_...` (unit, plain record keys), `fix6_ac2_...` (non-ASCII and case variants under `wit/`).
 
-S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`, `update_ac2_next_syncs_the_providers_before_the_test`, `regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json`.
+`deps update --watane` proofs: `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`, `update_ac2_next_syncs_the_providers_before_the_test`, `regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json`.
 
-S39 cleanup proofs: `publish::ac1_default_home_and_publish_retry_paths_are_canonical`
+Path and argument proofs: `publish::ac1_default_home_and_publish_retry_paths_are_canonical`
 sets HOME through a symlink and clears WATANE_HOME, checking install, publish
 and version-conflict paths. `publish::ac1_publish_raced_version_and_no_answer_keep_canonical_retry_paths`
 covers POST races and timeouts; existing install/publish symlink tests cover
@@ -3146,9 +3135,7 @@ checks unknown subcommands, missing arguments and no arguments, the error,
 fix and nonempty failure line. `envelope::ac6_s39_specs_cover_paths_derivation_fake_and_argument_errors`
 pins these owning sections.
 
-Names below identify current proofs, including the slow set. Planned scenarios
-without an implementation had no test before S13; this table does not imply
-they pass. Command tests keep exit status, envelope and code wiring; detailed
+Names below identify current proofs, including the slow set. Command tests keep exit status, envelope and code wiring; detailed
 rules belong to 15.1.
 
 | Scenario | Test name(s) | Level |
@@ -3226,11 +3213,11 @@ rules belong to 15.1.
 | J1 | `journey::ac1_j1_reading_list_on_real_programs` | journey: slow, needs WATANE_BIN |
 | S11 | `journey_s11::ac4_s11_call_and_event_across_two_served_mods` | journey: slow, needs WATANE_BIN |
 
-A row marked `planned: <slice>` names future proofs; the map test checks its
-scenario coverage but skips proof-function existence until that slice removes the mark.
+A row marked `planned` names a proof that does not exist yet; the map test checks
+its scenario coverage but skips proof-function existence while the mark stands.
 
-S17-1 moves `ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` unchanged
-to the slow set: it drives the full check/build/unit/contract pipeline;
+`ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` is in
+the slow set: it drives the full check/build/unit/contract pipeline;
 `ac3_each_contract_file_starts_from_fresh_state` proves fresh state per file on
 the committed recommendations component.
 `ac6_bad_contract_file_names_file` uses the committed recommendations component,
@@ -3239,7 +3226,7 @@ so its parser/location proof needs no template build.
 The successful unit pipeline also proves unchanged dependency timestamps, avoiding
 a second command just to check cache reuse.
 
-Removed command assertions and their named replacements (S13):
+Removed command assertions and their named replacements:
 
 | Removed test/assertions | Replacement proving the same rule |
 |---|---|
@@ -3277,7 +3264,7 @@ proof of the 30 s bound. `search::ac8_search_text_flattens_results` proves text 
 Rust; the default publish proofs use page-only mods with a test source file,
 adding no cold Rust fixture build to the 120-second budget.
 
-S39 recovery proofs (default suite unless marked):
+Recovery proofs (default suite unless marked):
 
 | Acceptance | Proof |
 |---|---|
@@ -3294,7 +3281,7 @@ S39 recovery proofs (default suite unless marked):
 
 Arguments `--preview <dir>` (run a fake preview host) or `--home <dir>`
 (run a fake home host with app consent); `--preview <dir>` may be followed by
-`--fake-claude <program>` (S99). It writes the arguments it was started with,
+`--fake-claude <program>`. It writes the arguments it was started with,
 as a JSON array of strings, to `<dir>/args.json`. `--help` and `-h` print usage
 with both arguments and their purposes, then exit 0. Wrong arguments
 print usage and exit non-zero. `install::fake::ac2_fake_help_and_wrong_arguments`
@@ -3340,7 +3327,7 @@ Status requests are not recorded; POST requests are numbered from 1, with names 
 metadata and package ids and returns the host `InstalledMod` type. It serves no
 page and no MCP. SIGTERM ends it (the default action).
 
-### 15.4 GitHub in tests (step 6)
+### 15.4 GitHub in tests
 
 No dev test reaches GitHub (only app's opt-in `real-github` journeys do,
 app 11). Each step-6 test makes, in its temp folder:
@@ -3409,7 +3396,7 @@ Carol's `publish --push` forks it as `remotes/carol/ratings`
 Carol's. The raw URL itself appears only as text (`raw`,
 `next`): the local server stands in for raw.githubusercontent.com.
 
-### 15.5 The agent layer fakes (step 11)
+### 15.5 The agent layer fakes
 
 The scripted preview tests in `tests/it/scripted_preview.rs` cover automatic
 fallback, validation of the maker's script, and the real preview lifecycle.
@@ -3435,7 +3422,7 @@ lines and bytes written in the test.
 | `fake_claude::s100_ac5_load_writes_ten_thousand_entries` | `load {entries: 10000}` writes 10 000 entries of 1024 bytes in order, `result` and idle, within 5 s (the time is printed) | child process; literal texts |
 | `fake_claude::s100_ac6_host_permission_arguments_and_unawaited_interrupt` | `--permission-prompts=host --permission-prompt-tool=stdio` are accepted; an `interrupt` no step awaits is answered and logged, never exit 70 | child process; literal lines and log |
 | `fake_claude::regress_s100_unawaited_ask_deny_during_long_turn_keeps_the_session`, `regress_s100_answer_to_no_written_request_exits_70` | a deny for an unawaited `ask` during a `long-turn` is consumed and the next `say` is answered; an answer naming no written request exits 70 | child process; literal lines |
-| `fake_claude::ac5_lines_no_step_awaits_exit_70` | a line `apply_flag_settings`, `mcp_set_servers`, `set_permission_mode`, a `control_response` with `updatedPermissions` or a second `initialize` exits 70 and is logged; a `user` line, an answer and an `interrupt` (awaited or not, S100) do not | child process; literal lines |
+| `fake_claude::ac5_lines_no_step_awaits_exit_70` | a line `apply_flag_settings`, `mcp_set_servers`, `set_permission_mode`, a `control_response` with `updatedPermissions` or a second `initialize` exits 70 and is logged; a `user` line, an answer and an `interrupt` (awaited or not) do not | child process; literal lines |
 | `fake_claude::ac6_sleep_exit_and_crash_dev_f_50`, `ac6_hang_ignores_stdin_until_killed` | `exit {code: 3}` exits 3 after flushing; `crash` ends by `SIGKILL`; `hang` writes nothing more until it is killed | child process |
 | `fake_claude::ac4_log_holds_arguments_environment_and_stdin_in_order_dev_f_50` | `fake-claude.log` holds the arguments, the environment variables and each stdin line, in order | file compared with literal lines |
 | `preview::unix::tests::ac7_*` (4 tests), `fake_claude::ac7_serve_passes_the_flag_to_the_host_dev_f_52` (slow) | `serve` links `<P>/claude/fake-claude` (a copy where linking fails), writes the default script once and never overwrites one that exists, and starts the host with `--fake-claude <P>/claude/fake-claude` after `--preview`; without the program, the warning `preview.fake_claude_missing` and no flag; `WATANE_FAKE_CLAUDE` set to a missing file gives the same warning | unit: temp folder, literal script and argument vector; slow: `fake-watane`'s `args.json` |
@@ -3449,11 +3436,10 @@ lines and bytes written in the test.
 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
 | `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |
 
-**0.2.0 fakes for futures and streams** (A4 removes the fakes of the host-stream
-hub and of `https-stream`; A5 builds the new fakes in the host Harness, host 2.6,
-and surfaces them in the contract file, 8.1). They replace the fakes
-of the host-stream hub and of `https-stream` that the rows above and 18.3
-test through `scripted_host::*`:
+**0.2.0 fakes for futures and streams** (the host Harness, host 2.6, and the
+contract file, 8.1). For a 0.2.0 mod they replace the fakes of the
+host-stream hub and of `https-stream` that the rows above and 18.3 test
+through `scripted_host::*`:
 - a fake function may return a future or a stream, written
   `{"future": ...}` or `{"stream": [...]}`; both are finite, so a test never
   waits for an item that nothing will send;
@@ -3462,135 +3448,18 @@ test through `scripted_host::*`:
 - no host-stream fake remains: `stream-sink`, `stream-producer` and the
   `streams` fake of the hub have nothing left to feed.
 
-A5 proves the generic forms: a unit test of 8.2 (a step with an `async func`, a
+A unit test of 8.2 proves the generic forms (a step with an `async func`, a
 `{"future": ...}` and a `{"stream": [...]}` of three items passes; a changed
-item fails it). S449 proves the HTTP fake with a contract test of a mod whose
+item fails it). A contract test proves the HTTP fake: a contract test of a mod whose
 `wasi:http/client` fake has body `["ab", "cd"]` and `"read-error":true`:
 the exact bytes, then the fake's error.
 
-> A5 built generic future and stream fakes. S449 adds the `wasi:http` fake and
-> its contract test. The `scripted_host::*` tests keep 0.1.0 compatibility
-> coverage.
+The `scripted_host::*` tests cover 0.1.0 mods.
 
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 
-## 16. Build plan
-
-Realises: – (the order of the build)
-
-- S4 (dev): the counter template includes `tests/counter.json`; `test` runs
-  check, build, Wasmtime unit tests and contracts through the host Harness.
-  `serve` runs that whole pipeline before touching a preview. S11 links
-  the file's fakes through Harness and runs `Target::Deliver` through
-  `Harness::deliver`. `test.uncovered` reads the exports from `logic.wasm` in dev.
-  S8 completes DEV-S-10 outside reads and DEV-S-12 reproducible bytes; both release and unit builds scan compiler dependency files.
-
-| Stage | Build | Needs | Fake until it exists | Done when |
-|---|---|---|---|---|
-| 0 | crate, `cli`, `outcome`, `env`, text and JSON output, exit statuses | — | — | S-32 for `check` outside a mod: `usage.not_a_mod`, status 2 |
-| 1 | `template`, `new`, `check` (5.1 to 5.3) | pkg stages 2 and 3: `Slug`, `Mod::read`, `Violation`, `Grant`, `World` | without pkg: a local slug regex and dev's own rules; the `mod.invalid` path is a test `#[ignore = "needs watane-pkg"]` | S-1, 2, 3, 5, 6, 7, 8; the template passes `Mod::read`. S1 ships the page-only cut: `.gitignore`, `AGENTS.md`, `CLAUDE.md`, `mod.toml`, `wit/world.wit`, `ui/index.html`, `ui/app.js`; no logic, host WIT or tests; `new.next` is `Edit ui/, then run: watane-dev serve --json` |
-| 2 | `allowlist`, `scripts/vendor.sh`, `toolchain`, `builder` | host: `HOST_WIT`; pkg stage 4: `check_component` | `HOST_WIT` as a local const copied from `spec/TECHNICAL.md` section 4, marked for removal; `check_component` behind one fn, with an ignored test | S-9 to 13; the template builds |
-| 3 | `unit`, `test` pipeline, check stage 6, template contract file | — | — | S4-2: S-14 to 16, S-20 check; S-4 with `contract: null` |
-| 4 | `contract`, `json_eq` | host stage 5: `Harness` | `run_steps` tested with closures; integration tests ignored | S-17 to 20; S-4 complete |
-| 5 | `preview`, `api`, `doctor`, `fake-watane` | host stage 6: the program, `Ready`, `RunInfo`, `/api/status`, `/api/install` | `fake-watane` | S-21 to 24 on the real `watane`; J1 passes |
-| 6 (step 2) | `deps`, `add`, provider traversal in `serve`; `install` checks app status first, tests providers and requests home install | pkg stage 6: `add_provider`; app running for J2 | `fake-watane` | S-25 to 29 |
-| 7 (step 3) | `publish`: local-provider refusal, app status, tests, pack, consent POST, result | pkg stage 5: `pack`; app: `/api/publish` | `fake-watane` | S-30, 31 implemented; dev's part of J3 |
-| 8 (step 4) | `search`: app status, POST, result, `next` (section 10) | app: `/api/search` (app 8.2) | `fake-watane` answers `/api/search` from `fake.json`, with an empty default | S-33, 34 implemented; dev stage 8 complete |
-| 9 (step 5) | `build_on`: 10.1 to 10.3, `release_providers`, 9.2 released providers, `publish.provider_unlisted`, the `missing_providers` fix of 9.6; template `AGENTS.md` lines for `new --from`, `add --release` and source as data | app: `/api/fetch` (app 8.3); host stage 9 (the preview rule) | `fake-watane` answers `/api/fetch` from packages named in `fake.json` | S-35 to S-40 pass; dev's part of J5 |
-| 10 (step 6) | `share`: 10.4.1 `publish --push`; the codes and result of 2.2, 2.4; `fake-gh`; the fake-watane site files (15.4); template `AGENTS.md` lines for `publish --push` and asking the person for `gh auth login` | pkg stage 8 (`repository`); the maker's git and gh | `fake-gh`, local bare remotes (15.4) | S-41 to S-46 pass; with the app, J3 on a local remote (`ac2_j3_github`) |
-| 11 (step 6) | `share`: 10.4.2, the fork of `new --from`; `fork` in its result; the GitHub fork of 10.4.1 step 3 and `publish.fork_unavailable` | stage 10 | as stage 10 | S-47 to S-51 pass; J5 on a local remote (`ac2_j5_github`) |
-| 12 (step 9) | collect fakes and answers in contract tests (8.1); template `AGENTS.md` lines: an own-interface function with a `list` result is a collect, and how to fake it and answer one | host stage 10: collect fakes in `Harness` | none; the stage waits for host | S-52 passes; dev's part of J9 |
-| 13 (step 10) | the `watane:host/manage` fake key and the `manages` step field (8.1), with `manages` in the step failure report as `emits` is; the template `AGENTS.md` lines of section 9 for a manager; `check` copies the new `HOST_WIT` (4.1, 5.1) | host stage 11: manage fakes and `Outcome.manages` in `Harness` | none; the stage waits for host | S-53 passes; dev's part of J10 |
-| 14 (step 11, stage B) | the feature `fake-claude` and its manifest (1.1); `src/bin/fake-claude.rs` (18.2); the preview part of 18.4: `serve` steps of 9.3, the warning and the `doctor` field of 2.2 and 9.1 | host A2: `claude-code` start, the control protocol (host 19.3), `--fake-claude` (host 19.9); pkg stage 12 (grants) | none; the stage waits for host | DEV-S-54 to DEV-S-57 and DEV-S-64 pass; agentic-harness stage B uses it |
-| 15 (step 11, stage D, built in S111) | `src/scripted.rs` (18.3): the Responses routes, usage limits, errors, tool calls, models; the test authority; the program `scripted-responses` | host A4: `https-stream`, the account `openai` (host 19.4), debug-only test routing (host 19.9) | real debug host with `set_test_net` for `scripted_host`; HTTP clients exercise the fake directly | DEV-S-58 to DEV-S-61 and DEV-S-65; agentic-harness stage D uses it |
-| 16 (step 11, stage E) | the judge origin of `scripted.rs` and of the program (18.3) | host A5: the account `judge` (host 19.4); stage 15 | none; the stage waits for host | DEV-S-62 and DEV-S-63 pass; agentic-harness stage E uses it |
-
-## 17. Questions for spec/
-
-Realises: – (questions met while building)
-
-Each has a proposed answer, which this specification uses.
-
-1. **"Run the tests of the logic part" would run mod code natively.** That
-   breaks the Builder boundary (spec §6). Proposal: unit tests run as Wasm
-   in Wasmtime with no capabilities; add this to the §6 Builder row.
-2. **"No build script"** cannot hold for allowlisted crates (`wit-bindgen`
-   has a `build.rs`; its macro is a procedural macro). Proposal: no build
-   script or procedural macro in the mod; allowlisted crates are reviewed
-   and pinned.
-3. **The allowlist** (spec §9, step 1): a vendored directory source that
-   ships with `watane-dev`, pinned by a compiled-in `Cargo.lock`; the first
-   set is `wit-bindgen`, `serde`, `serde_json`.
-4. **The form of a contract test file** (spec §9, step 1): JSON, 8.1.
-5. **A local provider has no location.** pkg's `deps.json` maps a slug to a
-   publisher or `null`; `serve` and `install` must still build the local
-   provider. Proposal: dev keeps the folder in its own `.watane-dev.json`,
-   outside every package.
-6. **The preview token is only in the ready line**, but a second `serve`
-   must reuse the running preview. Resolved: dev keeps the ready line in
-   its cache with mode 0600. The preview holds no participant data (W5), so
-   this is within spec §6 "not protected: another program of the same user".
-7. **F-PUB-4 "where the maker agrees"**: proposal: `publish` includes the
-   source unless `--no-source`; the consent view shows it, and the
-   confirmation is the agreement.
-8. **Where journey tests live** (spec §9): J1 in `dev/tests/`, driving the
-   real programs (app proposes the same).
-9. **Wasmtime in dev**: spec §2 lists `dev` → `pkg`, `host` only. dev uses
-   the `wasmtime` crate directly for unit tests. Proposal: a library, not a
-   subsystem, so allowed; the same version as `host`.
-10. **One fact in one place for mod authors**: the `watane.js` API and the
-    value encoding belong to `host`, but the agent reads them in the
-    template's `AGENTS.md`. Proposal: `host` exports a `GUIDE` text that the
-    template embeds; until then the template points to host's table and a
-    J1 test catches drift.
-11. **Contract fakes are constant** (host `Fakes`): a fake cannot fail or
-    answer by argument. Proposal: enough for step 1; revisit when a maker
-    needs it.
-
-12. **Pending dependency edits after `add`** (S11-3, dev): pkg rejects an
-    unused provider until the agent pastes its import or subscription line.
-    Traverse `Deps::read` before validating worlds, and check the proposed
-    cycle before reading the provider as a `Mod`. This preserves the fixed
-    pkg interface and reports DEV-S-26 without modifying either folder.
-13. **The fork of `new --from`** (S40, step 6): the sketch ran
-    `gh repo fork` in `new --from`. Resolved with the human: `new --from`
-    only clones and checks (10.4.2), so nothing unverified reaches GitHub;
-    the GitHub fork is made at the derived mod's first `publish --push`
-    (the forks API, not `gh repo fork`, which renames an existing fork),
-    on a branch `watane` that becomes the fork's default (no push meets
-    the fork's `main`), with a new repository and joined history as the
-    fallback (one fork per account, an upstream gone or not on GitHub).
-    Tags are ReleaseRefs, because a fork shares its upstream's tags.
-14. **The distribution must pack the fakes** (step 11): a maker's preview
-    needs `fake-claude`, found beside `watane-dev` (9.1), so the release of
-    `watane-dev` must hold it, and `scripted-responses` for tests of makers.
-    `install/` builds and packs the release; dev does not edit it. Proposal:
-    its build uses `--no-default-features --features fake-claude` (1.1) and
-    packs both programs beside `watane-dev`. Until then `serve` warns
-    `preview.fake_claude_missing`.
-15. **Scripted OpenAI in development previews** (decided, S114, option a):
-    `serve` starts the S111 `scripted-responses` program through the host's
-    separate preview setting (host 19.9). Release hosts and the app's real
-    home have no access to the setting. Tests can still spawn the standalone
-    program and use the debug-only test routing hook. Subsystems do not link `watane-dev`.
-16. **How the host trusts the fake** (step 11): `https-stream` connects to
-    `api.openai.com` and to the judge's origin over TLS, and a preview must
-    run `fake-claude` in place of `claude`. Decided in host 19.9: the host's
-    debug-only `Host::set_test_net` hook (never in a release) maps the
-    two names to the addresses of `scripted-responses` and trusts its
-    `ca_pem`; `Host::set_fake_claude` (`--fake-claude`) names the preview's
-    program. dev holds no seam in the host's production path (14).
-17. **The judge's wire shape** (step 11): the checked provider uses TypeSafe
-    System One (agentic-harness TECHNICAL 10). The fake answers with a `noul`
-    score for each scripted question in `answers`; the provider applies its
-    thresholds to those scores (18.3).
-18. **The fake's hook failure line** (step 11): the line that `claude`
-    writes when a hook callback fails is not in any watane document. 18.2
-    names the line `fake-claude` writes; a probe of stage B against the real
-    `claude` confirms or corrects it.
-
-## 18. The agent layer fakes (step 11)
+## 18. The agent layer fakes
 
 Realises: DEV-F-50, DEV-F-51, DEV-F-52, DEV-F-53
 
@@ -3603,13 +3472,13 @@ a home host always uses its app's consent window.
 
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
-the rules of host 19, which owns the real behaviour (agentic-harness
-`TECHNICAL 4.4, 4.5, 5, 12, 15, 16`); this section says only what each fake
+the rules of host 19, which owns the real behaviour (the agentic-harness
+project's technical specification, sections 4.4, 4.5, 5, 12, 15 and 16); this section says only what each fake
 speaks and records.
 
-> 0.2.0: built in A4. Both programs stay; what they feed changes. The
+> For a 0.2.0 mod, both programs stay; what they feed changes. The
 > stream hub (`stream-sink`, `stream-producer`) and `https-stream` are
-> 0.1.0 only after A4 (S434 1.1); a 0.2.0 mod reaches `scripted-responses`
+> 0.1.0 only (`spec/design/S434.md` 1.1); a 0.2.0 mod reaches `scripted-responses`
 > through `accounts.send` or `wasi:http@0.3` and reads the answer as a body
 > in parts. `scripted-responses` already sends each event as its own write
 > (18.3), so the fake needs no change. The Harness fakes (15.5, 8.1) cover
@@ -3626,8 +3495,8 @@ no credential: `fake-claude` opens no socket, and `scripted-responses` only
 `127.0.0.1` (DEV-F-5). `fake-claude` uses the `claude-codes` types for its
 lines (agentic-harness TECHNICAL 13), so that it and the host read one
 shape: the program builds each line as a `serde_json` value, and its tests
-parse every line with the crate's `ClaudeOutput` (S99), so a shape the
-crate does not read fails there. The `install/` subsystem packs them (question 14).
+parse every line with the crate's `ClaudeOutput`, so a shape the
+crate does not read fails there. The `install/` subsystem packs them.
 
 ### 18.2 `fake-claude`
 
@@ -3685,7 +3554,7 @@ control protocol, as `claude` does:
 | `result` | write the `result` line of a turn, `subtype` and `usage` as given |
 | `idle` | write the line by which `claude` reports itself idle (a turn is over then, not at the first `result`; agentic-harness TECHNICAL 4.5 step 6) |
 | `ask` | write a `can_use_tool` control request with `tool`, `input` and `tool_use_id` (default: a counter), then, with `await: true`, wait for the host's `control_response` and log it |
-| `check` | write a `hook_callback` (PreToolUse) control request, with `await: true` as above; `error: true` writes the line `{"type":"system","subtype":"hook_response","hook_event":"PreToolUse","outcome":"error","tool_use_id":<the check's>}` (the host passes it on unchanged, agentic-harness TECHNICAL 4.5; question 18), `timeout: true` writes nothing more for it and lets the hook's time run out |
+| `check` | write a `hook_callback` (PreToolUse) control request, with `await: true` as above; `error: true` writes the line `{"type":"system","subtype":"hook_response","hook_event":"PreToolUse","outcome":"error","tool_use_id":<the check's>}` (the host passes it on unchanged, agentic-harness TECHNICAL 4.5), `timeout: true` writes nothing more for it and lets the hook's time run out |
 | `cancel` | write a `control_cancel_request` for the `ask` or `check` with that `tool_use_id` |
 | `raw` | write `line` as given, or `hex` as raw bytes, followed by a newline; for a line that is not UTF-8, a duplicate top-level key, or a line that names a watane item type (agentic-harness TECHNICAL 4.5 step 4; what the host does with such lines is an open question of host 18) |
 | `expect-interrupt` | wait for an `interrupt` control request and answer it |
@@ -3693,17 +3562,17 @@ control protocol, as `claude` does:
 | `exit` | exit with `code` (default 0) after flushing |
 | `crash` | kill itself with `SIGKILL`, with nothing flushed |
 | `hang` | stop reading and writing, until the host kills it |
-| `long-turn` | (S100) a turn of `entries` `assistant` messages (default 100), one every `every-ms` (default 0), each with the text `entry <i> ` (from 1) padded with `x` to `bytes` bytes (default 32); then `result` and `idle`. An `interrupt` that arrives during it is answered, the rest is not written, and the turn ends with a `result` of subtype `error_during_execution` and `idle`. A `user` message that arrives during it is kept for the next step |
-| `load` | (S100) the load mode for the stage B budgets (agentic-harness TECHNICAL 17, row B; host 15): without `rate`, `long-turn` with `every-ms` 0 and `bytes` 1024 by default, written in bursts of 64 lines per flush. With `rate: {deltas: 50, entries: 5, bytes: 4096, seconds: N}` (review r1 of S100): for `seconds` (default 10), each second 50 `stream_event` text deltas and 5 finished `assistant` entries of `bytes` text each, spread evenly, whatever the ratio (either count may be 0); an `interrupt` ends it as it ends `long-turn`; then `result` and `idle` |
-| `reply-per-say` | (S100) for each `user` message, up to `turns` (default: until standard input closes): write a `delta` and a `message` with the text `<text><what was said>` (`text` default `you said: `), a `result` and `idle`. An `interrupt` while it waits is answered |
+| `long-turn` | a turn of `entries` `assistant` messages (default 100), one every `every-ms` (default 0), each with the text `entry <i> ` (from 1) padded with `x` to `bytes` bytes (default 32); then `result` and `idle`. An `interrupt` that arrives during it is answered, the rest is not written, and the turn ends with a `result` of subtype `error_during_execution` and `idle`. A `user` message that arrives during it is kept for the next step |
+| `load` | the load mode for the stage B budgets (agentic-harness TECHNICAL 17, row B; host 15): without `rate`, `long-turn` with `every-ms` 0 and `bytes` 1024 by default, written in bursts of 64 lines per flush. With `rate: {deltas: 50, entries: 5, bytes: 4096, seconds: N}`: for `seconds` (default 10), each second 50 `stream_event` text deltas and 5 finished `assistant` entries of `bytes` text each, spread evenly, whatever the ratio (either count may be 0); an `interrupt` ends it as it ends `long-turn`; then `result` and `idle` |
+| `reply-per-say` | for each `user` message, up to `turns` (default: until standard input closes): write a `delta` and a `message` with the text `<text><what was said>` (`text` default `you said: `), a `result` and `idle`. An `interrupt` while it waits is answered |
 
-`ask` with `await: true` resumes on the answer (S100): an allow goes on with the
+`ask` with `await: true` resumes on the answer: an allow goes on with the
 next step; a deny writes a `message` `denied: <message>`, a `result` and `idle`,
 and skips the steps up to the next `expect-user` or `reply-per-say` (the turn
 ended). An `interrupt` that arrives in its place is answered and ends the turn
 the same way (`result` `error_during_execution` and `idle`). A deny ends the turn also at the
 end of the script: the steps up to the next `expect-user` or `reply-per-say`, or to the end, are
-skipped (review r1 of S100). An awaited `ask` or `check` takes only the `control_response`
+skipped. An awaited `ask` or `check` takes only the `control_response`
 whose `request_id` is its own; every wait (`expect-user`, `expect-interrupt`, an awaited ask
 or check) first consumes and logs a `control_response` to an earlier ask or check the fake
 wrote. An `interrupt` that no step awaits is answered and logged, never an
@@ -3798,7 +3667,7 @@ response. Repeated question names keep the last score in the answer map.
 A malformed `plays` entry is reported as a scripted Responses file
 read error, since both origins share one script file.
 The program and
-preview validation use the same `scripted_format::Script` type and refuse unknown fields in the script and its nested objects; a key such as a comment is refused too (since S119). With `--log`, it
+preview validation use the same `scripted_format::Script` type and refuse unknown fields in the script and its nested objects; a key such as a comment is refused too. With `--log`, it
 writes each request it receives as `<dir>/responses/<n>.json` or
 `<dir>/judge/<n>.json` (`n` from 1: `{"method","path","headers","body_b64"}`),
 so a test reads `requests()` and `count()` as the files of the folder.
@@ -3850,7 +3719,7 @@ and resets; `Slow` waits `ms` before its `then`; `Unreadable` answers
 status 200 with a body that is not JSON; `Redirect` answers 307; a test points it at the other origin of the same
 server (or at the judge's own), whose `requests()` or `count()` show that
 the host followed none. `Answers` returns the TypeSafe System One body of
-section 18.3 (question 17).
+section 18.3.
 It checks `expect_key` as the Responses origin checks its token, answers a
 wrong or missing key 401, and records the request, so a test sees that the
 key was added by the host and that the request holds no key of its own.
@@ -3926,7 +3795,7 @@ once. The maker tools offer the fake `claude` instead:
   `env.preview_start` and names the maker's file.
   An unchanged script reuses a live preview. Changing the script or enabling
   or disabling scripted Responses restarts the preview and keeps its data.
-  Released tools lack the scripted server until the distribution packs it (question 14).
+  Released tools lack the scripted server until the distribution packs it.
 - Contract tests (8) do not use the fakes: a contract test fakes the host's
   interfaces by key (8.1), and the agent layer's calls are tested with the
   kernel's own tests.

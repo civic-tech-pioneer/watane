@@ -6,7 +6,7 @@ JSON results are the product: a coding agent reads them and acts alone.
 ## Read in this order
 
 1. `VISION.md` (short), then `FUNCTIONAL.md` (requirements, scenarios).
-2. `TECHNICAL.md`: build stage by stage (section 16).
+2. `TECHNICAL.md`: how each part works today. `NOTES.md` is a record of how it was built.
 3. `../spec/` for the whole; `../pkg/`, `../host/`, `../app/` for the
    items of `TECHNICAL.md` section 14.
 
@@ -15,7 +15,7 @@ JSON results are the product: a coding agent reads them and acts alone.
 ```bash
 scripts/vendor.sh [<out>]               # once: allowlist crates, optional output folder (registry cache or network)
 cargo build
-cargo test                              # stages 0-4
+cargo test                              # the default suite
 cargo build -p watane-host && WATANE_BIN=$PWD/../target/debug/watane cargo test --test it -- --ignored <file>::<name>  # a task's slow tests: only the ones it touched
 cargo build -p watane-host && WATANE_BIN=$PWD/../target/debug/watane cargo test -- --ignored  # the whole slow set: once per slice, by the foreman
 cargo clippy --all-targets --all-features -- -D warnings
@@ -30,8 +30,7 @@ cargo fmt --check                       # the toolchain needs: rustup target add
 - A test never calls the code under test to get its expectation (TECHNICAL 15).
 - Do not redefine a sibling type (`Mod`, `Grant`, `Package`, `Harness`, `Ready`): use it.
 - Keep it lean: no abstraction with one user, no seam "for later".
-- Step 5 (`new --from`, `add --release`) is designed in TECHNICAL 10 (S32); build it only in its stage (16, stage 9).
-- Step 6 (`publish --push`, the fork of `new --from`) is designed in TECHNICAL 10.4 (S40); build it only in its stages (16, stages 10 and 11). git and gh keep the maker's environment; cargo never does.
+- git and gh keep the maker's environment; cargo never does (TECHNICAL 10.4).
 
 ## Reading the specs
 
@@ -49,9 +48,9 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When a sibling is missing
 
-- Follow the "Fake until it exists" column of TECHNICAL 16. Mark each test that needs the sibling `#[ignore = "needs <crate or program>"]`.
+- Fake the sibling until it exists. Mark each test that needs the sibling `#[ignore = "needs <crate or program>"]`.
 - If a sibling gives an item under another name or shape, use the sibling's and update TECHNICAL 14.
-- If you need something no sibling offers, do not build it in dev. Add it to the owner's spec, record it under TECHNICAL 14 and 17, fake it, and go on.
+- If you need something no sibling offers, do not build it in dev. Add it to the owner's spec, record it under TECHNICAL 14 and the story in `NOTES.md`, fake it, and go on.
 
 Find the pins of a requirement by translating `DEV-F-22` to `dev_f_22` and listing both test
 targets with every feature: `cargo test --all-features --test it -- --list | rg 'dev_f_22(_|:|$)'`
