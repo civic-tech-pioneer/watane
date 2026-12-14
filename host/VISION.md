@@ -1,5 +1,8 @@
 # host: vision
 
+`host` is the one place that runs the installed mods together and guards
+every authority they use.
+
 ## Why
 
 Mods are useful only together, and safe only when one party guards every
@@ -8,6 +11,11 @@ The same code runs a preview for a maker and the home of a participant.
 Every call between a page, an agent, a mod and the device crosses `host`,
 and `host` decides each crossing from the grants that the participant
 approved.
+
+## Role
+
+Service provider and enforcer: it runs mods, and it decides every crossing
+between them and the world.
 
 ## Goals served (spec/VISION.md)
 
@@ -19,18 +27,53 @@ approved.
 | V5 Safe by default | Sandbox, linker, origin, broker and toolset boundaries; nothing installs or gets a grant without the confirmation of the participant. |
 | V6 Chosen trust | `host` checks the signature and the package hash of each release, and trusts no web host. |
 
-## Boundaries: what `host` must never become
+## Responsibilities
+
+Each line is held by one capability; the index FUNCTIONAL names it.
+
+- knows the homes, the installed mods, and their links, grants and binds (catalog);
+- decides a plan and does its install, only on the participant's confirmation (catalog);
+- does every run of mod code: sandbox, limits, state, calls and events between mods (runtime);
+- does every crossing from outside the mods: pages, tools, the local API, the confirmation asked of the app (edge);
+- does the work of a mod that lasts beyond one call or reaches outside: streams, timers, consents, HTTPS and accounts (agent);
+- does the running of Claude Code for a mod that holds the grant (claude).
+
+## Where work goes
+
+- Work that one of the lines above covers goes into its capability, and its charter decides the
+  details.
+- Work that spans capabilities goes into the index documents, and only when no single capability
+  can own it.
+- Work that no line covers is either a new capability or it is not `host`'s. It is a new capability
+  only when it guards an authority or runs mod code; otherwise it belongs to the subsystem that
+  owns its object (`spec/TECHNICAL.md`).
+- A capability that keeps needing another's inside is wrongly split: merge them, or move the line.
+
+## Secrets
+
+The engine and how it isolates a mod; how the catalog is stored; the wire
+protocols; how limits are measured.
+
+## Never
 
 - **Never a signer, never a fetcher.** `host` holds no key and reads no
-  channel or package from a network. The caller supplies every package.
-- **Never a compiler.** `host` loads only built components.
-- **Never a window.** `host` asks for a confirmation through a trait. The
-  app answers it in its own process.
+  channel or package from a network: `dist` does. The caller supplies every package.
+- **Never a compiler.** `host` loads only built components: the maker's
+  own toolchain builds them.
+- **Never a window.** `host` asks for a confirmation through a trait: `app`
+  answers it in its own process.
 - **Never a second authority.** No request to the local API, to `/call` or
   to `/mcp` carries authority of its own. In a home, only the confirmation
   of the participant adds a mod or a grant.
 - **Never a store of shared data.** Each mod has private state. Data moves
   between mods only through calls and events that the participant granted.
+- **Never a peer.** `host` does not talk to other machines: `net` and `node` do.
+
+## Collaborators
+
+Relies on `pkg` (what a mod is) and `log` (identities and signatures).
+Relied on by `dev` (the preview), `app` (the home and its approvals) and the
+mods themselves.
 
 ## Success
 
