@@ -1,0 +1,2 @@
+name = "S521 response listener"
+summary = "Receives the sync event emitted by a collect response."

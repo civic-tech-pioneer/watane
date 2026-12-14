@@ -6,6 +6,8 @@ interface api {
 }
 world adv-s502-hold {
   import mods:s466-source/api@0.1.0;
+  import mods:s521-collect/api@0.1.0;
   export mods:s466-source/changes@0.1.0;
+  export mods:s521-collect/changes@0.1.0;
   export api;
 }

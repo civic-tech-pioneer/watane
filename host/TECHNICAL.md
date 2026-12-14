@@ -2323,13 +2323,19 @@ The host awaits a subscriber's task for the first active delivery of a call;
 later deliveries accepted into that busy subscriber's lane do not hold their
 emitting calls. Each subscriber has one worker and receives events in commit
 order; no order is promised across subscribers. The queue lock numbers event
-commits across emitters. A drainer selects the oldest emitter head by this
-number; a later root leaves a foreign job's head to its own drainer and waits.
+commits across emitters. At commit the host records each event's possible
+subscribers by local name and install generation, including disabled or
+ungranted links. A drainer selects the oldest ready emitter head whose possible
+subscribers do not overlap an earlier undelivered head. A later root can
+dispatch a ready foreign job's head before its own. It queues that head into
+subscriber lanes without waiting for a held foreign subscriber.
 Only one drainer dispatches a head to subscriber lanes at a time. An event
 from `state.commit` becomes ready after its state and effects locks release;
 an event at task return becomes ready after that invoke releases its locks.
-Until an earlier head is ready, a later head waits to preserve subscriber
-order. A held subscriber occupies
+An unready head delays a later event only for subscribers that could hear
+both; disjoint subscribers progress. At dispatch, the host rechecks the
+current link, grant, enabled state and install generation, so a replacement at
+the same local name never inherits an old event. A held subscriber occupies
 only its own lane, so other subscribers and later emitting calls progress.
 Each lane holds at most 256 waiting deliveries, and the host runs at most 256
 subscriber workers. When a lane is full or no worker can start, the host drops
@@ -2340,9 +2346,11 @@ this prevents a subscription that emits to the same emitter from forming a
 wait cycle (S434 2.2). S502: a detached task's commit after its root call has
 finished is queued to a background drainer for its emitter. At most one such
 thread runs per emitter. A background drainer takes any ready queue head,
-regardless of emitter or job, and exits when no head is ready; a later commit
-starts it again. A nested provider's committed events become ready when that
-provider invoke releases its locks, even if the calling subscriber remains
+regardless of emitter or job. If no head can dispatch yet, it waits for the
+readiness notification and tries again. It exits only
+after the event queues are empty; a later detached commit starts it again.
+A nested provider's or collect responder's committed events become ready when
+that invoke releases its locks, even if the calling subscriber remains
 active. Readiness is scoped to the invoke, so overlapping nested invokes do
 not release each other's events. Subscriber workers revisit ready events after
 each delivery. No delivery has a timeout.
