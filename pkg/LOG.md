@@ -2,6 +2,10 @@
 
 Newest entries first; records explain changes, while TECHNICAL holds the contract.
 
+## 2026-12-14: adopted by spec-adopt
+
+Merlijn approved rolling the spec structure out to every watane subsystem and mod (thread "Restructure watane project, pkg, log, dist, install specs"). `factory/config.toml` gains `[spec]` with levels, subsystems and records (`S[0-9]{3}`, the slice ids); spec-lint findings are errors from here on.
+
 ## 2026-12-09: review round 1 pipe payload admission
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
