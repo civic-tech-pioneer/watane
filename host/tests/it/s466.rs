@@ -8,6 +8,85 @@ use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 
 static DETACHED_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[tokio::test]
+async fn adv_s502_held_nested_chain_stalls_provider_events() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s466-source"),
+            fixture("adv-s502-hold"),
+            fixture("s466-listener"),
+        ],
+        0,
+    )
+    .unwrap();
+    let source = LocalName::parse("s466-source").unwrap();
+    let hold = LocalName::parse("adv-s502-hold").unwrap();
+    let listener = LocalName::parse("s466-listener").unwrap();
+    let first_host = std::sync::Arc::clone(&host);
+    let first_source = source.clone();
+    let first = tokio::spawn(async move {
+        first_host
+            .call_async(
+                Caller::Page,
+                first_source,
+                "api.emit".into(),
+                json!({"value": 11}),
+            )
+            .await
+    });
+    let entered = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    hold.clone(),
+                    "api.entered".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        entered.is_ok(),
+        "held subscriber never entered its nested emit"
+    );
+    assert!(
+        !first.is_finished(),
+        "the held delivery unexpectedly returned"
+    );
+    let second = tokio::time::timeout(
+        Duration::from_secs(5),
+        host.call_async(
+            Caller::Page,
+            source,
+            "api.emit".into(),
+            json!({"value": 12}),
+        ),
+    )
+    .await
+    .expect("held subscriber stalled a later provider emit")
+    .unwrap();
+    assert_eq!(second, json!(12));
+    let heard = host
+        .call_async(Caller::Page, listener, "api.heard".into(), json!(null))
+        .await
+        .unwrap();
+    assert!(
+        heard.as_array().unwrap().contains(&json!(12)),
+        "other subscriber missed the later event: {heard}"
+    );
+    first.abort();
+}
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
