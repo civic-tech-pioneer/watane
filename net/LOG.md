@@ -2,6 +2,15 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-14: history out, split check, charter in template form
+
+The human (Merlijn): "every unit (project, subsystem, capability) has its own VISION, governed by its parent's"; "no version history in documents (git holds it)".
+
+- records moved to NOTES.md: TECHNICAL 9 (build plan with the N1 to N4 build notes), TECHNICAL 12 (questions, all answered; each answer is stated in the section it names), two "known test limit" notes.
+- build stage names (N1 to N4, D1, step 8), slice ids and issue numbers removed from the contracts; "until then" written as "until it stores the newer list".
+- split check: none (coupling: the device list, the class and the allowance are read by every protocol, pairing, sync and serving alike; complexity: one slice reads net whole).
+- proposed for VISION: the charter rewritten into the template (statement, Role, Responsibilities, Secrets, Never with ids net:VB1 to net:VB7, Collaborators); answer pending.
+
 ## 2026-12-14: adopted by spec-adopt
 
 The human (Merlijn): "It's fine to try it as a pilot, ... if it's successful, we should implement it across everything."
