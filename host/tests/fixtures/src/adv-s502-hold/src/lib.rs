@@ -28,14 +28,4 @@ impl exports::mods::s466_source::changes::Guest for Guest {
         Ok(())
     }
 }
-impl exports::mods::s521_collect::changes::Guest for Guest {
-    async fn counted(_value: u32) -> Result<(), watane::host::refusal::Code> {
-        assert_eq!(mods::s521_collect::api::collect().await, 1);
-        ENTERED.store(true, Ordering::Release);
-        while !RELEASE.load(Ordering::Acquire) {
-            yield_async().await;
-        }
-        Ok(())
-    }
-}
- export!(Guest);
+export!(Guest);
