@@ -19,6 +19,12 @@ impl exports::mods::s524_holder::api::Guest for Holder {
         *HELD.lock().unwrap() = Some(counter);
         value
     }
+    async fn read_slow() -> u32 {
+        let counter = HELD.lock().unwrap().take().expect("counter missing");
+        let value = counter.get_slow().await;
+        *HELD.lock().unwrap() = Some(counter);
+        value
+    }
     async fn read_checked() -> bool {
         let counter = HELD.lock().unwrap().take().expect("counter missing");
         let gone = matches!(

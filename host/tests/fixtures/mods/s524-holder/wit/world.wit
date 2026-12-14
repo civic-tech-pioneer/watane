@@ -3,6 +3,7 @@ interface api {
   receive: async func() -> u32;
   hold: async func();
   read: async func() -> u32;
+  read-slow: async func() -> u32;
   read-checked: async func() -> bool;
   empty: async func() -> bool;
   release: async func();

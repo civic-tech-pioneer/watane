@@ -12,12 +12,102 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s524_withdraw_waits_for_in_flight_object_method() {
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+    let home = tempfile::tempdir().unwrap();
+    let host = Arc::new(Host::open(home.path(), Mode::Preview, Limits::default()).unwrap());
+    host.install_folders(
+        &[
+            fixture("s524-observer"),
+            fixture("s524-maker"),
+            fixture("s524-sink"),
+            fixture("s524-holder"),
+        ],
+        0,
+    )
+    .unwrap();
+    let holder = LocalName::parse("s524-holder").unwrap();
+    let observer = LocalName::parse("s524-observer").unwrap();
+    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
+        .await
+        .unwrap();
+    let grant = host
+        .get(&holder)
+        .unwrap()
+        .grants
+        .into_iter()
+        .find(|state| matches!(state.grant, Grant::Call { .. }))
+        .unwrap()
+        .grant;
+    let calling = Arc::clone(&host);
+    let calling_holder = holder.clone();
+    let in_flight = tokio::spawn(async move {
+        calling
+            .call_async(
+                Caller::Page,
+                calling_holder,
+                "api.read-slow".into(),
+                json!(null),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    observer.clone(),
+                    "api.count".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(1)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let withdrawing = Arc::clone(&host);
+    let withdrawing_holder = holder.clone();
+    let withdraw = std::thread::spawn(move || {
+        started_tx.send(()).unwrap();
+        withdrawing.revoke(&withdrawing_holder, &grant).unwrap();
+        done_tx.send(()).unwrap();
+    });
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+    assert_eq!(in_flight.await.unwrap().unwrap(), json!(11));
+    done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    withdraw.join().unwrap();
+    assert_eq!(
+        host.call_async(Caller::Page, holder, "api.read-checked".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        host.call_async(Caller::Page, observer, "api.count".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(1)
+    );
+}
+
 #[tokio::test]
 async fn s524_last_standin_drop_completes_maker_destructor() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),
@@ -87,6 +177,7 @@ async fn s524_withdrawn_creation_grant_traps_holder_and_restarts_it() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),
@@ -148,6 +239,7 @@ async fn s524_disabled_maker_returns_gone_then_plain_method_traps() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),
@@ -204,6 +296,7 @@ async fn s524_removed_maker_returns_gone_then_plain_method_traps() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),
@@ -249,6 +342,7 @@ async fn s524_maker_returns_standin_to_holder() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),
@@ -274,6 +368,7 @@ async fn s524_holder_moves_counter_to_sink_without_sink_maker_grant() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
         &[
+            fixture("s524-observer"),
             fixture("s524-maker"),
             fixture("s524-sink"),
             fixture("s524-holder"),

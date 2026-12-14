@@ -15,6 +15,11 @@ impl GuestCounter for Counter {
     async fn get_checked(&self) -> Result<u32, exports::mods::s524_maker::api::GoneError> {
         Ok(self.0)
     }
+    async fn get_slow(&self) -> u32 {
+        mods::s524_observer::api::entered().await;
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        self.0
+    }
 }
 struct Maker;
 impl Guest for Maker {
@@ -26,7 +31,9 @@ impl Guest for Maker {
         CounterRes::new(Counter(start))
     }
     async fn make_nested(start: u32) -> Vec<Bundle> {
-        vec![Bundle { item: CounterRes::new(Counter(start)) }]
+        vec![Bundle {
+            item: CounterRes::new(Counter(start)),
+        }]
     }
 }
 export!(Maker);
