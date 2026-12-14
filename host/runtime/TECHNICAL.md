@@ -259,7 +259,7 @@ wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
 The long-lived store and per-mod driver below are for 0.2.0 mods.
 
-**0.2.0 duration** (S434 2.1 and 2.2, I2). There is still no fuel or
+**0.2.0 duration** (I2). There is still no fuel or
 wall-time limit. One thread drives each running store under `run_concurrent`:
 no shared executor and no epoch yields (`spec/design/A1.md`, fairness row). So
 a spinning call in one mod does not stall the calls of another mod. Disable and
@@ -352,7 +352,7 @@ Step 11 adds the interfaces `streams`, `claude-types`, `claude-code`,
 `timer-sink` to this package, written in 19.1; the `grant` variant above
 gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
 
-`delete` is a proposal to spec §4 (section 18). `manage` (step 10,
+`delete` is a proposal to spec §4. `manage` (step 10,
 S73) is 6.10. It joins the package at `0.1.0`: an interface added to a
 package that mods already copy changes no import of an existing mod,
 and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
@@ -540,11 +540,11 @@ A nested call (the `func_new` of a call import of consumer C):
    error keeps its `CallError` (6.7).
 
 The writes of P commit when P's call succeeds, even if C fails later
-(section 18).
+
 
 > For a 0.2.0 mod, the 0.2.0 call algorithm below holds; the algorithm above, with one call at a time per mod, is for a 0.1.0 mod.
 
-**0.2.0 call algorithm** (S434 2.2 and 2.3; I2, C2). Steps 1 to 3 of the
+**0.2.0 call algorithm** (I2, C2). Steps 1 to 3 of the
 top-level call stay (a host-only export is now `timer-sink` alone). Then:
 
 1. **A task for each call.** The mod has one long-lived instance, started at its
@@ -924,7 +924,7 @@ One redb database at `state/state.redb`.
 | `sessions` | `&str` a Claude Code session id, as `system/init` reports it (19.3, Folders, "Sessions are the origin client's") | `&str`: the identity of the origin client whose run reported it; not counted in `sizes` |
 
 `<id>` is the first 32 hex chars of `blake3(identity)`. State follows the
-identity, not the local name (section 18).
+identity, not the local name.
 
 A transaction lives for one invoke of one mod:
 - It has an overlay `BTreeMap<String, Option<Vec<u8>>>` (`None` = deleted)

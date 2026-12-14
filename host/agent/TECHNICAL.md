@@ -43,7 +43,7 @@ call that opened the stream, job or timer; for an event delivery (9.2), and
 for a collect answer (9.4) and every call nested in it, the subscriber
 itself, never the emitter or the collector: the participant, not the
 emitter, chooses the subscribers (F-RUN-6), so authority does not travel
-along a subscription. The host carries it with the chain, by the
+along a subscription (S61). The host carries it with the chain, by the
 mod's identity (pkg 4.1), not its local name. A *request* is a function with
 an outside effect (19.6).
 
@@ -63,7 +63,7 @@ request records the origin client of the call that made it, at that call:
 inside a collect (9.4) that is the subscriber, and the collector's own later
 requests keep the collector's origin client. Disabling or removing a
 mod ends every stream and closes every handle whose origin client it is
-(`gone`), whoever the producer and consumer are.
+(`gone`), whoever the producer and consumer are (S62).
 
 ### 19.1 Interfaces
 
@@ -541,7 +541,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   `Proxy-*`, `OpenAI-Organization`, `OpenAI-Project`, `ChatGPT-Account-Id`,
   their names compared without case (`host`, `AUTHORIZATION`, `proxy-authorization`),
   and any name that is not an HTTP token (a leading `:` pseudo-header, white
-  space, a control character): `forbidden-header(<name as the mod wrote it>)`. A4 adds the
+  space, a control character): `forbidden-header(<name as the mod wrote it>)` (S64). A4 adds the
   names that the host's client sets or frames itself, which a mod could use to smuggle a
   second request or an encoding it cannot read: `Content-Length`, `Transfer-Encoding`,
   `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer` and `Accept-Encoding` (the host sends
@@ -593,7 +593,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   or project, while the request still refuses mod-supplied authorization and cookie headers.
   A request body can start work at OpenAI that continues after withdrawal or sign-out and
   uses the participant's plan (spec/TECHNICAL.md 6).
-- **Account `judge`** (N10, the human). The host keeps the judge's
+- **Account `judge`** (N10). The host keeps the judge's
   key as an account `judge`, as it keeps the OpenAI tokens. The participant
   enters the key and the judge's origin (`https://host[:port]`) in the app, on
   the manager page of that checked provider (app 19.4).
@@ -752,7 +752,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   longer decode) before Authority at the run decides: the tool still does not run, but a job's
   item carries that error's code instead of `unknown-tool`, and `tools/call` answers it instead
   of `-32602`.
-- **Limits** (decided by S103's foreman; host-internal, cheap to undo). At most 32 live
+- **Limits** (host-internal, cheap to undo). At most 32 live
   handles per (origin client, opening mod); an `open` past it fails `not-granted` (no new WIT
   case). At most one consent question waits per (origin client, toolset): a later `open` that
   needs the same toolset waits on that answer instead of asking again, so a looping mod
@@ -779,12 +779,12 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   update adds a function, a `set_toolset` that adds an entry) is left out of `describe`, is `unknown-tool` at `call` and
   is not listed on `/mcp/agent`, until a later `open` of that toolset asks
   the consent again with the whole current list; `Granted` then replaces the
-  stored list. A name alone does not show that its mod changed: a mod
+  stored list (S65). A name alone does not show that its mod changed: a mod
   that gains `Manage` keeps its function names, and a different mod installed
   under a removed mod's local name has the same names. So `remove` and a
   `grant` of `Manage` drop that mod's names from every stored list (4.4), and
   its functions are asked again like gained ones.
-  A question that waits across such a change does not undo it (S103's adversary):
+  A question that waits across such a change does not undo it:
   the host notes a drop counter when it builds the question's list, and at
   `Granted` it leaves out of the stored list, under the catalog lock that writes it, the
   names of each mod whose names a `remove`, a `grant` of `Manage` or an update that grants
@@ -808,7 +808,7 @@ change can falsify stay, as the fences of 6.6 step 6, made where the effect land
 the timer origin. A different origin through the same middle mod can test input
 guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
 
-**Not protected (#645):** a nested provider trap during durable
+**Not protected:** a nested provider trap during durable
 replay can leave the caller's refused import parked, so a later call to the same
 instance may wait without a bound: after `answer_or_park` parks the import,
 `AsyncInstances::answer_blocking` waits at `blocking_recv` with no deadline.

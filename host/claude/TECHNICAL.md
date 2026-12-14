@@ -98,7 +98,7 @@ line continues the key above it and may not contain `:`; any other line is
 refused. Every character is printable ASCII (space to `~`). Each refusal
 names its reason.
 
-**Grants and tools** (N1, the human, 2026-11-20: two grants):
+**Grants and tools** (N1, two grants):
 
 The host requires Claude Code 2.1.330 or later for the shell boundary; CI
 pins 2.1.330 and probes its read and WebFetch rules. A version bump must rerun
@@ -190,7 +190,7 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 
 S404 closes A3.2: install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
 
-**Protected reads** (Q42 closed by S220, Q41: the third rule resolves symlinks). A file in the participant's home folder is as
+**Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the
 stream reads whatever the agent prints; so the workspace refusals below do
 not keep a credential from a mod on their own. Three rules do:
@@ -259,7 +259,7 @@ not keep a credential from a mod on their own. Three rules do:
   line, so no turn would end, step 6), and
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
-  the version probe and the session process (Q39 b).
+  the version probe and the session process.
 - MCP: with an `agent-handle`, `{"mcpServers":{"watane":{"type":"http","url":"http://localhost:<port>/mcp/agent","headers":{"Authorization":"Bearer <token>"}}}}`
   written to a pipe that the child inherits as fd 3 (19.5 for the token); the run adds
   `--mcp-config=/dev/fd/3`. The crate forbids `unsafe`, so the pipe comes in as the child's stderr and
@@ -304,18 +304,18 @@ not keep a credential from a mod on their own. Three rules do:
    `statusline-setup`, `Explore`, `Plan`, `claude-code-guide`, `claude`, `fork`, `worker`,
    `comment-thread-analyst`, `web-fetch` (`src/agent/claude/init.rs`). Fail-closed: a user's or a
    project's agent, or a built-in one that a later version adds, is `mismatch(agents)`
-   until it is named here (validator of S99).
+   until it is named here.
 4. Then each stdout line becomes an item:
 
 | Line | Item |
 |---|---|
 | `control_request` `can_use_tool` | `{"type":"ask","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
 | `control_request` `hook_callback` (PreToolUse) | `{"type":"check","id":<host id>,"tool_use_id":<the request's>,"tool":…,"input":…,"expires-at":<ms>}` |
-|  | An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path` (S100's third adversary pass); an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (S100's fourth pass: `claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15; the H2 wire form, agreed by the deputy on PR #15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
-|  | (S100's foreman) The host id is a decimal counter from `"1"` per stream, one count for asks and checks. An ask's `tool` and `input` are the request's `tool_name` and `input`; a check's are its `input.tool_name` and `input.tool_input`; `tool_use_id` is the request's `tool_use_id` for both. A `tool` that is not a string or an `input` that is not an object is answered deny at once and pushes nothing, as a missing `tool_use_id` is |
+|  | An `ask` or a `check` of `Read`, `Glob`, `Grep`, `Edit`, `Write` or `NotebookEdit` also carries `"path":"<absolute path>"` after `input`: its path input (absent: the working folder) resolved as the third rule of Protected reads resolves it (symlinks resolved), taken from the key that tool reads (`Read`, `Edit`, `Write`: `file_path`; `Glob`, `Grep`: `path`; `NotebookEdit`: `notebook_path`); an input that also holds another of those keys gives no `path`; an absent key means the working folder only for `Glob` and `Grep`, and gives no `path` for the other four (S100's fourth pass: `claude` refuses those inputs, so a workspace-wide scope must not be offered), so the kernel can scope a session allow before it answers (agentic-harness TECHNICAL 9.6 and 15; the H2 wire form, agreed by the deputy on PR #15); a path the host cannot resolve, or that the rule refuses, gives no `path` key. `input` stays as `claude` sent it |
+|  | The host id is a decimal counter from `"1"` per stream, one count for asks and checks. An ask's `tool` and `input` are the request's `tool_name` and `input`; a check's are its `input.tool_name` and `input.tool_input`; `tool_use_id` is the request's `tool_use_id` for both. A `tool` that is not a string or an `input` that is not an object is answered deny at once and pushes nothing, as a missing `tool_use_id` is |
 | a line whose top-level `type` is a watane item type that can share the stream: `ask`, `check`, `ask-resolved`, `initialized`, `wrapped`, `consent-pending`, and the checked provider's `verdict` and `checking` | never passed through (option 1): the line goes on the stream as `{"type":"wrapped","line":"<the line as a JSON string>"}`, so that no `claude` line can pass as a host item |
 | a line that is not UTF-8, is not one JSON object, or has a duplicate top-level key | `{"type":"wrapped","line":"<the line as a JSON string>"}`, the bytes decoded with U+FFFD for the invalid ones |
-| `control_cancel_request` | never pushed. When its `request_id` is that of an open ask or check, the host closes it with `ask-resolved {by: cancelled}`; any other cancel does nothing (S100's foreman) |
+| `control_cancel_request` | never pushed. When its `request_id` is that of an open ask or check, the host closes it with `ask-resolved {by: cancelled}`; any other cancel does nothing |
 | any other line | the line unchanged |
 
    `expires-at` is on the host's clock: for an ask, the push time plus 10
@@ -341,11 +341,11 @@ not keep a credential from a mod on their own. Three rules do:
 
 | Operation | Written | Rule |
 |---|---|---|
-| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone |
+| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
 | `compact` | a `user` message `/compact` | – |
 | `answer` to an ask | `control_response` `{behavior: allow, updatedInput}` or `{behavior: deny, message}` | `none` refused `not-allowed-here`; `allow(none)` sends the original input; a changed input only for `AskUserQuestion` and `ExitPlanMode`, else refused `not-allowed-here` |
 | `answer` to a check | `{}` for `none`; `{hookSpecificOutput: {hookEventName: PreToolUse, permissionDecision: deny, permissionDecisionReason}}` for `deny` | `allow` refused `not-allowed-here` |
-| `interrupt` | `control_request` `interrupt` | first, a deny (`message` `interrupted`) for each open ask of the stream, nothing for an open check; each open ask and check then closes with `ask-resolved {by: cancelled}`, in the order they were pushed, before the stream's next item (S100's foreman) |
+| `interrupt` | `control_request` `interrupt` | first, a deny (`message` `interrupted`) for each open ask of the stream, nothing for an open check; each open ask and check then closes with `ask-resolved {by: cancelled}`, in the order they were pushed, before the stream's next item |
 
    An ask the host has not had answered at its `expires-at` is denied (written
    as the deny above) and closes with `ask-resolved {by: expired}`. A check
@@ -412,7 +412,7 @@ not keep a credential from a mod on their own. Three rules do:
    the check as soon as it can take the gate (holding no other lock first), so a
    drained stream's producer is woken within that wait, never only at the
    holder chain's end (validator). A close and a chain's end
-   (commit or rollback) run that check for the waiting producers (review r5 and r6). The input an open ask or check keeps is held as the bytes of its JSON
+   (commit or rollback) run that check for the waiting producers. The input an open ask or check keeps is held as the bytes of its JSON
    text, not as a parsed value, and counted by that length, so the count is what
    the host holds; it is parsed again when needed. When `claude` exits,
    the waiter kills what is left of its group while the exited process is not yet
@@ -544,7 +544,7 @@ checks of the table above are made at the call.
     the table holds for another identity is refused the same way. `remove` of an
     identity deletes its rows.
   - Whether one session can read another's scratch or run folder is section
-    18, Q40, still open. Mods see only ids, so moving the folders (Q40 b)
+    18, Q40, still open. Mods see only ids, so moving the folders
     changes no interface.
 - Picked workspace: canonical, symlinks resolved. Refused: `/`, the home
   folder, the watane home and its ancestors, `~/.claude`, `~/.codex`, `~/.ssh`,
