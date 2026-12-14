@@ -1479,8 +1479,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    resolves; they never stay pending.
    S502's admitted nested-call regression observes both answers promptly when
    its caller drops the import. A cancelled callee and its spawned tasks share
-   the cancelled group and cannot write state. The caller or a later independent
-   call can release state it owns; attitudes#137 (S507) owns that follow-up.
+   the cancelled group and cannot write state. The caller can arrange cleanup;
+   a later independent call of the callee can release its state (attitudes#137, S507).
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
