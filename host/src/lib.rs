@@ -958,11 +958,23 @@ impl Host {
                 });
             }
         }
-        let installed = self
-            .catalog
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .commit(self.home(), plan, withhold, self.is_preview())?;
+        let (installed, drains) = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let installed = catalog.commit(self.home(), plan, withhold, self.is_preview())?;
+            let mut relay = self
+                .async_instances
+                .relay()
+                .lock()
+                .expect("relay lock poisoned");
+            let drains = updated
+                .iter()
+                .map(|(identity, _)| relay.withdraw_maker(identity))
+                .collect::<Vec<_>>();
+            (installed, drains)
+        };
+        for drain in drains {
+            drain.wait();
+        }
         for local in &revived {
             if let Some(identity) = self.get(local).map(|m| m.identity) {
                 self.call_interrupts
@@ -1073,11 +1085,27 @@ impl Host {
         Ok(())
     }
     pub fn disable(&self, local: &LocalName) -> Result<(), HostError> {
-        let identity = self.get(local).map(|m| m.identity);
-        self.change_mod(local, |m| {
+        let (identity, drain) = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let mut next = catalog.clone();
+            let m = next
+                .mods
+                .iter_mut()
+                .find(|m| &m.local == local)
+                .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
             m.enabled = false;
-            Ok(())
-        })?;
+            let identity = m.identity.clone();
+            next.save(self.home())?;
+            *catalog = next;
+            let drain = self
+                .async_instances
+                .relay()
+                .lock()
+                .expect("relay lock poisoned")
+                .withdraw_maker(&identity);
+            (Some(identity), drain)
+        };
+        drain.wait();
         if let Some(identity) = identity {
             self.interrupt_calls(&identity);
             self.hub.end_mod(&identity);
@@ -1259,6 +1287,7 @@ impl Host {
         // this order). The catalog lock is kept until the data is deleted, so a plan that sees
         // the new generation never finds the data (4.2 step 6, 4.4).
         let mut held = None;
+        let mut maker_drain = None;
         let mut change = || -> Result<(), HostError> {
             let mut catalog = self
                 .catalog
@@ -1295,6 +1324,13 @@ impl Host {
             next.relink(self.home(), self.is_preview())?;
             next.save_removed(self.home())?;
             *catalog = next;
+            maker_drain = Some(
+                self.async_instances
+                    .relay()
+                    .lock()
+                    .expect("relay lock poisoned")
+                    .withdraw_maker(&identity),
+            );
             held = Some(catalog);
             Ok(())
         };
@@ -1306,6 +1342,9 @@ impl Host {
             Ok(())
         };
         drop(held);
+        if let Some(drain) = maker_drain {
+            drain.wait();
+        }
         // What protects authority runs first and does not depend on the folder: the streams
         // end, the timers that carry the removed mod are rewritten (4.4, 19.6). A failure is
         // reported at the end; the folder goes last.

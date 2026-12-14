@@ -156,6 +156,23 @@ impl Relay {
         }
         Drain(flights)
     }
+    /// Fence every object made by this identity while admission is excluded by
+    /// the catalog lock. The caller waits on the returned drain after unlocking.
+    pub(crate) fn withdraw_maker(&mut self, maker: &str) -> Drain {
+        let mut flights = Vec::new();
+        for entry in self
+            .entries
+            .values_mut()
+            .filter(|entry| entry.maker == maker)
+        {
+            entry.generation = entry
+                .generation
+                .checked_add(1)
+                .expect("relay generation overflow");
+            flights.push(Arc::clone(&entry.flights));
+        }
+        Drain(flights)
+    }
     pub(crate) fn record_origin(
         &mut self,
         value: &Wire,
@@ -521,6 +538,39 @@ mod tests {
             done_tx.send(()).unwrap();
         });
         started_rx.recv().unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn s524_maker_fence_waits_and_refuses_new_methods() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let flight = relay.admit_method(&wire).unwrap();
+        let drain = relay.withdraw_maker("maker");
+        assert!(relay.admit_method(&wire).is_err());
+        assert!(relay.method_maker(&wire).is_err());
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
         assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
         drop(flight);
         done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
