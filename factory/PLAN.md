@@ -62,6 +62,15 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
+### S535: watane-dev answers makers plainly, and changed requirements are re-checked (#757 #784 #782 #690 #684 #756 #669)
+Upkeep lane (exempt from the size rule), beside S524. Builder Codex, reviewer Claude. Sketched 2026-12-15 by Deputy Scissors, without its own spec-check (fixes code and tests to the spec as written). The remaining flakes (#741 #739 #585 #583 #552 #524) are left: S532 found no in-scope fix for them; the host ones wait for S524. #759 (release lint scope) is a security question, not in this slice.
+1. #757: the `dev/durable` "origin ambiguous" path records a terminal result or wakes its waiters with an error, so a waiter that registers late is woken; a test shows it.
+2. #756 and #669: `watane-dev doctor` names each missing build target in its text with the `rustup target add` line for it, and names the target `watane-dev test` needs for the mod's world (`wasm32-wasip3` for a 0.2.0 mod).
+3. #690 and #684: a subscription's `err(conflict)` on the real host leaves a line a maker can read on stderr; `watane-dev add` of a 0.1.0 provider into a 0.2.0 mod does not answer a bare `ok: true` with no imports added; `watane-dev test` names the subscriber mismatch it found (each per the issue); a test names DEV-F-6's async-outlet clause.
+4. #784, #782: each listed id (DEV-F-12, DEV-F-13, DEV-F-21, DEV-F-25, F-RUN-7, F-RUN-10) is checked against its current FUNCTIONAL words, a test names it, and an id with no behaviour behind it is reported on its issue (`Refs`).
+- Touches: `dev/src/` (doctor, durable, add, test), `dev/tests/it/`, and tests elsewhere only to name an id. Must not edit S524's files (`app/src/configuration.rs`, `confirm.rs`, `consent.rs`, `app/ui/consent.js`, `dev/src/bin/fake-watane.rs`, `host/`, `pkg/`); a cause there is reported on the issue instead.
+- Protects: *core*. PR body: `Fixes #<n>` for each issue done, `Refs #<n>` for each done only in part.
+
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 done (#525), S432 done (#547): done (2026-12-09).
 Part, verbatim: "the host surface for ST7a: a mod can be granted the host's environment variables under a stated prefix, never a variable the host itself uses (D22, F-VAULT-5); a calling mod can state a request scope for an interface it calls, which the participant sees and grants or withholds together with the call grant, and the provider reads, for each call, the scope approved for that caller, empty when none (D23, F-VAULT-4); each shown at install and in the manager, withdrawable; a preview gets fixture variables and a fixture scope. watane treats the scope as opaque and holds no vault semantics. Requirements: F-VAULT-4, F-VAULT-5"
