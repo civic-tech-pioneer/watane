@@ -488,7 +488,7 @@ impl Durable {
                 if let Some(result) = head.result {
                     // This failure has no captured origin to authorize against. It
                     // contains no workflow output, and a late join must finish too.
-                    let ambiguous = matches!(&result, Err(Failure::Failed(message)) if message == "origin ambiguous");
+                    let ambiguous = head.origin.is_none();
                     let origin = if ambiguous {
                         None
                     } else {
@@ -657,6 +657,15 @@ impl Durable {
                     return Err(error);
                 }
             };
+            if head.result.is_some() {
+                let result = if head.origin.is_none_or(|saved| saved == origin) {
+                    Ok(())
+                } else {
+                    Err(Failure::NotYours)
+                };
+                let _ = answer.send(result);
+                return Ok(Fire::Ended);
+            }
             if head.origin.is_none() {
                 self.checks.lock().expect("durable map poisoned").insert(
                     timer.to_owned(),
@@ -762,7 +771,15 @@ impl Durable {
                     head.status = Status::Failed("origin ambiguous".into());
                     head.result = Some(Err(Failure::Failed("origin ambiguous".into())));
                     write_head(self.io.as_ref(), key, &head)?;
-                    self.io.cancel_timer(&timer_key(key))
+                    if let Some(retention) = self
+                        .registry
+                        .version(&head.workflow, &head.version)
+                        .and_then(|registration| registration.retention)
+                    {
+                        self.io.after(&timer_key(key), retention)
+                    } else {
+                        self.io.cancel_timer(&timer_key(key))
+                    }
                 })?;
                 let failure = Failure::Failed("origin ambiguous".into());
                 self.notify(key, Err(failure.clone()));
@@ -2149,5 +2166,97 @@ mod tests {
             engine.status("review", "one", "middle").unwrap(),
             Some(Status::Failed("origin ambiguous".into()))
         );
+    }
+
+    #[test]
+    fn dev_f_58_cancel_after_ambiguous_failure_finishes() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "host")).unwrap());
+        let key = run_key("review", "host", "one");
+        *io.origin.borrow_mut() = Some("workflow-mod".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        let mut cancel = Box::pin(engine.cancel("review", "one", "host"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(Pin::as_mut(&mut cancel).poll(&mut cx).is_pending());
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        assert!(matches!(
+            Pin::as_mut(&mut cancel).poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+    }
+
+    #[test]
+    fn dev_f_58_ambiguous_failure_respects_forget_after() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "short",
+            "v1",
+            |_wf: Workflow, input: u32| async move { Ok::<u32, Failure>(input + 1) },
+        )
+        .forget_after(Duration::from_secs(30));
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("short", "one", b"1", "host")).unwrap());
+        let key = run_key("short", "host", "one");
+        *io.origin.borrow_mut() = Some("workflow-mod".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer_key(&key)),
+            Some(&Duration::from_secs(30))
+        );
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(engine.status("short", "one", "host").unwrap(), None);
+    }
+
+    #[test]
+    fn dev_f_58_failure_text_cannot_bypass_captured_origin() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "failed",
+            "v1",
+            |_wf: Workflow, _input: u32| async move {
+                Err::<u32, Failure>(Failure::Failed("origin ambiguous".into()))
+            },
+        );
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("failed", "one", b"1", "owner")).unwrap());
+        let key = run_key("failed", "owner", "one");
+        *io.origin.borrow_mut() = Some("first".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert!(
+            matches!(block_on(engine.run(&key)), Err(Failure::Failed(message)) if message == "origin ambiguous")
+        );
+        *io.origin.borrow_mut() = Some("second".into());
+        assert!(matches!(
+            block_on(engine.start("failed", "one", b"1", "owner")),
+            Err(Failure::NotYours)
+        ));
     }
 }

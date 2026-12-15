@@ -853,6 +853,27 @@ fn run_in_dir(
             }),
         Command::Test { .. } => {
             let mut tested = test_with(&dir, &args);
+            if tested.ok {
+                let links = (|| {
+                    let root = dir.canonicalize().map_err(Problem::internal)?;
+                    let order = deps::local_order(&root)?;
+                    for provider in order.iter().filter(|provider| *provider != &root) {
+                        if !provider.join("logic.wasm").is_file() {
+                            let built = test(provider);
+                            if !built.ok {
+                                return Err(built.errors.into_iter().next().unwrap_or_else(||
+                                    Problem::new(crate::outcome::Code::HostRefused, "local provider did not build")
+                                ));
+                            }
+                        }
+                    }
+                    check_local_links(&root, &order)
+                })();
+                if let Err(problem) = links {
+                    tested.next = problem.fix.clone();
+                    tested = tested.fail(vec![problem]);
+                }
+            }
             end_prose_in_rerun(&mut tested.errors, &mut tested.next, &format!("watane-dev test --json{args}"));
             return tested;
         }
@@ -890,6 +911,12 @@ fn run_in_dir(
             .and_then(|report| serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)]))
             .inspect(|report| {
                 outcome.dir = dir.canonicalize().ok();
+                if report.get("wit_dir").is_none() {
+                    outcome.warnings.push(Problem::new(
+                        crate::outcome::Code::ModProviderPreviewOnly,
+                        "This 0.1.0 provider can run beside the 0.2.0 mod in preview, but its interfaces cannot be imported into the mod",
+                    ));
+                }
                 outcome.next = Some(if report.get("wit_dir").is_none() {
                     format!("This local 0.1.0 provider is previewed beside the mod and cannot be called from it; run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 } else {
@@ -1155,7 +1182,7 @@ fn test_local(dir: &Path) -> Outcome {
         Err(e) => return Outcome::new("test", Some(dir.to_path_buf())).fail(vec![e]),
     };
     let mut warnings = Vec::new();
-    for provider in order {
+    for provider in order.iter().cloned() {
         if provider != dir && is_cached_provider(&provider) {
             continue;
         }
@@ -1189,7 +1216,64 @@ fn test_local(dir: &Path) -> Outcome {
     }
     let mut outcome = Outcome::new("test", Some(dir.to_path_buf()));
     outcome.warnings = warnings;
+    if let Err(problem) = check_local_links(dir, &order) {
+        outcome.next = problem.fix.clone();
+        return outcome.fail(vec![problem]);
+    }
     outcome
+}
+
+fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
+    if order.len() > 1 {
+        static NEXT_HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        struct LinkHome(std::path::PathBuf);
+        impl Drop for LinkHome {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let home = LinkHome(std::env::temp_dir().join(format!(
+                "watane-dev-link-{}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(Problem::internal)?
+                    .as_nanos(),
+                NEXT_HOME.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            )));
+        std::fs::create_dir(&home.0).map_err(Problem::internal)?;
+        let host = watane_host::Host::open(
+            &home.0,
+            watane_host::Mode::Preview,
+            watane_host::Limits::default(),
+        )
+        .map_err(|error| Problem::new(crate::outcome::Code::HostRefused, error.to_string()))?;
+        host.plan(order.iter().cloned().map(watane_host::Source::Folder).collect())
+                .map_err(|error| {
+                    let message = error.to_string();
+                    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "));
+                    let provider = order.iter().filter(|path| *path != dir).find(|path| {
+                        message.contains(&format!("outlet of {}", deps::label(path)))
+                    });
+                    let problem = Problem::new(
+                        crate::outcome::Code::HostRefused,
+                        if mismatch {
+                            format!("subscriber does not match local provider: {message}")
+                        } else {
+                            format!("local provider plan failed: {message}")
+                        },
+                    );
+                    if let (true, Some(provider)) = (mismatch, provider) {
+                        problem.fix(format!(
+                            "Run: watane-dev add {} --dir {}, then run: watane-dev test --json --dir {}",
+                            quote(provider), quote(dir), quote(dir)
+                        ))
+                    } else {
+                        problem
+                    }
+                })?;
+    }
+    Ok(())
 }
 
 /// ` --dir <mod>` (when the command was given `--dir`) and ` --home <home>`

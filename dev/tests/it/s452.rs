@@ -44,16 +44,118 @@ fn ac4_dev_f_6_async_world_accepts_error_bearing_event_and_collect_outlets() {
     let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
     assert!(world.contains("proposed: func(id: string) -> result<_, code>"));
     assert!(world.contains("collect: func() -> result<list<string>, code>"));
+    let contract = json!({"steps":[{"call":"api.bump","returns":1}]});
     fs::create_dir_all(dir.join("tests")).unwrap();
-    fs::write(
-        dir.join("tests/c.json"),
-        json!({"steps":[{"call":"api.bump","returns":1}]}).to_string(),
-    )
-    .unwrap();
+    fs::write(dir.join("tests/c.json"), contract.to_string()).unwrap();
     let (check_code, checked) = in_process::dev(&dir, &["check", "--json"], &[]);
     assert_eq!(check_code, 0, "{checked}");
-    let (test_code, tested) = run(&dir, json!({"steps":[{"call":"api.bump","returns":1}]}));
+    let (test_code, tested) = in_process::dev(
+        &dir,
+        &["test", "--json"],
+        &[("WATANE_DEV_CACHE", Some(support::cache().as_os_str()))],
+    );
     assert_eq!(test_code, 0, "{tested}");
+}
+
+#[test]
+fn regress_s535_test_names_subscriber_mismatch_with_edited_provider_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let provider = temp.path().join("s452-offers");
+    copy_folder(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/s452-offers"),
+        &provider,
+    );
+    let dir = temp.path().join("sub");
+    watane_dev::template::new_mod(&dir, "sub").unwrap();
+    let (code, added) = in_process::dev(&dir, &["add", provider.to_str().unwrap(), "--json"], &[]);
+    assert_eq!(code, 0, "{added}");
+    let world = dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  export api;\n  export mods:s452-offers/offers@0.1.0;",
+        ),
+    )
+    .unwrap();
+    let copy = dir.join("wit/deps/s452-offers/world.wit");
+    fs::write(
+        &copy,
+        fs::read_to_string(&copy)
+            .unwrap()
+            .replace("proposed: func(id: string)", "proposed: func(id: u32)"),
+    )
+    .unwrap();
+    let lib = dir.join("logic/src/lib.rs");
+    fs::write(&lib, fs::read_to_string(&lib).unwrap().replace(
+        "export!(Mod);",
+        "impl exports::mods::s452_offers::offers::Guest for Mod {\n    fn proposed(_id: u32) -> Result<(), watane::host::refusal::Code> { Ok(()) }\n    fn collect() -> Result<Vec<String>, watane::host::refusal::Code> { Ok(vec![]) }\n}\n\nexport!(Mod);",
+    )).unwrap();
+    let (code, tested) = in_process::dev(
+        &dir,
+        &["test", "--json"],
+        &[
+            ("WATANE_DEV_CACHE", Some(support::cache().as_os_str())),
+            ("WATANE_DEV_UNIT_SECONDS", None),
+        ],
+    );
+    assert_ne!(
+        code, 0,
+        "test passed a subscriber whose provider copy was edited: {tested}"
+    );
+    assert!(
+        tested["errors"].to_string().contains("s452-offers"),
+        "{tested}"
+    );
+    assert!(
+        tested["errors"].to_string().contains("watane-dev add"),
+        "{tested}"
+    );
+}
+
+#[test]
+fn regress_s535_test_accepts_compatible_outlet_growth() {
+    let temp = tempfile::tempdir().unwrap();
+    let provider = temp.path().join("s452-offers");
+    copy_folder(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/s452-offers"),
+        &provider,
+    );
+    let dir = temp.path().join("sub");
+    watane_dev::template::new_mod(&dir, "sub").unwrap();
+    let (code, added) = in_process::dev(&dir, &["add", provider.to_str().unwrap(), "--json"], &[]);
+    assert_eq!(code, 0, "{added}");
+    let world = dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  export api;\n  export mods:s452-offers/offers@0.1.0;",
+        ),
+    )
+    .unwrap();
+    let copy = dir.join("wit/deps/s452-offers/world.wit");
+    fs::write(
+        &copy,
+        fs::read_to_string(&copy)
+            .unwrap()
+            .replace("  collect: func() -> result<list<string>, code>;\n", ""),
+    )
+    .unwrap();
+    let lib = dir.join("logic/src/lib.rs");
+    fs::write(&lib, fs::read_to_string(&lib).unwrap().replace(
+        "export!(Mod);",
+        "impl exports::mods::s452_offers::offers::Guest for Mod {\n    fn proposed(_id: String) -> Result<(), watane::host::refusal::Code> { Ok(()) }\n}\n\nexport!(Mod);",
+    )).unwrap();
+    let (code, tested) = in_process::dev(
+        &dir,
+        &["test", "--json"],
+        &[
+            ("WATANE_DEV_CACHE", Some(support::cache().as_os_str())),
+            ("WATANE_DEV_UNIT_SECONDS", None),
+        ],
+    );
+    assert_eq!(code, 0, "compatible outlet growth was refused: {tested}");
 }
 
 #[test]
