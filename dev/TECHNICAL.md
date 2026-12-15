@@ -359,6 +359,8 @@ keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 Warning codes (step 5 first; step 6 adds `new.fork_unavailable`,
 `new.fork_differs` and `publish.fork_unavailable`, 10.4.2): `new.prebuilt_renamed` (a renamed derivative
 keeps prebuilt logic without `logic/Cargo.toml`; message and fix in 10.2),
+`mod.provider_preview_only` (`add` placed a 0.1.0 provider beside a 0.2.0
+mod for preview; message says its interfaces cannot be imported),
 `publish.provider_unlisted` (the app's
 publish answer has `listed: false` for a provider; message `<key>/<slug> is
 not listed in your channel, so people who install <slug> need a channel or
@@ -480,6 +482,12 @@ so doctor can suggest serving the same mod.
 ```
 S4 runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
+When `.watane-dev.json` records local providers, `test` builds missing local
+provider components and uses the public host plan to check the built
+subscriber against those providers before answering ok. A changed subscriber
+outlet or imported interface that cannot link returns `mod.invalid` (exit 1)
+with a `watane-dev add <provider folder>` fix. A compatible new provider outlet
+still links. Contract fakes without local providers do not enter this check.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
 `unit` are null; `check` and `contract` run as usual. `build`, `unit` and
 `contract` are null for a mod with no logic part. `not_run` counts the tests after a test that
