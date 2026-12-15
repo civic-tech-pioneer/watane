@@ -276,6 +276,115 @@ fn regress_s535_test_names_mismatch_with_provider_slug_over_21_chars() {
 }
 
 #[test]
+fn regress_s541_same_slug_local_folders_name_both_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = temp.path().join("notes");
+    let second = temp.path().join("other/notes");
+    let mid = temp.path().join("mid");
+    let amb = temp.path().join("amb");
+    fs::create_dir_all(second.parent().unwrap()).unwrap();
+    for (path, slug) in [
+        (&first, "notes"),
+        (&second, "notes"),
+        (&mid, "mid"),
+        (&amb, "amb"),
+    ] {
+        watane_dev::template::new_mod(path, slug).unwrap();
+    }
+    let page = second.join("ui/index.html");
+    fs::write(
+        &page,
+        format!(
+            "{}\n<!-- distinct local copy -->\n",
+            fs::read_to_string(&page).unwrap()
+        ),
+    )
+    .unwrap();
+
+    let add = |consumer: &Path, provider: &Path| {
+        let (code, value) = in_process::dev(
+            consumer,
+            &["add", provider.to_str().unwrap(), "--json"],
+            &[],
+        );
+        assert_eq!(code, 0, "{value}");
+    };
+    let import = |dir: &Path, lines: &str| {
+        let world = dir.join("wit/world.wit");
+        fs::write(
+            &world,
+            fs::read_to_string(&world)
+                .unwrap()
+                .replace("  export api;", lines),
+        )
+        .unwrap();
+    };
+    add(&mid, &second);
+    import(&mid, "  import mods:notes/api@0.1.0;\n  export api;");
+    add(&amb, &first);
+    add(&amb, &mid);
+    import(
+        &amb,
+        "  import mods:notes/api@0.1.0;\n  import mods:mid/api@0.1.0;\n  export api;",
+    );
+    for (dir, calls, fakes) in [
+        (
+            &mid,
+            "        let _ = mods::notes::api::add().await;\n",
+            json!({"mods:notes/api": {"add": 0}}),
+        ),
+        (
+            &amb,
+            "        let _ = mods::notes::api::add().await;\n        let _ = mods::mid::api::add().await;\n",
+            json!({"mods:notes/api": {"add": 0}, "mods:mid/api": {"add": 0}}),
+        ),
+    ] {
+        let lib = dir.join("logic/src/lib.rs");
+        fs::write(
+            &lib,
+            fs::read_to_string(&lib).unwrap().replacen(
+                "    async fn add() -> u32 {\n",
+                &format!("    async fn add() -> u32 {{\n{calls}"),
+                1,
+            ),
+        )
+        .unwrap();
+        let contract = dir.join("tests/counter.json");
+        let mut steps: Value = serde_json::from_slice(&fs::read(&contract).unwrap()).unwrap();
+        steps["fakes"] = fakes;
+        fs::write(&contract, steps.to_string()).unwrap();
+    }
+    let env = [
+        ("WATANE_DEV_CACHE", Some(support::cache().as_os_str())),
+        ("WATANE_DEV_UNIT_SECONDS", None),
+    ];
+    for command in ["test", "serve"] {
+        if command == "serve" && cfg!(windows) {
+            continue;
+        }
+        let (code, value) = in_process::dev(&amb, &[command, "--json"], &env);
+        assert_eq!(code, 1, "{value}");
+        assert_eq!(value["errors"][0]["code"], "mod.invalid", "{value}");
+        let fix = value["errors"][0]["fix"].as_str().unwrap();
+        assert!(fix.contains("Keep one local provider"), "{value}");
+        assert!(
+            fix.contains(&support::shell_path(first.canonicalize().unwrap())),
+            "{value}"
+        );
+        assert!(
+            fix.contains(&support::shell_path(second.canonicalize().unwrap())),
+            "{value}"
+        );
+        if command == "serve" {
+            assert!(
+                fix.ends_with("then run: watane-dev serve --json"),
+                "{value}"
+            );
+        }
+    }
+}
+
+#[test]
 fn regress_s535_test_names_edited_imported_interface_copy() {
     let temp = tempfile::tempdir().unwrap();
     let provider = temp.path().join("s452-offers");
