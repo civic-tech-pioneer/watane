@@ -388,18 +388,26 @@ fn dev_f_58_s464_harness_runs_page_owned_workflow_offline() {
         .unwrap();
     assert_eq!(kick.value, json!("recorded"));
 
-    // The timer fires in the host on another worker after `kick` returns. A busy
-    // Windows CI runner can delay that worker past five seconds; DEV-F-58
-    // requires the owned run to finish, not a five-second response time.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    // The prior Windows failure saw [1, 0] after five seconds, but did not
+    // establish why completion was late. DEV-F-58 requires the owned run to
+    // finish, not a five-second response time.
+    let started = std::time::Instant::now();
+    let deadline = started + std::time::Duration::from_secs(30);
     loop {
         let counts = harness.call("api.counts", json!({})).unwrap().value;
         if counts == json!([1, 1]) {
+            if started.elapsed() > std::time::Duration::from_secs(5) {
+                eprintln!(
+                    "page-owned workflow completed after {:?}",
+                    started.elapsed()
+                );
+            }
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "workflow did not finish: {counts}"
+            "workflow did not finish after {:?}: {counts}",
+            started.elapsed()
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
