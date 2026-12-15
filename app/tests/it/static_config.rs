@@ -326,11 +326,13 @@ fn ac8_specs_record_toolset_removal_and_readable_causes() {
         assert!(technical.contains(message), "TECHNICAL missing {message}");
     }
     assert!(crate::support::app_spec("FUNCTIONAL.md").contains("remove a saved toolset"));
-    assert!(
-        !std::fs::read_to_string(root().join("../host/TECHNICAL.md"))
-            .unwrap()
-            .contains("`remove_toolset`, `toolsets`, and `tokens` wait")
-    );
+    for doc in ["../host/TECHNICAL.md", "../host/edge/TECHNICAL.md"] {
+        assert!(
+            !std::fs::read_to_string(root().join(doc))
+                .unwrap()
+                .contains("`remove_toolset`, `toolsets`, and `tokens` wait")
+        );
+    }
     assert!(read("NOTES.md").contains("S58"));
 }
 
