@@ -55,6 +55,7 @@ the adversary runs (spec 6, network grant).
 3. A cannot use a request after passing it on.
 4. If A or B stops while a body flows, the other gets an error, not a hang (not run by the probe).
 5. The forbidden-header filter of the receiving store applies at the hand-over.
+- Probe first (from S524 r3 R3.3): a teardown drop posted while the maker still runs a borrow method on the same object; `resource_drop_concurrent`'s error is ignored today. Show it only leaks, or fix it if Wasmtime traps the maker's store.
 - Touches: the relay of slice 1 (it recognises `wasi:http` request and response types),
   `host/src/agent/http.rs` where it converts, `host/TECHNICAL.md` 6.6 and 19.4.
 - Open for the slice's build team to decide and record: which store's size limits and timeouts
