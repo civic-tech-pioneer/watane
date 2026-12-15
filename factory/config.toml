@@ -32,4 +32,4 @@ boundaries = "spec/TECHNICAL.md section 6"
 [spec]
 levels = ["spec/VISION.md", "spec/FUNCTIONAL.md", "spec/TECHNICAL.md"]
 subsystems = ["pkg", "host", "dev", "app", "log", "dist", "net", "node", "install"]
-records = "S[0-9]{3}"
+records = "S(10[1-9]|1[1-9][0-9]|[2-9][0-9][0-9])"

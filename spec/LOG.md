@@ -2,6 +2,10 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-15: records pattern leaves scenario S100 alone
+
+`[spec] records` in `factory/config.toml` matched host's scenario S100 as a slice id. It now matches S101 to S999 only: slice S100 is no longer flagged, and host's contracts must drop its mentions by hand. A unit whose scenarios reach S101 gives its scenarios unit-prefixed ids (as `DEV-S-n` and `INST-S-n` do) instead of widening this exception.
+
 ## 2026-12-14: project VISION in template form (proposal)
 
 Proposed for Merlijn's approval with the rollout PR; nothing here is decided until they answer.
