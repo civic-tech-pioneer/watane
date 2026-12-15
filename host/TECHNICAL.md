@@ -85,6 +85,7 @@ target `wasm32-wasip2`.
 | `src/runtime/mod.rs` | engine, registry snapshot, the import check (sections 5.3, 6) |
 | `src/runtime/call.rs` | the call algorithm (6.6), event delivery (9.2) |
 | `src/runtime/linker.rs` | host interfaces, links, stubs, outlets, fakes |
+| `src/runtime/reader_stream.rs` | S460 provider reader channels, page presence, bounded write and end notifications (6.6) |
 | `src/runtime/limits.rs` | `Limits`, limiter, error classification |
 | `src/runtime/json.rs` | JSON to WIT values, JSON Schema, WIT type text |
 | `src/state.rs` | redb store and transactions (section 7) |
@@ -434,6 +435,8 @@ impl Harness {
     pub fn open(built_mod: &Path, fakes: Fakes) -> Result<Harness, HostError>;
     /// A top-level call as `Caller::Page`, on a new 16 MiB stack thread.
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
+    /// A preview-only top-level call with a named local caller and optional approved scope.
+    pub fn call_as(&self, function: &str, args: Value, caller: &str, scope: Option<&str>) -> Result<Outcome, CallError>;
     /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Close and reopen the same disposable home, keeping its installed mod and fakes.
@@ -454,13 +457,18 @@ pub struct ManageRecord { pub function: String, pub args: Value /* object by nam
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
 
-P22: Harness starts with an empty fixture environment, never the process environment. A `watane:host/env` fake may supply `get` as a JSON string or null and `names` as a JSON array of strings; absent fakes use the empty fixture. The fake gives one result for every `get` name, so present and absent key behavior uses `serve --env-fixture`. Scope behavior is tested through `serve` with a local consumer and provider, because a Harness `call` is a page call and has no mod caller scope.
+P22: Harness starts with an empty fixture environment, never the process environment. A `watane:host/env` fake may supply `get` as a JSON string or null and `names` as a JSON array of strings; absent fakes use the empty fixture. The fake gives one result for every `get` name, so present and absent key behavior uses `serve --env-fixture`. Without a caller fixture, Harness `call` is a page call with no mod caller scope. `call_as` supplies a local caller identity and approved scope for one test call. A preview may instead load `--caller-scope-fixture <file>`, a JSON object keyed by provider local name with `{ "caller": "<local name>", "scope": "<text>" }` values (scope optional). The fixture makes a page call to that provider report `mod:<caller>`, identity `local/<caller>` and exactly the scope supplied; it grants no other authority and never applies to a home.
 
 P16: a `watane:host/picked-folder` fake accepts `list`, `read`, `write`, `remove` and `rename` with the WIT result shape of 6.13. With no fake, Harness uses its disposable preview root. Fake operations do not touch a participant home; F-MAKE-3 can assert a refused path and a granted read.
 
 P21: a `watane:host/followed-read` Harness fake supplies `get` as `{"ok":{"status":200,"body":[...]}}` or any 6.14 error. An absent fake returns `not-eligible`; it never opens app, dist or the network.
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
 P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
+
+The 0.2.0 Harness runs a durable library timer only with an explicit
+`watane:host/timers.firing-origin` fake. An attempted `wf:` or `wc:` timer
+without it traps promptly with a message naming that fake, so a later rejoin
+cannot wait forever on a check timer that the Harness never scheduled.
 
 `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
 directory with a random name under `std::env::temp_dir()` using `getrandom`,
@@ -1145,7 +1153,7 @@ interface env {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1233,14 +1241,14 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new` in a legacy world or `func_new_async` in an async-model world: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
+| outlet | `func_new` for legacy sync, `func_new_async` for a sync WIT function in the async model, `func_new_concurrent` for an async WIT function: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
+| in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
 For 0.2.0, the linker returns a real WIT error from every host-owned import
 that refuses, including a stub, rather than fabricating a success value. The
 `refusal.code` of 19.1 carries the same code the host reports to the task's
-caller. Only an admitted async `mods:*` nested call uses a pending import
+caller. An admitted async `mods:*` nested call or async collect outlet may use a pending import
 (6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
 | in a `Harness`, a call import | `func_new`: the fake |
 
@@ -1255,7 +1263,8 @@ an already running chain (Q24).
 **0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
 `session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
-nested call to an async export) is linked with `func_new_concurrent`; every other
+nested call to an async export, an async own outlet) is linked with
+`func_new_concurrent`; every other
 import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: A1 shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
@@ -1266,17 +1275,26 @@ above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
 awaiting that status still holds its own instance until the answer arrives.
+A sync `status` that waits on an async collect or nested call traps.
 `start` returns `future<result<list<u8>,failure>>`; its
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
 The ordinary byte-future pipe remains available for other linked interfaces.
+The page adapter and agent tool path attach this fixed workflow future with
+the same typed reader and encode its answer as `{"ok":[<bytes>]}` or
+`{"err":<failure>}`. A page sees that answer in its `future` channel message.
 
 The provider of a `watane:workflow` import is the `provider` of its `Call` grant,
 never the interface's package. The grant check and the nested call (6.6) use it,
 and app's plan and consent show it (app 4). `caller.self-identity` is a pure read
 of the executing mod's installed identity. The durable library compares it with
 `timers.firing-origin` to refuse a firing that fell back to the workflow mod's
-own authority; no origin identity is readable outside a timer firing.
+own authority. An immediate call from that mod's own page has the host-supplied
+caller identity `page` and the mod as its origin client. For that owner alone,
+the library may capture its own identity as the resolved origin (S434 4.2);
+the host never fires a removed or disabled mod's own timer. Mod-to-mod calls
+that resolve to the workflow mod's identity remain ambiguous and refused.
+No origin identity is readable outside a timer firing.
 
 ### 6.5 Instance context
 
@@ -1392,6 +1410,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    instead of the value, and nothing of the transaction is written. An async export may
    go on working after it returns; its later writes belong to a new transaction that
    commits only at `state.commit` (7). The events of a commit follow it (9).
+   S502: a commit made after the root call returned starts its own delivery
+   drain off the guest actor thread. The finished call's job remains the
+   ordering context, with the emitter's usual delivery order (9.2).
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
@@ -1456,13 +1477,18 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
+   S502's admitted nested-call regression observes both answers promptly when
+   its caller drops the import. A cancelled callee and its spawned tasks share
+   the cancelled group and cannot write state. The caller can arrange cleanup;
+   a later independent call of the callee can release its state (attitudes#137, S507).
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
    A callee that honours the signal ends its turn, so dropping a caller's call ends the
    turn for every mod that honours it. The agentic-harness kernel must honour it; A5's
    fakes and contract tests check that a mod's turn ends on the signal. A callee that
-   ignores it runs until it returns, holding only its own instance; the backstop is the
+   ignores it runs until it returns, holding its own instance and potentially a
+   nested emit chain's provider delivery queues (spec 6, Not protected); the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
    (spec 6, Not protected). The host never traps or drops a store for a cancellation
    (6.7, rule 3). A3 builds the signal and proves it on 51.0.1.
@@ -1489,8 +1515,35 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
-   array of byte numbers. These messages go to the connection that made the call;
+   array of byte numbers. The `/channel` reply naming a future or stream handle reaches the
+   page before any `future`, `stream` or `stream-end` message for that handle, including on a completed run's
+   rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
+
+   Known limit (S487 review R1.1): a stream stopped between its call's return and
+   the reply can leave the page with a named handle but no `stream-end` until the
+   connection closes. Known limit (S487 review R1.3): if a later element of a
+   compound result fails, an earlier stream may run without a reply naming its
+   handle until the provider or page connection ends.
+
+   For `reader-stream`, `attach` takes the live connection of the executing
+   mod's own page from the transport. The page adapter accepts an attachment
+   record only for that mod, connection and host-issued reader generation;
+   `body` must be a stream (19.1). An accepted reader is visible to
+   later calls of that mod. A page request cannot supply a connection or a
+   presence flag. Closing the connection, dropping the stream or attaching a
+   replacement ends the old reader. A close racing an attach can briefly
+   report presence and accept at most one item before the pump fails and
+   closes the reader (S460 review r1, accepted race).
+
+   A per-owner generation count survives removal; a later install under the
+   same identity can infer that identity's prior attach count (S460 review r2,
+   accepted within one identity's scope).
+
+   `accept_page` requires a stream in `body`; the host cannot prove it is the
+   stream `attach` issued. A self-made stream can claim presence only for the
+   mod's own channel, causing its own producer to believe a reader is present.
+   Ended and replaced readers release their queued host bytes (19.1).
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6). A later task whose own deliveries are complete
@@ -1528,7 +1581,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    stays pending. The host fails the task's call for its caller with the exact
    refusal code, applies the rollback, signal, close, abort and later-import
    fence of rule 1, and propagates that code through each nested caller.
-   The pending task holds only its own instance (spec 6, Not protected).
+   The pending task holds its own instance and, for a nested emit chain, can
+   hold its providers' delivery queues (spec 6, Not protected).
 3. No refusal and no cancellation traps the task or drops its store, whatever
    another mod does. The host still runs that mod for its other calls; the
    same instance serves its other tasks and a later
@@ -1548,7 +1602,7 @@ mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `co
 
 > 0.2.0: `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4. `https-stream` remains for 0.1.0 compatibility only.
 
-For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks the live `Http` host grant and HTTPS destination (19.4). The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
+For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks a live `Http` exact-host grant or separate `HttpAny` grant and HTTPS destination (19.4). A mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection` on either granted direct path; account-bound requests refuse them (19.4). The `HttpAny` path rejects local names and addresses using the full 6.14 predicate: resolve once, refuse all answers if any is local, and dial only a checked answer without another resolution. TLS and HTTP authority use the original URL host. A preview uses only a scoped fake and cannot take this path to a real transport. Named-host behavior is unchanged. The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -1571,7 +1625,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. An agent tool call waiting on a future has no deadline; an export that never resolves can hold that caller's tool call and thread. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -1611,6 +1665,7 @@ does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
+S481: the no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
@@ -1806,13 +1861,16 @@ The base must be HTTPS, without userinfo, query or fragment. Path is at most 204
 
 The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. In debug builds only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
 
+What this does not protect: a hairpin-NAT WAN address, a LAN host's global IPv6 address, or this machine's own public addresses can pass the public-address check.
+Teredo (`2001::/32`) and other IPv6 transition forms are not covered by the address predicate.
+
 ### 6.15 Environment prefix (P22)
 
 `watane:host/env@0.1.0` defines `get: func(name: string) -> option<string>` and `names: func() -> list<string>`. `Host::env_names(&self, prefix: &str) -> Vec<String>` uses the identical filtered inventory for app consent and manager details. On each invocation the host checks the active mod's live `Env { prefix }`; no grant reaches the W9 `not_granted` stub. A name outside the prefix, invalid, protected, or absent returns the same `none`, with no existence signal. `names` returns bytewise sorted, unique matching names only, never values. The host chooses `EnvSource::Process` for a home or `EnvSource::Fixture(BTreeMap<String,String>)` for a preview once at start; every read and inventory uses that source. `Host::set_env_fixture(&self, path: &Path) -> Result<(), HostError>` reads a UTF-8 JSON object into a fixture map before serving; malformed JSON, duplicate or invalid names, a missing file, or a call after serving returns `HostError::BadRequest`. A participant home refuses it with `HostError::BadRequest` even for a valid file. Preview never falls back to process environment. The host exports `EnvFixture` as its strict JSON decoder so maker tools validate the same object before spawning; `set_env_fixture` decodes it again from the supplied file. `Host::env_value` is called only after the linker checks the live prefix and protected-name registry.
 
 The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
 
-`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope.
+`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls since A3.
 
 ## 7. State
 
@@ -2249,11 +2307,31 @@ delivery into an instance that is busy in a sync export waits in its queue
 (6.6 step 2). A later call's reply does not wait for an earlier still-active
 call's page batch once the later call's own deliveries finish. Event batches
 publish in commit order; a completed `changed`-only batch can pass an earlier
-unfinished `changed`-only batch. A
-subscription function and a collect function must be sync, and
-their types must carry no future, stream or resource: one value is copied to many
+unfinished `changed`-only batch. An own outlet import and its matching subscription
+export may be async in 0.2.0, including collect. A mod importing an async own outlet has only async exports, because a collect may wait for a subscriber (6.7). Their types must carry no future,
+stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
+At install or link, the host compares each compiled subscription function and
+resource declaration with the provider's outlet, including the async ABI, and
+refuses a mismatch naming that outlet. An outlet may add functions in a
+compatible version: an older subscriber keeps its link and an event for a
+function it does not export is undelivered and logged. A disabled subscriber
+or one without a granted subscription still vetoes an incompatible provider
+update, as a call link does.
+The host awaits the subscriber's task before a delivery or collect counts as
+done. One emitter's deliveries run one at a time in commit order, without
+polling or a timeout. A nested call does not drain deliveries of its own events;
+this prevents a subscription that emits to the same emitter from forming a
+wait cycle (S434 2.2). S502: a detached task's commit after its root call has
+finished is queued to a background drainer for its emitter. At most one such
+thread runs per emitter. A background drainer takes any ready queue head,
+regardless of emitter or job, and waits when no head is ready or a subscriber
+does not return. It preserves commit order and has no delivery timeout.
+The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
+that fails to start leaves its queue waiting for a later detached commit; a host
+panic in a drainer can poison the pending lock or leave an emitter active, so
+that emitter's queue stays stuck until a restart (R2.3, R3.1).
 
 ### 9.3 Page bus
 
@@ -2292,11 +2370,13 @@ C's invoke, from the `func_new` of the outlet:
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
      WIT spelling; legacy failures keep their Rust Debug spelling. An
-     `err(code)`, including `err(trap)`,
-     does not end S's instance. For an S452 outlet, an answer whose elements
-     do not match C's compiled outlet type is left out and logged; S's call
-     succeeded, so its writes and events stand. In a legacy world the wrong
-     element type fails C's call (spec 6, S433). No retry.
+     `err(code)`, including `err(trap)`, does not end S's instance. For an S452
+     outlet, a malformed answer from a link made before S466 is left out and
+     logged; S's call succeeded, so its writes and events stand. In a legacy
+     world a wrong element type on a link made before S466 fails C's call
+     (spec 6, S433). No retry. Catalog open does not re-check links made by an
+     older host; reaching this path requires a malformed subscriber installed
+     before the upgrade.
 3. Before lowering an S452 joined answer into C, charge each validated
    answer from S to C against the existing inbound allowance (6.2). If the
    pair or C's total is full, return `err(limit-inbound)` and fail C's call;
@@ -2653,7 +2733,7 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | A failed manager call changes nothing | manage effects join the chain only on the manager's success (6.10) | S46 |
 | A manager holds at most one request in the consent view | one pending request per manager (6.10); it may ask again after an answer, until the participant withdraws `Manage` | S44 |
 | A manager reaches no identity, signature or consent answer | `watane:host/manage` has no such function; the host never signs; only the app answers `Confirm` (W35) | review rule |
-| A network grant is narrow | HTTPS only, exact host list (19.4) | S27 |
+| A network grant is bounded | HTTPS only: named `Http` grants use the exact host list; separately approved `HttpAny` resolves once, requires every answer to be public by 6.14, dials a checked address with TLS against the original name and no proxy, and uses preview fakes only (6.8, 19.4) | S27, S481 |
 | A followed read is narrow | explicit-follow provenance, checked address and base path (6.14) | P21 host tests |
 | An environment grant is narrow | each read checks the live prefix and protected-name registry; previews have only fixture values (6.15) | P22 env contract tests |
 | A request scope belongs to its caller | current inbound Call frame and approved caller scope, empty otherwise (6.15) | P22 scope contract tests |
@@ -2730,7 +2810,7 @@ no script, and by design (19.9) a request without `account: "openai"` to
 `api.openai.com` still goes to the real host, with no token; the response
 headers `openai-organization`, `openai-project` and `set-cookie` of
 `api.openai.com` reach the mod (account identifiers, not credentials; a mod
-cannot send `Authorization` or `Cookie`; the fix, if ever: drop them in
+cannot send `Authorization` or `Cookie` on `https-stream`; the fix, if ever: drop them in
 `head_item`); extra request headers on `POST /v1/responses` pass (the host
 sends only the checked route; an allow list would close it); a request body can
 start OpenAI work that outlives the stream (plan usage); underscore header names
@@ -3688,6 +3768,45 @@ All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 
 > 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
 
+**S460 provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
+interface has no grant. Its WIT in `host/wit/v0.2.0/host.wit` is:
+
+```wit
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out,
+                  reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}
+```
+
+A key is 1 to 128 ASCII bytes from letters, digits, `.`, `_`, `/` and `-`.
+`open` is idempotent and each installed mod may have 32 channels; a 33rd
+returns `too-large`. The host scopes a key to the executing mod, not an
+identity in a call argument. `attach` requires that mod's live authenticated
+page connection. Each attach takes the next generation for that owner;
+closing or reopening a channel does not reset its count. A second attach
+ends the first with `replaced`. The page adapter marks a reader present only
+after it accepts the returned `attachment` (6.6 step 9).
+
+A write item is at most 64 KiB. Each reader holds at most one queued item
+and one waiting writer; any further write waiting for room returns
+`timed-out` immediately. `timeout-ms` is wall-clock milliseconds for the
+wait for room; zero makes one nonblocking attempt. The host imposes no
+session time limit. `reader-ended` waits on a notification, with no polling,
+and resolves to `reader-gone` or `replaced`. Closing the page connection,
+dropping the stream, closing the channel, disabling, removing or updating
+the mod ends the reader. Replacement, close and end clear a reader's queued
+item even if the mod keeps its old stream handle. All readers of one mod
+together hold at most 32 queued and 32 waiting write items, or 4 MiB.
+`spec/design/S460.md` records why this host-owned channel was added.
+
 The 0.2.0 WIT in `host/wit/v0.2.0/host.wit` adds a type-only `refusal`
 interface. Its closed code covers every current `CallCode` and each `Limit`
 name, so a host-owned import can return the same refusal the host sends to
@@ -3895,10 +4014,12 @@ in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
 When a Harness supplies a `firing-origin` fake, its 0.2 timer writes commit
 with the task and its scheduler fires them, so a durable workflow can advance.
-Without that fake, timer effects are only recorded as requests. A pending top-level workflow `start`
-future is returned as `{"future":null}`; tests can inspect `status` and restart
-the home while the run remains pending. A ready future contains the typed
-`{"future":{"ok":[...]}}` or failure result.
+Without that fake, a durable workflow's `wf:` or `wc:` timer traps promptly with
+`Harness workflow requires a watane:host/timers firing-origin fake`.
+Other timer effects are recorded as requests. With the fake, a pending top-level
+workflow `start` future is returned as `{"future":null}`; tests can inspect
+`status` and restart the home while the run remains pending. A ready future
+contains the typed `{"future":{"ok":[...]}}` or failure result.
 
 **0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
@@ -4057,7 +4178,7 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
 | Restart | streams are memory only; old ids are `unknown-stream` |
 | Byte budgets | queued items (in flight and kept by a deferral), and the close reserve and kept input of each open ask or check (19.3 step 5), count against the host's budget of 512 MiB in all, 128 MiB per origin client (the consumer's 32 streams × 4 MiB), and 16 MiB per page connection. A `push` that would pass the origin client's or the host's budget fails `full`, as the in-flight limit does; its `ready` then waits until the stream is below half and the budget that refused it has room for the refused push again (Q44). A page connection past its 16 MiB ends; its streams end `lagging` |
-| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`) |
+| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`). Not protected (S487 review R1.2): a descendant that escapes the process group with `setsid` and holds stdout can retain a reader thread after the leader exits; the quota counts `claude` processes. `setsid` and shells are on the launch deny list (19.3) |
 
 A deferral is how a consumer says "not now" without losing order: the
 consumer's call returns `defer`, the host holds the batch, the consumer calls
@@ -4311,7 +4432,9 @@ not keep a credential from a mod on their own. Three rules do:
 - Process: its own process group; the pid is recorded in `<home>/runs/pids` with the boot id and its start time (3.1 step 3); the record is removed when the run ends.
   The consent of 19.7 is held first: the host starts the process only then.
 - Environment: only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`,
-  `SHELL`, a fixed `PATH` (`/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`), `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, and
+  `SHELL`, a fixed `PATH` (`/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`), `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`,
+  `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` (without it `claude` writes no `session_state_changed`
+  line, so no turn would end, step 6), and
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process (Q39 b).
@@ -4495,7 +4618,10 @@ not keep a credential from a mod on their own. Three rules do:
 6. A turn is over when `claude` reports itself idle, not at the first
    `result`.
    That line is `{"type":"system","subtype":"session_state_changed","state":"idle"}`;
-   the host passes it unchanged.
+   the host passes it unchanged, as it does the `session_state_changed` lines `claude` writes
+   before its `init` (state `running`), which are no init mismatch. `claude` writes them only with
+   `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` in its environment (Environment, above), and dev's
+   `fake-claude` likewise.
 
 **Wire shapes** (Claude Code's stream-json, as S99 builds them; dev's
 `fake-claude` checks the same). `initialize`:
@@ -4610,7 +4736,9 @@ checks of the table above are made at the call.
 
 ### 19.4 HTTPS streams and accounts (H3)
 
-> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
+> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
+
+S481: `HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
 
 For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
 
@@ -4924,6 +5052,19 @@ change can falsify stay, as the fences of 6.6 step 6, made where the effect land
 **Not protected:** a shared workflow owner checks `id-reused` before verifying
 the timer origin. A different origin through the same middle mod can test input
 guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
+
+**Not protected (S489 review R1.1, #645):** a nested provider trap during durable
+replay can leave the caller's refused import parked, so a later call to the same
+instance may wait without a bound: after `answer_or_park` parks the import,
+`AsyncInstances::answer_blocking` waits at `blocking_recv` with no deadline.
+The host keeps that instance and its other work under 6.7 and 19.8. A fix
+waits for Wasmtime per-task cancellation; dropping the store would also stop
+unrelated work on that instance.
+
+**Not protected (S489 review R1.2):** `watane-durable` assumes one live `run`
+future per key. A mod that starts two can drop one and clear the other's
+in-memory active marker. The host driver runs one firing per due row.
+
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller
@@ -5025,8 +5166,12 @@ firing in progress is never armed again (`enable` reloads the rows; one firing
 per row due), and a row that a reload skipped for that reason is armed when the
 firing ends. A firing that finds its mod disabled or updated while it waited
 keeps its row, and `enable`, an update or the next load arms it; it is no
-failure. The origin client of the rows a chain writes is checked again at the
-depth-0 commit, by identity and install generation, inside the write
+failure. An async firing consumes its starting row at its first committed
+segment. If that segment also commits an immediate replacement for the same
+id, the later success or trap of the export leaves the replacement row armed,
+even when its due millisecond equals the starting row's. The origin client of
+the rows a chain writes is checked again at the depth-0 commit, by identity
+and install generation, inside the write
 transaction of the rows (after `begin_write`, reading the catalog for a
 moment; the catalog lock is not held across the commit or its fsync).
 `remove` changes the catalog before it opens the write transaction of its
@@ -5081,6 +5226,14 @@ caller. A timer that Z arms in that chain can reveal X's identity when it
 fires. The returned text is data.
 The host accepts no origin override and still checks grants, consents and
 the origin client at apply.
+
+A mod's own page calls that mod with immediate caller identity `page` and the
+mod's installed identity as the origin client. A timer it arms keeps that
+origin across restart. If the mod itself is removed, its timers are deleted;
+if disabled, its timers wait. Thus a firing of its own timer cannot use the
+missing-origin fallback to impersonate a page-owned run (S434 4.2). A page
+of another mod has no route to this mod's page channel; through a Call link
+the immediate caller is a mod, whose origin can still fall back.
 
 The host adds no startup callback. A durable timer set during a call
 carrying the intended origin client can deliver work after restart through
@@ -5249,6 +5402,17 @@ a `tools/call`) waits, just before the host reads its authority (19.5, Authority
 before it takes the tool mod's call lock, until the hold is released; `AgentHold::waiting()` counts
 the runs that wait and `finished()` the runs that ended, denied or not. It gives the tests of the
 review r1 of S103 a gate in place of a sleep.
+
+- **S460 Harness reader fakes.** An offline Harness call that configures
+  `watane:host/reader-stream` may attach to a synthetic page connection.
+  The synthetic reader ends before the Harness drains the returned stream;
+  the attachment has an empty finite `body` stream. An unfaked later
+  `write` returns `reader-gone`, and `reader-ended` returns `reader-gone`.
+  `write` and `reader-ended` use their configured exact WIT result JSON,
+  for example `{"write":{"err":"timed-out"},"reader-ended":{"ok":"reader-gone"}}`.
+  Invalid result JSON fails the contract call. This synthetic connection
+  exists only when the Harness provides fakes; the production page path
+  checks the host's live connection table.
 
 - **Profile answer fakes.** `Host::set_fake_agent_access(kind, answer)` accepts
   `profile-manager`, `profile-access` and `profile-change` in a preview.

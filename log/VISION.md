@@ -1,13 +1,21 @@
 # log: vision
 
+`log` is the one place that makes and checks the signed statements of a
+participant: their identity and their channel.
+
 ## Why
 
 With no operator, a person must be able to check who said what, and in
-which order, from bytes that any untrusted web host can serve. `log` gives
-each participant an identity, and a signed, hash-chained channel of
+which order, from bytes that any untrusted web host can serve. Its row in
+the project TECHNICAL says it makes statements that others can verify.
+`log` gives each participant an identity, and a signed, chained channel of
 statements. It gives every reader the one strict rule to verify them.
 
-## Goals served (`spec/VISION.md`)
+## Role
+
+Information holder and service provider.
+
+## Goals served
 
 | Goal | How `log` serves it |
 |---|---|
@@ -15,34 +23,43 @@ statements. It gives every reader the one strict rule to verify them.
 | V5 Safe by default | Each statement is signed and chained. A changed byte, a forged statement or a rewritten history fails, with the cause named. |
 | V6 Chosen trust | A person trusts a key, not an authority. Two contradicting statements of one key mark that channel compromised, for every reader in the same way. |
 | V2 Stigmergy | Every published trace has an author that a reader can check. |
-| V7 Path to explicit collective rationality | The envelope carries any `kind` and opaque body, so later statements need no new envelope. |
+| V7 Path to explicit collective rationality | A statement carries any kind of body, so later statements need no new form. |
 
-## Boundaries: what `log` must never become
+## Responsibilities
 
-- **Never a network client.** `log` reads and writes local files only.
-  Moving bytes is `dist`.
-- **Never a reader of meaning.** The body is opaque bytes. `pkg` and `dist`
-  own the bodies; `dist` decides which kinds exist.
-- **Never a general signing oracle.** The only ways to sign are to append a
-  statement to the own channel or, under the human's 2026-12-04 choice A,
-  make one app-confirmed P17 signature in the fixed mod-sign domain. The key
-  stays in `log` during signing, and normal backup exports are encrypted.
-  The participant can provision their own seed in one authorized workflow
-  secret for the fixed release entry operation in S425 (F-PUB-10).
-- **Never the place that asks.** `log` does not ask for confirmation. `dist`
-  asks the app before each app append. The enrolled release-only writer
-  uses the participant's provisioned authority (F-AGENT-4, W13).
-- **Never a trust policy.** `log` says "valid", "gap" or "compromised".
-  Whom to trust is the participant's choice (W11).
-- **Never more than one identity per directory**, and no key server or
-  escrow.
+- knows the one identity of a home, kept on the device, with no key server or escrow, and keeps its secret part private;
+- does every signature with that identity, each in a fixed form, and signs no other bytes;
+- knows the one byte form of a statement, and decides by one strict rule whether a statement is valid;
+- knows the channels a home holds, in order, and decides when a channel is compromised;
+- does the backup and the restore of an identity under a passphrase;
+- does the reading, checking and storing of channels in a home that holds no identity.
+
+## Secrets
+
+How the key and the channels are kept on the device; how a statement is
+laid out in bytes.
+
+## Never
+
+- **log:VB1** Never moves bytes over a network: `dist` and `net` do.
+- **log:VB2** Never reads the meaning of a statement's body or decides which kinds exist: `pkg` and `dist` do.
+- **log:VB3** Never chooses which fixed form a signature takes, or when to sign: `dist` does.
+- **log:VB4** Never asks the participant for a confirmation: `app` does, before `dist` asks `log` to sign.
+- **log:VB5** Never decides whom to trust: `app` does, on the participant's choice.
+
+## Collaborators
+
+Relies on no other part. Relied on by the mover of releases, which opens
+it and asks for each signature, and by the runner of mods and the network
+of own machines, which read and check statements through it.
 
 ## Success
 
 - `dist` and `host` use `log` for every signature and every check; no other
-  code in watane parses or verifies an entry.
-- A third party can write a verifier from `TECHNICAL.md` alone, byte for
-  byte, and agree with `log` on every test vector.
+  part of watane accepts a statement that `log` refuses.
+- A third party can write a verifier from the published format alone, byte
+  for byte, and agree with `log` on every test vector.
 - J3 and J4 pass on the real programs: Bob verifies Alice's release, and a
   second statement at a used position marks Alice's channel compromised.
-- The entry format and the backup format do not change after step 3.
+- A statement or a backup made today still verifies and restores in every
+  later version.

@@ -7,7 +7,7 @@ depends on no watane subsystem, so you can build all of it now.
 
 1. `VISION.md`: why, and what `log` must never become.
 2. `FUNCTIONAL.md`: the requirements `LOG-F-n` and the scenarios `S1`–`S28`.
-3. `TECHNICAL.md`: the API, every byte format, the build plan (section 9).
+3. `TECHNICAL.md`: the API and every byte format.
 4. Only if you need context: `../spec/` (authoritative for the whole) and
    `../colos/crates/colos-log` (a reference prototype; never copy blindly).
 
@@ -18,8 +18,7 @@ depends on no watane subsystem, so you can build all of it now.
 
 ## Rules that matter most here
 
-- Build stage by stage (TECHNICAL.md section 9). Write the tests of a stage
-  first, from its scenarios, then the code.
+- Write the tests of a change first, from its scenarios, then the code.
 - An expected value comes from the oracle of section 8.1 (golden vectors,
   hand-built bytes, `ed25519-compact`), never from `watane_log` itself.
 - Every byte format in TECHNICAL.md section 4 is fixed. If a golden vector
@@ -31,7 +30,7 @@ depends on no watane subsystem, so you can build all of it now.
   and app. Only its FFI to the Windows security and file APIs may use
   `unsafe` (spec/TECHNICAL 2).
 - No network code, and no knowledge of what a body means. Never weaken a check to make a test pass. Fix a real defect in the spec
-  yourself and record it in "Questions for spec/" (TECHNICAL.md section 12).
+  yourself, in the document that owns the fact.
 - Write in plain English: short sentences, active voice.
 
 ## Reading the specs
@@ -50,8 +49,7 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When blocked
 
-- `log` needs no sibling. Stages L1 to L4 need nothing else.
-- Stage L5 needs `dist` and `host`. If they do not exist yet, stop after L4:
-  `log` is done when its own tests pass. Do not write a fake `dist`.
+- `log` needs no sibling: its own tests need nothing else. Do not write a fake `dist`.
 - If a sibling asks for an item that section 10 does not list, add it only
-  if it needs no new format or mechanism. Else record it in section 12.
+  if it needs no new format or mechanism. Else design the format or mechanism
+  in section 4 or 5 first, as the rules above say.

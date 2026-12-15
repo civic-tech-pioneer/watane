@@ -16,6 +16,61 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S524: objects that mods define cross between mods (main line)
+Placed 2026-12-14 by Deputy Rock from `spec/design/objects/SLICES.md` slice 1 (watane#742, 11516c11); the rule is spec/TECHNICAL.md 4, "Objects across links" (F-RUN-17, F-RUN-18, F-INST-17). No human gate: the human decided the rule, the trap fallback with an install warning, and that holding an object is the authority (spec/LOG.md 2026-12-13). The adversary runs (spec 6, Broker and Objects rows).
+Builder Codex, reviewer Claude; the adversary runs (spec 6, Broker and Objects rows).
+
+1. Mod A returns an object it defines (a counter fixture); mod B, granted A's interface, calls its
+   methods; each call runs in A's store and its answer reaches B (relay probe O1).
+2. B passes the object to C in a nested call; B's old handle then fails, and C's calls reach A
+   without a grant of C's own to A (O2, F-RUN-5).
+3. The participant withdraws B's grant to A, or disables A: calls in flight end, no call reaches A
+   after it, and the next call on a `result<_, E>` method with a `gone` case gets `gone` (O4, O3).
+4. With A removed, a method whose result has no `gone` case traps the holder's instance; its next
+   call starts a new instance (F-RUN-18). pkg lists such methods at `Mod::read`, and the plan
+   shows the warning for the mods that hand out or receive them (F-INST-17).
+5. A holder whose imported method signature differs from the maker's export is refused at link
+   (`no_function`), including an object nested in a record or list.
+6. Dropping the last stand-in runs A's destructor; a drop after A is gone does not trap.
+- Touches: `host/src/runtime/linker.rs` (stand-in types, the forwarding closure), a new relay
+  module beside `async_instance.rs`, the fence of host 6.6 step 6; `pkg` 4.7 (admission of
+  resource shapes, the no-`gone` list); the plan in `app` (warning text); `host/TECHNICAL.md` 6.6
+  steps 4 to 6 and the section 6 rows of host; `pkg/TECHNICAL.md` 4.7; `app/TECHNICAL.md` where
+  the plan's warnings are listed. Interfaces changed: none of watane's own WIT.
+- Constraints: an object never outlives a restart; `toolset` still never crosses; `session` keeps
+  its one hand-off; streams stay bytes only. Cost measured by the probe: about 15 µs a relayed call.
+- Reference: `probes/objects/relay/` (a working relay on Wasmtime 51.0.1, no Rust type for the
+  object).
+- Beside S521 (PR #771), which edits `host/TECHNICAL.md` 9.2: edit `host/TECHNICAL.md` only in the slice's last task, after #771 merges and main is merged in; no other file is shared.
+
+### S525: web requests and responses move between mods (main line, builds on S524)
+Placed 2026-12-14 by Deputy Rock from `spec/design/objects/SLICES.md` slice 2. Handed out when S524 merges, or once its branch holds the relay and passes its contract tests. The adversary runs (spec 6, network grant).
+Unblocks a gateway that takes and returns standard `wasi:http` requests (gateway, option (a) was
+chosen for now; this slice lets it move to whole requests later). Builder Codex, reviewer Claude;
+the adversary runs (spec 6, network grant).
+
+1. Mod A builds a `wasi:http` request with a streamed body and passes it to B; B adds a header and
+   sends it; the send is checked against B's network grant, not A's (http probe, O5).
+2. B returns the response to A; A reads the streamed body; 2 MiB arrive complete and in order.
+3. A cannot use a request after passing it on.
+4. If A or B stops while a body flows, the other gets an error, not a hang (not run by the probe).
+5. The forbidden-header filter of the receiving store applies at the hand-over.
+- Touches: the relay of slice 1 (it recognises `wasi:http` request and response types),
+  `host/src/agent/http.rs` where it converts, `host/TECHNICAL.md` 6.6 and 19.4.
+- Open for the slice's build team to decide and record: which store's size limits and timeouts
+  govern a moved request (spec 9).
+- Reference: `probes/objects/http/`.
+- Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
+
+### S535: watane-dev answers makers plainly, and changed requirements are re-checked (#757 #784 #782 #690 #684 #756 #669)
+Upkeep lane (exempt from the size rule), beside S524. Builder Codex, reviewer Claude. Sketched 2026-12-15 by Deputy Scissors, without its own spec-check (fixes code and tests to the spec as written). The remaining flakes (#741 #739 #585 #583 #552 #524) are left: S532 found no in-scope fix for them; the host ones wait for S524. #759 (release lint scope) is a security question, not in this slice.
+1. #757: the `dev/durable` "origin ambiguous" path records a terminal result or wakes its waiters with an error, so a waiter that registers late is woken; a test shows it.
+2. #756 and #669: `watane-dev doctor` names each missing build target in its text with the `rustup target add` line for it, and names the target `watane-dev test` needs for the mod's world (`wasm32-wasip3` for a 0.2.0 mod).
+3. #690 and #684: a subscription's `err(conflict)` on the real host leaves a line a maker can read on stderr; `watane-dev add` of a 0.1.0 provider into a 0.2.0 mod does not answer a bare `ok: true` with no imports added; `watane-dev test` names the subscriber mismatch it found (each per the issue); a test names DEV-F-6's async-outlet clause.
+4. #784, #782: each listed id (DEV-F-12, DEV-F-13, DEV-F-21, DEV-F-25, F-RUN-7, F-RUN-10) is checked against its current FUNCTIONAL words, a test names it, and an id with no behaviour behind it is reported on its issue (`Refs`).
+- Touches: `dev/src/` (doctor, durable, add, test), `dev/tests/it/`, and tests elsewhere only to name an id. Must not edit S524's files (`app/src/configuration.rs`, `confirm.rs`, `consent.rs`, `app/ui/consent.js`, `dev/src/bin/fake-watane.rs`, `host/`, `pkg/`); a cause there is reported on the issue instead.
+- Protects: *core*. PR body: `Fixes #<n>` for each issue done, `Refs #<n>` for each done only in part.
+
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 done (#525), S432 done (#547): done (2026-12-09).
 Part, verbatim: "the host surface for ST7a: a mod can be granted the host's environment variables under a stated prefix, never a variable the host itself uses (D22, F-VAULT-5); a calling mod can state a request scope for an interface it calls, which the participant sees and grants or withholds together with the call grant, and the provider reads, for each call, the scope approved for that caller, empty when none (D23, F-VAULT-4); each shown at install and in the manager, withdrawable; a preview gets fixture variables and a fixture scope. watane treats the scope as opaque and holds no vault semantics. Requirements: F-VAULT-4, F-VAULT-5"
@@ -30,47 +85,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S460 watane: a provider learns that its reader left, and writes a stream with a bound (watane#626)
-Sketched 2026-12-12 by Deputy Rock. Main line: it unblocks async-first M2's answered ask (AF1, rank 1: "Alice watches an agent session live in the console and answers its ask"); agentic-harness S425 ships fail-closed until it lands (ruling on agentic-harness#293). Builder Codex, reviewer Claude. Hand out once S452 merges (both touch `host/` and the 0.2.0 WIT). Issue: watane#626 (`Fixes`).
-1. A provider mod that writes a stream to a reader across calls learns, through `watane:host@0.2.0`, that the reader has dropped or detached, within one second, even when the reader and the writer are in different per-call instances; a second attach that ends the first is seen the same way (new HOST-F id; agentic-harness AGT-F-8).
-2. A provider writes to a stream with a bound: a write that cannot complete in time returns instead of holding the writer, so the provider can end that reader `lagging` (agentic-harness TECHNICAL 9.4 and 9.6) (new HOST-F id).
-3. The signal cannot be forged: a mod learns presence only of a reader of its own stream, and a page cannot claim to be attached when it is not (host section 6 rows for the page adapter and Broker).
-4. 0.1.0 mods and 0.2.0 mods that do not use it are unchanged; watane-dev's Harness fakes a reader that drops and a write that times out, so a maker tests both offline (DEV id).
-- First task: the design, as a short section of `spec/design/S434.md` or its own design note (the shape in the WIT, how presence crosses instances, the bound's units), with the new FUNCTIONAL ids, before code depends on it. It changes `watane:host@0.2.0`, an interface other projects build on: Door C. The foreman's design goes in the PR first; the review team checks it in round 1.
-- Touches: `host/` (runtime streams, the page adapter), the WIT of `watane:host@0.2.0` in pkg and dev, `pkg/` (only if an import row changes), `dev/` (Harness fakes), `spec/design/`. Interfaces changed: `watane:host@0.2.0` (additive). Consumer: agentic-harness M2 follow-up (owner-present ask routing).
-- Constraints: additive to 0.2.0 only, no host polling and no host time limit on sessions; the adversary runs (Broker, page adapter). Windows dev and host it binaries are near the 120 s budget (S457): new tests go where they cost least, slow ones `#[ignore = "slow: ..."]`.
-- Size: about 1,500 lines with tests.
-
-### S468 watane: flakes and guards outside host/, pkg/ and dev/ (upkeep lane, guards only)
-Sketched 2026-12-12 by Deputy Scissors. Guards only (the human, 2026-12-05: no upkeep busywork while main-line work is open; guards still go in). Builder Codex, reviewer Claude. Runs beside S460: it edits no `host/`, `pkg/` or `dev/` file.
-1. `net` `reach::ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine` passes 20 runs in a row under the CI load that broke it, with CI's own command, or is fixed at its cause (#672, *guard*).
-2. `dist` `holder::ac5_holder_concurrent_package_writes` passes 20 runs in a row under that load with CI's own command, or is fixed at its cause (#665, *guard*).
-3. The release-workflow guard counts every `cargo`-first command in a package job as a build (but `cargo --version`, `cargo install tauri-cli`, `cargo tauri build`), refuses `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS` there, and `install/TECHNICAL.md` 7.2 says the line check catches ordinary edits, not an adversarial workflow (#677, *guard*); the slow-test runner skips by exact name (#677 P2.2).
-4. `test-flaky.sh` runs the Windows diagnostic for an output-less abort even when another test failed and passed on its rerun in the same run (#675, *guard*).
-- Touches: `net/` (only what #672 needs), `dist/` (only what #665 needs), `install/tests/it/workflow.rs`, `install/TECHNICAL.md` 7.2, `.github/scripts/`, `.github/workflows/` (only the guard lines). Interfaces: none.
-- Constraints: no behaviour change for users; no retry and no longer timeout without the cause in the issue; evidence is 20 runs of CI's own command (S462 r1 F1.2), else `Refs` with what is left. Size: a guard slice, exempt.
-
-### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
-Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
-1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
-2. No run ever resumes under the 19.6 fallback: a run whose recorded origin was removed or disabled still waits for its owner, and the mod-to-mod ambiguous case of S434 §4.2 stays refused unless the design shows it can be told apart now.
-3. Another mod's page, and another mod, still cannot rejoin, cancel or read the steps of that run (`not-yours`), as for a mod-started run.
-4. watane-dev's Harness can start a workflow as the mod's own page, so a maker (deliberation) tests it offline.
-- First task: the design, a short amendment to `spec/design/S434.md` §4.2 (Capture and Authority) with what a page owner is, how its origin is recorded, and why no fallback can pass, put through the security test of the deputy skill (Door C: it edits the origin rule of spec 6). The review team checks it in round 1; the adversary runs (host 19.6, durable library).
-- Touches: `dev/durable/`, `dev/` (Harness), `host/src/runtime/` (only if the page origin needs a host change), `spec/design/S434.md`, `dev/TECHNICAL.md`, `host/TECHNICAL.md` 19.6 if it changes. Interfaces: none changed (C-wf and `watane:host@0.2.0` keep their shape); behaviour within C-wf's text.
-- Constraints: no new host read of an origin outside a mod's own timer firing (S434 §4.2's rejected alternative stays rejected); a release carrying the fixed `watane-durable` follows (the deputy cuts an RC). Size: a fix that unblocks a main-line slice; below 1,500 lines is fine.
-
-### S466 watane: a mod that calls other mods can still hear changes on 0.2.0 (async-first A7, watane#670)
-Sketched 2026-12-12 by Deputy Scissors. Main line: async-first A7 (ledger D-AFs), the shared blocker of AF3 (rank 2: deliberation M4) and AF2 (rank 3: attitudes M3a, then rating, ranking) and of AF5 (triage). pkg's C10 makes a subscription function sync; D006 lets a calling 0.2.0 mod expose only async functions, subscriptions included (`pkg/src/world.rs`, `functions()`): no calling mod with a `changes` export is admissible. Builder Codex, reviewer Claude. Hand out once S460 merges (both edit `host/TECHNICAL.md` and the 0.2.0 WIT in pkg and dev). Issue: watane#670 (`Fixes`).
-1. A 0.2.0 mod that calls another mod's async interface and exports a subscription to that provider's changes (and to its own) is admitted by `watane-dev test` and installs in the host; a red test of exactly that world shape first (pkg 4.x admission, host 9 delivery).
-2. When the provider's state changes, the calling mod's subscription runs and the mod's page hears it, on the real host and in watane-dev's Harness, in the order the commits happened (HOST-F for subscriptions, DEV id for the Harness).
-3. D006's guarantee holds: no synchronous entry can block on a pending nested call; a subscription that tries what the design forbids gets the design's explicit answer, never a trap or a hang (host 6.7 rule 2, adversary).
-4. 0.1.0 mods, and 0.2.0 mods without nested calls, keep their subscriptions unchanged.
-- First task: the design (async subscription functions, or sync ones the host bars from nested calls, or another form), as a short amendment of `spec/design/S434.md` or `pkg/TECHNICAL.md` C10 and D006, before code depends on it. It changes `watane:host@0.2.0`'s admission, which every async mod builds on: Door C. The review team checks the design in round 1; the adversary runs (6.7, the Broker).
-- Touches: `pkg/` (admission rule and its TECHNICAL), `host/` (subscription delivery in the async model, its TECHNICAL), `dev/` (Harness, the template), `spec/design/S434.md`. Interfaces: `watane:host@0.2.0` admission (additive for makers: a world shape now refused becomes admitted).
-- Constraints: no host polling, no host time limit; the rule's reason (no sync entry blocked on a pending import, wasmtime 51.0.1) stays proven, not assumed. Windows dev and host it binaries are near the 120 s budget (S457). Consumers: attitudes M3a, deliberation M4 (S463, parked), rating M3b, ranking M3d, triage T; an RC follows the merge so they can pin it.
-- Size: an admission rule, its delivery and Harness, with tests: about 1,000 to 1,500 lines; smaller is fine (it unblocks a parked main-line slice).
-
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
@@ -80,10 +94,10 @@ Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/
 - A4 (AF1 to AF5; builds on A3): "the 0.2.0 agent surface: Claude sessions and toolsets as host resources, `agent-access`, account-bound HTTPS with the host keeping the credential, `wasi:http` to granted hosts; host streams and `https-stream` removed. Delivers D-AF1, D-AF3d, D-AF4": ready (A3 done 2026-12-10); precondition #601 (typed byte lifting, resources in the link check) first: S447 done 2026-12-10 (resource types in the link check, 571515c6); the byte half of #601 waits on Wasmtime (#601 stays open). A4 sketched as S448 (done 2026-12-11, 07e16da7) then S449 (done 2026-12-11, ed5538d2): A4 done 2026-12-11 (split for size); S448 must add an end-to-end link test with a real `session` mod and keep the callable-function filter (S447 AR1.1), and #605 P1.2 (resource named by its defining interface) before it links `session`.
 - A5 (AF1 to AF5; builds on A3): "watane-dev: the template, Harness fakes for futures and streams (a body that arrives in parts, a failed read), contract tests for async functions, preview": done 2026-12-10 (S446, 09b99536).
 - A6 (AF3, AF5; builds on A3, A5): "the optional durable library `watane-durable` and the shared interface `watane:workflow@0.1.0` (C-wf), allowlisted. F-RUN-16. Delivers D-AF3c": done 2026-12-11 (S450, watane#621, 655780cf).
-- A7 (AF2, AF3, AF5; builds on A3; added by the ledger 2026-12-12, watane-mods 3435dc4): "a 0.2.0 mod that calls other mods can also hear changes through its subscription exports, and is admitted by watane-dev and the host; today pkg's sync-subscription rule (C10) and the async-only rule for a nested-call caller (D006) refuse every such world. Delivers D-AFs": ready 2026-12-12; S466 sketched.
+- A7 (AF2, AF3, AF5; builds on A3; added by the ledger 2026-12-12, watane-mods 3435dc4): "a 0.2.0 mod that calls other mods can also hear changes through its subscription exports, and is admitted by watane-dev and the host; today pkg's sync-subscription rule (C10) and the async-only rule for a nested-call caller (D006) refuse every such world. Delivers D-AFs": done 2026-12-12 (S466, #686 f17b1f2a).
 - R (AF5; builds on every part): "the release that accepts only `watane:host@0.2.0`; every mod re-released on it; the integrated demo unpinned": waits.
 Consumers waiting on A4, A5 (A6 too for deliberation M4): agentic-harness M2, system-one M1, deliberation M4, attitudes M3a, rating M3b, ranking M3d, context-editor M3c, blog-based M5, vault V-R. A1's record answers D-AF1 (an awaited export keeps serving the same mod's other calls for minutes; dropping a caller's call cancels its task) and D-AF4's grant and body-in-parts facts; A5's fakes cover D-AF4's Harness fake.
-Contract C-host2, verbatim: "`watane:host@0.2.0`, S434 section 1.3: host streams, `stream-sink`, `stream-producer` and `https-stream` removed; `wasi:http@0.3` to the exact hosts of a mod's grants and account-bound HTTPS for an account the host holds; sessions and toolsets as host resources with today's owner checks; `state.commit`; `timers` kept, `timer-sink.fired` async; collect and subscription functions stay sync. The memory limit only". Contract tests: "watane-dev's Harness fakes and contract tests for async functions (A5); A1's record for the concurrency, cancellation and grant-check facts of D-AF1 and D-AF4".
+Contract C-host2, verbatim: "`watane:host@0.2.0`, S434 section 1.3: host streams, `stream-sink`, `stream-producer` and `https-stream` removed; `wasi:http@0.3` to the exact hosts of a mod's grants and account-bound HTTPS for an account the host holds; sessions and toolsets as host resources with today's owner checks; `state.commit`; `timers` kept, `timer-sink.fired` async; collect and subscription functions carry no future, stream or resource; since A7 (S466) they may be async in 0.2.0, each subscription function matching its outlet function, async ABI included, and an outlet may add functions in a compatible version. The memory limit only". Contract tests: "watane-dev's Harness fakes and contract tests for async functions (A5); A1's record for the concurrency, cancellation and grant-check facts of D-AF1 and D-AF4".
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 ## Suite time
 
@@ -97,10 +111,13 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
+- (2026-12-14, Deputy Scissors; needed by S524's merge) S524 r1 R2: an object a maker passes as a parameter into another mod's call has no grant origin, so withdrawing a grant never fences it; only disabling, updating or removing the maker does. Spec 4 does not say which grant such an object was made under. Options: (a) accept and record it in spec/TECHNICAL 4 "Objects across links"; (b) fence it by the grant of the link it crossed (a design change in S524 or a follow-up slice). Recommendation: (b) as a follow-up slice, merging S524 with (a) recorded meanwhile; objects only began crossing links in this slice, so nothing released depends on it. PR #775.
+
+- **Merge spec PR watane#742 (objects cross between mods; V5 V6 approved, F-RUN-5 17 18, F-INST-17, F-MAKE-7 8, TECHNICAL 4 and 6).** Prepared by the sync session; carries no open question. On its merge the deputy numbers the two sketches of `spec/design/objects/SLICES.md` (objects that mods define cross between mods; wasi:http requests and responses move between mods) and copies them here. The agent norm check (F-MAKE-8) and the design guide wait until packaging and distribution work well (the human).
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.
 
 - **Released `v0.1.5-rc.1` (2026-12-06 15:11 UTC, prerelease, PR #450, tag by the deputy)** (prerelease environment, no reviewer: install TECHNICAL 7.1, Q16); the mods that need P21 pin it exactly. A full `0.1.5` stays the human's (`release` environment); nothing waits on it.
-- **After release: Mac test v0.1.5-rc.4 (non-blocking).** Published 2026-12-09 ~13:45 UTC (prerelease, tagged by the deputy on caef21da; supersedes the rc.2 test; carries S442 sign-request causes and dev intent checks, S444 release-proof tools in the archive). A full local Mac run with the real providers whenever it suits; results become issues.
+- **After release: Mac test v0.1.5-rc.10 (non-blocking).** Published 2026-12-14 (prerelease, tagged by the deputy on 7c02128a; supersedes the rc.9 test; adds S502 detached work keeps event delivery live and dropped calls signal (#751, #755), on top of rc.9's S491 credential headers (#723), S494 picked-folder 0.2.0 (#728) and S489 durable timers). A full local Mac run with the real providers; nothing waits on it. Includes the collective-stack ST7b demo (system-one P26 outcome 5): with rc.10 installed, the deputy installs vault, gateway and the system-one Jev mod into `~/.watane` and says when the vault page is ready; the human approves the grants and pastes `jev.key` (agents never read it); then one triage top or deliberation round runs on real Jev through the gateway. The judge retirement (watane P24c) waits on it.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
@@ -134,6 +151,8 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- 2026-12-13 (the human, relayed by Deputy Scissors) on watane#723: "Watane has no business refusing this. It should expose raw capabilities to mods, and users regulate who can use such raw capabilities. Mods form the more nuanced / sophisticated security layer". S491 carries it for a mod's own `wasi:http` requests; whether it also reaches the account requests' refusal and the other forbidden names is a spec question for the next watane spec-change (vision wording proposed to the human, not applied).
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 (async-first design, #523) approved.** After a plain summary the human said "lgtm": C1 to C11 stand with no veto (#528 closed). H2 (#527) answered the same day, "Yes, edit it": the gateway VISION edit merged as civic-tech-pioneer/gateway#2. Every human point of S434 is settled. Once #523 merges, the hold becomes S434's migration order: A0, S433, the probe A1, then A2 onward. Cross-project ledger proposed in watane-mods#43.
 - 2026-12-09 watane#519 (S429 live release proof), sync session: "Yes, you can create repos and environments with my install as you have done many times before. Secrets I will set up" and "Yes, cut it" (one controller repo, seed only; job token in place of three tokens; no dispatch App). Sketched as S441.
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 H1 answered (#526, closed).** The human: "Yes, option (a)". Component-model async is turned on in the host-core slice A3, after the probe A1, on the newest patched wasmtime; watane then follows wasmtime's advisories and moves to each release that fixes one.
@@ -198,6 +217,12 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-14 (Deputy Rock, rung 1) S521: #763 is a bug against spec/TECHNICAL.md (events in each subscriber in commit order; a mod ignoring cancellation holds only its own instance), not a Not-protected limit: bounded per-subscriber delivery queues, bound and full-queue rule in host 9.2 (PR #771). Undo: revert the slice.
+- 2026-12-13 (Deputy Scissors) S502 sketched without spec-check: two host bugs against host TECHNICAL 6.6 and the delivery rules as written; no spec edit beyond naming the fix. Undo: spec-check host/ before round 1.
+- 2026-12-13 (Deputy Scissors) S501 r2: adversary BREACHED (guard lint in install/tests/it/workflow.rs bypassable by a deliberate release.yml edit) accepted as out of scope (install TECHNICAL 10: a compromised release workflow is not protected); limit line via #758. Undo: an allow-list task for the job's run block.
+- 2026-12-13 (Deputy Paper): S489 cut by round 3: outcome 1's Windows first-run pass and outcome 3 (a due rejoin after a reopen resumes promptly) became the known limit R2.1 (host TECHNICAL 19.6 "Not protected (S489)"), Refs #622 #707; S495 sketched to fix it. Undo: S495.
+
+- 2026-12-13 (Deputy Rock): watane#723 ruled Door C, option 2 (the human's 2026-12-02 rule for `https-stream`, carried to `wasi:http`; accounts still refused), after the security test: nothing newly reachable, revertible, unreleased. Sketched as S491 beside S489 (host TECHNICAL edited in disjoint sections).
 - 2026-12-11 (Scissors): S451 is an upkeep slice of one guard and eight flakes beside the main line. The human's 2026-12-05 words ("real progress, not busywork"; "guards still go in") hold no polish or pin slice while main-line work is open; a flake fails every slice's CI at random and a release guard keeps RCs going, so both count as guards here. Undo: drop the flakes from S451 and keep #618 alone.
 - security: 2026-12-11 S449 (Rock r1, Paper r2 to r4): accepted R1.1 (an in-flight request or body finishes after a revoke; AR1 precedent; host 19.4), R1.3 (a lease is listed past its deadline until the guest drops it; host 19.7), R2.2 (on update, the old actor's teardown can end the new version's 0.2.0 session; a thread race, availability only; host 19.3), R3.1 (root-level world items do not select the async model in pkg; the host guard covers them; pkg 4.5). R1.4/R2.1/R2.3 FIXED instead of accepted: pkg refuses 0.1.0 agent imports and sink exports in an async world, in both the declared world and the component, and the host links AGENT_IMPORTS only for sync components. 1 live data: no. 2 boundary: none gained (the 0.1.0 imports keep their grant checks). 3 undo: a follow-up slice. Rulings 7611128703, 7612671418, 7614175592.
 - 2026-12-11 S449 r3 (Paper): F3.1 (watane-dev test/serve could not link host resources or wasi:http@0.3, from S446) fixed in a 4th round limited to it rather than cut: a cut would have left outcome 4 broken for every account, toolset or session mod, and cost the same round. Merged at r4 0/4 approve.
@@ -301,6 +326,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
 
 ## Friction
+- 2026-12-13 Paper: a Codex cloud turn (S489 r1b) ended mid-gate with an unrelated final message and no push; a "continue" follow-up finished it.
 - 2026-12-09 (Scissors): S436 ran on the Codex composer's default Light effort and delivered a probe with every question open; it runs again at High. Proposed: claude-plugin#42 (High by default).
 - 2026-12-06 S404 r1: the build team delivered a PR whose workspace did not compile. Codex cloud cannot build the app, but the foreman gate must still run `cargo build --all-targets` on the crates it can build, and say which it could not.
 - 2026-12-05 S390: Codex cloud cannot install GUI system libraries, so a Codex review of a watane app slice cannot run its user-sim; the Claude cloud can. Also: S390 had merge commits of main and was merged with --rebase, not --squash (merge.md step 3).

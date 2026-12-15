@@ -5,13 +5,20 @@ use http::uri::Scheme;
 use http::{Request, Response, Uri, header};
 use http_body::Body;
 use http_body_util::BodyExt;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
 use wasmtime_wasi_http::{Error, ForbiddenHeaderFilter, RequestOptions, WasiBody, WasiHttpHooks};
 
 /// Bound both streamed directions, including bodies without a declared size.
 pub(crate) const MAX_BODY: usize = 1 << 20;
+/// Internal markers, impossible as `HttpHost` values, carried over the existing runtime seam.
+pub(crate) const ANY_MARKER: &str = "*";
+pub(crate) const PREVIEW_ANY_MARKER: &str = "*preview";
+#[cfg(all(watane_dev_profile, debug_assertions))]
+const BROAD_TEST_SOCKET: &str = "*broad-test-socket";
 
 #[derive(Default)]
 pub(crate) struct HttpHooks {
@@ -22,7 +29,7 @@ pub(crate) struct HttpHooks {
     pub(crate) net: Option<super::https_stream::TestNet>,
 }
 
-pub(super) fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
+fn destination_key(uri: &Uri) -> Result<String, Error> {
     if uri.scheme() != Some(&Scheme::HTTPS) {
         return Err(Error::HttpRequestDenied);
     }
@@ -33,35 +40,57 @@ pub(super) fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Er
     let name = match url.host() {
         Some(url::Host::Domain(name)) => name.strip_suffix('.').unwrap_or(name).to_owned(),
         Some(url::Host::Ipv4(address)) => address.to_string(),
+        Some(url::Host::Ipv6(address)) => address.to_string(),
         _ => return Err(Error::HttpRequestDenied),
     };
-    let grant = url
-        .port()
-        .filter(|port| *port != 443)
-        .map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
-    if name.is_empty() || !grants.contains(&grant) {
+    if name.is_empty() {
         return Err(Error::HttpRequestDenied);
     }
-    Ok(())
+    Ok(url
+        .port()
+        .filter(|port| *port != 443)
+        .map_or_else(|| name.clone(), |port| format!("{name}:{port}")))
+}
+
+pub(super) fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
+    let key = destination_key(uri)?;
+    if grants.contains(&key)
+        || grants
+            .iter()
+            .any(|grant| grant == ANY_MARKER || grant == PREVIEW_ANY_MARKER)
+    {
+        Ok(())
+    } else {
+        Err(Error::HttpRequestDenied)
+    }
+}
+
+fn broad_only(uri: &Uri, grants: &[String]) -> bool {
+    destination_key(uri).is_ok_and(|key| !grants.contains(&key))
+        && grants
+            .iter()
+            .any(|grant| grant == ANY_MARKER || grant == PREVIEW_ANY_MARKER)
+}
+
+pub(crate) fn credential_header(name: &header::HeaderName) -> bool {
+    matches!(name.as_str(), "authorization" | "cookie") || name.as_str().starts_with("proxy-")
 }
 
 pub(crate) fn forbidden(name: &header::HeaderName) -> bool {
+    if name.as_str() == "proxy-connection" {
+        return true;
+    }
+    if credential_header(name) {
+        return false;
+    }
     let name = name.as_str();
     wasmtime_wasi_http::DEFAULT_FORBIDDEN_HEADERS
         .contains(&header::HeaderName::from_bytes(name.as_bytes()).expect("header name"))
         || matches!(
             name,
-            "authorization"
-                | "cookie"
-                | "openai-organization"
-                | "openai-project"
-                | "chatgpt-account-id"
-                | "accept-encoding"
-                | "content-length"
-                | "te"
-                | "trailer"
+            "chatgpt-account-id" | "accept-encoding" | "content-length" | "te" | "trailer"
         )
-        || name.starts_with("proxy-")
+        || name.starts_with("openai-")
 }
 
 pub(crate) fn checked_request(req: &Request<WasiBody>, grants: &[String]) -> Result<(), Error> {
@@ -145,6 +174,52 @@ where
     }
 }
 
+/// Enforces the same between-response-frames timeout as Wasmtime's default connector.
+struct TimedBody<B> {
+    inner: Pin<Box<B>>,
+    timeout: tokio::time::Interval,
+}
+impl<B> TimedBody<B> {
+    fn new(inner: B, duration: Duration) -> Self {
+        let duration = duration.max(Duration::from_nanos(1));
+        let mut timeout = tokio::time::interval(duration);
+        timeout.reset();
+        Self {
+            inner: Box::pin(inner),
+            timeout,
+        }
+    }
+}
+impl<B> Body for TimedBody<B>
+where
+    B: Body<Data = Bytes, Error = Error> + Send + 'static,
+{
+    type Data = Bytes;
+    type Error = Error;
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Error>>> {
+        match self.inner.as_mut().poll_frame(cx) {
+            Poll::Ready(Some(Ok(frame))) => {
+                self.timeout.reset();
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(other) => Poll::Ready(other),
+            Poll::Pending => {
+                ready!(self.timeout.poll_tick(cx));
+                Poll::Ready(Some(Err(Error::ConnectionReadTimeout)))
+            }
+        }
+    }
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
 impl WasiHttpHooks for HttpHooks {
     fn forbidden_header_filter(&mut self) -> ForbiddenHeaderFilter {
         Arc::new(forbidden)
@@ -172,6 +247,8 @@ impl WasiHttpHooks for HttpHooks {
             > + Send,
     > {
         let checked = checked_request(&request, &self.grants);
+        let broad = broad_only(request.uri(), &self.grants);
+        let preview_broad = self.grants.iter().any(|grant| grant == PREVIEW_ANY_MARKER);
         let harness = self.harness;
         let fake = self.fake.clone();
         #[cfg(all(watane_dev_profile, debug_assertions))]
@@ -191,12 +268,17 @@ impl WasiHttpHooks for HttpHooks {
                         as Box<dyn Future<Output = Result<(), Error>> + Send>,
                 ));
             }
+            if preview_broad {
+                return Err(Error::HttpRequestDenied);
+            }
             let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
             #[cfg(all(watane_dev_profile, debug_assertions))]
             let (response, io): (
                 Response<WasiBody>,
                 Box<dyn Future<Output = Result<(), Error>> + Send>,
-            ) = if let Some(net) = net {
+            ) = if broad {
+                send_broad(request, options, net).await?
+            } else if let Some(net) = net {
                 send_test(request, net).await?
             } else {
                 let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
@@ -204,11 +286,16 @@ impl WasiHttpHooks for HttpHooks {
             };
             #[cfg(not(all(watane_dev_profile, debug_assertions)))]
             let (response, io) = {
-                let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
-                (
-                    res.map(BodyExt::boxed_unsync),
-                    Box::new(io) as Box<dyn Future<Output = Result<(), Error>> + Send>,
-                )
+                if broad {
+                    send_broad(request, options).await?
+                } else {
+                    let (res, io) =
+                        wasmtime_wasi_http::default_send_request(request, options).await?;
+                    (
+                        res.map(BodyExt::boxed_unsync),
+                        Box::new(io) as Box<dyn Future<Output = Result<(), Error>> + Send>,
+                    )
+                }
             };
             if response.status().is_redirection() {
                 return Err(Error::HttpRequestDenied);
@@ -223,6 +310,173 @@ impl WasiHttpHooks for HttpHooks {
             Ok((response, io))
         })
     }
+}
+
+/// Resolve once, reject every local answer, and dial only the checked socket set.
+async fn broad_addresses(
+    uri: &Uri,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<&super::https_stream::TestNet>,
+) -> Result<(String, Vec<SocketAddr>), Error> {
+    let url = url::Url::parse(&uri.to_string()).map_err(|_| Error::HttpRequestDenied)?;
+    let name = match url.host().ok_or(Error::HttpRequestDenied)? {
+        url::Host::Domain(name) => name.trim_end_matches('.').to_owned(),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => ip.to_string(),
+    };
+    if name.is_empty() || name == "localhost" || name.ends_with(".localhost") {
+        return Err(Error::HttpRequestDenied);
+    }
+    let port = url
+        .port_or_known_default()
+        .ok_or(Error::HttpRequestDenied)?;
+    let addresses: Vec<SocketAddr> = if let Ok(ip) = name.parse::<IpAddr>() {
+        vec![SocketAddr::new(ip, port)]
+    } else {
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        if let Some(net) = net {
+            let routes: Vec<_> = net
+                .routes
+                .iter()
+                .filter(|(host, _)| host == &name)
+                .map(|(_, address)| *address)
+                .collect();
+            if routes.is_empty() {
+                return Err(Error::HttpRequestDenied);
+            }
+            routes
+        } else {
+            tokio::net::lookup_host((name.as_str(), port))
+                .await
+                .map_err(|_| Error::HttpRequestDenied)?
+                .collect()
+        }
+        #[cfg(not(all(watane_dev_profile, debug_assertions)))]
+        {
+            tokio::net::lookup_host((name.as_str(), port))
+                .await
+                .map_err(|_| Error::HttpRequestDenied)?
+                .collect()
+        }
+    };
+    if addresses.is_empty()
+        || addresses.iter().any(|address| {
+            #[cfg(all(watane_dev_profile, debug_assertions))]
+            if net.is_some_and(|n| {
+                n.routes
+                    .iter()
+                    .any(|(name, socket)| name == BROAD_TEST_SOCKET && socket == address)
+            }) {
+                return false;
+            }
+            crate::followed_read::local_ip(address.ip())
+        })
+    {
+        return Err(Error::HttpRequestDenied);
+    }
+    Ok((name, addresses))
+}
+
+/// The broad grant's direct connector never lets an HTTP client or proxy re-resolve the name.
+async fn send_broad(
+    mut request: Request<WasiBody>,
+    options: Option<RequestOptions>,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<super::https_stream::TestNet>,
+) -> Result<
+    (
+        Response<WasiBody>,
+        Box<dyn Future<Output = Result<(), Error>> + Send>,
+    ),
+    Error,
+> {
+    use hyper_util::rt::TokioIo;
+    use rustls::pki_types::ServerName;
+    let connect_timeout = options
+        .and_then(|o| o.connect_timeout)
+        .unwrap_or(Duration::from_secs(600));
+    let first_byte_timeout = options
+        .and_then(|o| o.first_byte_timeout)
+        .unwrap_or(Duration::from_secs(600));
+    let between_bytes_timeout = options
+        .and_then(|o| o.between_bytes_timeout)
+        .unwrap_or(Duration::from_secs(600));
+    let uri = request.uri().clone();
+    let connect = async {
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        let (name, addresses) = broad_addresses(&uri, net.as_ref()).await?;
+        #[cfg(not(all(watane_dev_profile, debug_assertions)))]
+        let (name, addresses) = broad_addresses(&uri).await?;
+        let tcp = tokio::net::TcpStream::connect(addresses.as_slice())
+            .await
+            .map_err(Error::Connect)?;
+        let peer = tcp.peer_addr().map_err(Error::Connect)?;
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        let exempt = net.as_ref().is_some_and(|n| {
+            n.routes
+                .iter()
+                .any(|(name, socket)| name == BROAD_TEST_SOCKET && *socket == peer)
+        });
+        #[cfg(not(all(watane_dev_profile, debug_assertions)))]
+        let exempt = false;
+        if !addresses.contains(&peer) || crate::followed_read::local_ip(peer.ip()) && !exempt {
+            return Err(Error::HttpRequestDenied);
+        }
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        if let Some(net) = &net {
+            use rustls::pki_types::CertificateDer;
+            use rustls::pki_types::pem::PemObject;
+            for cert in CertificateDer::pem_slice_iter(net.root_pem.as_bytes()) {
+                roots
+                    .add(cert.map_err(|_| Error::TlsProtocolError)?)
+                    .map_err(|_| Error::TlsCertificateError)?;
+            }
+        }
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|_| Error::TlsProtocolError)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        let server = ServerName::try_from(name).map_err(|_| Error::HttpRequestDenied)?;
+        let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+            .connect(server, tcp)
+            .await
+            .map_err(|_| Error::TlsCertificateError)?;
+        let (sender, connection) =
+            hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
+                .await
+                .map_err(Error::Hyper)?;
+        Ok::<_, Error>((sender, connection))
+    };
+    let (mut sender, connection) = tokio::time::timeout(connect_timeout, connect)
+        .await
+        .map_err(|_| Error::ConnectionTimeout)??;
+    let driver = AbortDriver(tokio::spawn(async move {
+        connection.await.map_err(Error::Hyper)
+    }));
+    let target = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |part| part.as_str());
+    *request.uri_mut() = target.parse().map_err(|_| Error::HttpRequestDenied)?;
+    let response = tokio::time::timeout(first_byte_timeout, sender.send_request(request))
+        .await
+        .map_err(|_| Error::ConnectionReadTimeout)?
+        .map_err(Error::Hyper)?;
+    Ok((
+        response.map(|body| {
+            TimedBody::new(body.map_err(Error::Hyper), between_bytes_timeout).boxed_unsync()
+        }),
+        Box::new(async move {
+            let mut driver = driver;
+            (&mut driver.0)
+                .await
+                .map_err(|_| Error::ConnectionTerminated)??;
+            Ok(())
+        }),
+    ))
 }
 
 /// Harness response chunks preserve read boundaries; an optional failed read
@@ -439,9 +693,7 @@ async fn send_test(
     ))
 }
 
-#[cfg(all(watane_dev_profile, debug_assertions))]
 struct AbortDriver(tokio::task::JoinHandle<Result<(), Error>>);
-#[cfg(all(watane_dev_profile, debug_assertions))]
 impl Drop for AbortDriver {
     fn drop(&mut self) {
         self.0.abort();
@@ -482,6 +734,79 @@ mod tests {
     }
 
     #[test]
+    fn s481_any_host_is_a_separate_grant_and_named_path_wins() {
+        let named = vec!["a.example".to_owned()];
+        let both = vec!["a.example".to_owned(), ANY_MARKER.to_owned()];
+        let other: Uri = "https://b.example/x".parse().unwrap();
+        let own: Uri = "https://a.example/x".parse().unwrap();
+        assert!(matches!(
+            checked_destination(&other, &named),
+            Err(Error::HttpRequestDenied)
+        ));
+        checked_destination(&other, &both).unwrap();
+        assert!(broad_only(&other, &both));
+        assert!(!broad_only(&own, &both));
+        assert!(matches!(
+            checked_destination(&"http://b.example/x".parse().unwrap(), &both),
+            Err(Error::HttpRequestDenied)
+        ));
+    }
+
+    #[tokio::test]
+    async fn s481_local_literals_and_names_are_refused_before_dial() {
+        for uri in [
+            "https://127.0.0.1/x",
+            "https://10.2.3.4/x",
+            "https://[::1]/x",
+            "https://[::ffff:127.0.0.1]/x",
+            "https://localhost/x",
+            "https://a.localhost/x",
+        ] {
+            let uri: Uri = uri.parse().unwrap();
+            #[cfg(all(watane_dev_profile, debug_assertions))]
+            let result = broad_addresses(&uri, None).await;
+            #[cfg(not(all(watane_dev_profile, debug_assertions)))]
+            let result = broad_addresses(&uri).await;
+            assert!(
+                matches!(result, Err(Error::HttpRequestDenied)),
+                "{uri}: {result:?}"
+            );
+        }
+        let uri: Uri = "https://1.1.1.1/x".parse().unwrap();
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        let result = broad_addresses(&uri, None).await;
+        #[cfg(not(all(watane_dev_profile, debug_assertions)))]
+        let result = broad_addresses(&uri).await;
+        assert_eq!(result.unwrap().1, vec!["1.1.1.1:443".parse().unwrap()]);
+    }
+
+    #[cfg(all(watane_dev_profile, debug_assertions))]
+    #[tokio::test]
+    async fn s481_mixed_dns_answers_fail_even_after_sixteen() {
+        let uri: Uri = "https://api.example/x".parse().unwrap();
+        let public: SocketAddr = "1.1.1.1:443".parse().unwrap();
+        let local: SocketAddr = "127.0.0.1:443".parse().unwrap();
+        let mut net = super::super::https_stream::TestNet {
+            routes: vec![("api.example".into(), public); 17],
+            root_pem: String::new(),
+        };
+        assert_eq!(broad_addresses(&uri, Some(&net)).await.unwrap().1.len(), 17);
+        net.routes.push(("api.example".into(), local));
+        assert!(matches!(
+            broad_addresses(&uri, Some(&net)).await,
+            Err(Error::HttpRequestDenied)
+        ));
+        net.routes.push((BROAD_TEST_SOCKET.into(), public));
+        assert!(matches!(
+            broad_addresses(&uri, Some(&net)).await,
+            Err(Error::HttpRequestDenied)
+        ));
+        net.routes.pop();
+        net.routes.push((BROAD_TEST_SOCKET.into(), local));
+        assert_eq!(broad_addresses(&uri, Some(&net)).await.unwrap().1.len(), 18);
+    }
+
+    #[test]
     fn ac1_exact_granted_https_destination_only() {
         let grants = vec!["a.example".to_owned(), "b.example:8443".to_owned()];
         for uri in [
@@ -515,16 +840,25 @@ mod tests {
     }
 
     #[test]
-    fn ac1_credential_and_framing_headers_are_forbidden() {
+    fn s491_direct_credential_headers_are_allowed_but_framing_is_forbidden() {
         for name in [
             "authorization",
             "cookie",
+            "proxy-authorization",
+            "proxy-authenticate",
+            "proxy-test",
+        ] {
+            assert!(!forbidden(&name.parse().unwrap()), "{name}");
+        }
+        for name in [
             "openai-organization",
+            "openai-project",
+            "openai-test",
             "chatgpt-account-id",
             "content-length",
             "transfer-encoding",
-            "proxy-authorization",
             "accept-encoding",
+            "proxy-connection",
         ] {
             assert!(forbidden(&name.parse().unwrap()), "{name}");
         }

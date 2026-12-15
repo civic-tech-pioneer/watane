@@ -33,6 +33,7 @@ fn s404_optional_mark_omits_provider_and_interface_version() {
         }
     }
     assert_eq!(Grant::Storage.optional_mark(), "storage");
+    assert_eq!(Grant::HttpAny.optional_mark(), "http-any");
 }
 
 #[test]
@@ -88,6 +89,18 @@ fn ac3_grants_json_order_and_authority_pkg_f_6_pkg_f_19_pkg_f_24() {
     assert!(!grants[1].same_authority(&Grant::Http {
         host: "b.example".parse().unwrap()
     }));
+    let any = Grant::HttpAny;
+    assert_eq!(
+        serde_json::to_string(&any).unwrap(),
+        r#"{"kind":"http-any"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Grant>(r#"{"kind":"http-any"}"#).unwrap(),
+        any
+    );
+    assert_eq!(any.to_string(), "http-any");
+    assert!(grants.iter().all(|grant| grant < &any));
+    assert!(!any.same_authority(&grants[1]));
     let requirement = Requirement {
         provider: local.clone(),
         version: "0.1.0".parse().unwrap(),

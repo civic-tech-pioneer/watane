@@ -355,31 +355,31 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
     let holder_thread = std::thread::spawn(move || {
         let start = std::time::Instant::now();
         holder.heads(None).unwrap();
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("heads", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         holder.entries(&key, 0, 10, 10000).unwrap();
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("entries", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         assert!(matches!(
             holder.ingest(&key, first, Reason::Kept),
             Ingested::Stored(0)
         ));
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("ingest", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         assert_eq!(holder.fork(&key).unwrap(), None);
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("fork", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         assert_eq!(
             holder.missing_packages().unwrap(),
             [(package.clone(), published.info.release.size)]
         );
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("missing_packages", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         holder.store_package(&package, &package_path).unwrap();
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("store_package", start.elapsed())).unwrap();
         let start = std::time::Instant::now();
         assert!(holder.package_file(&package).is_some());
-        tx.send(start.elapsed()).unwrap();
+        tx.send(("package_file", start.elapsed())).unwrap();
     });
     // DIST-F-58 (part): `heads`, `entries`, `ingest`, `fork`, `missing_packages`,
     // `store_package` and `package_file` each return within a second while a refresh waits on a
@@ -387,7 +387,11 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
     for _ in 0..7 {
         // The channel wait includes time before the worker is scheduled on a busy CI
         // machine. The elapsed value measures only the holder call under test.
-        assert!(rx.recv_timeout(Duration::from_secs(30)).unwrap() < Duration::from_secs(1));
+        let (operation, elapsed) = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "{operation} took {elapsed:?}"
+        );
     }
     holder_thread.join().unwrap();
     release_tx.send(()).unwrap();

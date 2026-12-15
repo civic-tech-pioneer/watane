@@ -4,8 +4,131 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use watane_host::watane_pkg::{self as pkg, Grant};
 use watane_host::{
-    Answer, Confirm, Host, InstallRequest, Limits, LocalName, Mode, Requester, Source,
+    Answer, Confirm, Harness, Host, InstallRequest, Limits, LocalName, Mode, Requester, Source,
 };
+
+#[test]
+fn s486_harness_named_caller_is_per_call() {
+    use serde_json::json;
+    let harness = Harness::open(&fixture("scope-shelf"), Default::default()).unwrap();
+    assert_eq!(
+        harness.call("items.scope", json!({})).unwrap().value,
+        json!(null)
+    );
+    assert_eq!(
+        harness
+            .call_as("items.who", json!({}), "jev", Some("jev.key"))
+            .unwrap()
+            .value,
+        json!("mod:jev")
+    );
+    assert_eq!(
+        harness
+            .call_as("items.scope", json!({}), "jev", Some("jev.key"))
+            .unwrap()
+            .value,
+        json!("jev.key")
+    );
+    assert_eq!(
+        harness
+            .call_as("items.scope", json!({}), "other", None)
+            .unwrap()
+            .value,
+        json!(null)
+    );
+    assert_eq!(
+        harness.call("items.who", json!({})).unwrap().value,
+        json!("page")
+    );
+    let identity = Harness::open(&fixture("tool"), Default::default()).unwrap();
+    assert_eq!(
+        identity
+            .call_as("api.who", json!({}), "jev", None)
+            .unwrap()
+            .value,
+        json!("local/jev")
+    );
+}
+
+#[tokio::test]
+async fn s486_caller_scope_fixture_is_preview_only() {
+    use serde_json::json;
+    use watane_host::{Caller, validate_caller_scope_fixture};
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("scope.json");
+    fs::write(&file, br#"{"shelf":{"caller":"jev","scope":"jev.key"}}"#).unwrap();
+    let real = Host::open(
+        &home.path().join("real"),
+        Mode::Home { app: None },
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(real.set_caller_scope_fixture(&file).is_err());
+    let preview = Host::open(
+        &home.path().join("preview"),
+        Mode::Preview,
+        Limits::default(),
+    )
+    .unwrap();
+    preview.set_caller_scope_fixture(&file).unwrap();
+    preview
+        .install_folders(&[fixture("scope-shelf")], 0)
+        .unwrap();
+    let shelf = LocalName::parse("shelf").unwrap();
+    assert_eq!(
+        preview
+            .call_async(Caller::Page, shelf.clone(), "items.who".into(), json!({}))
+            .await
+            .unwrap(),
+        json!("mod:jev")
+    );
+    assert_eq!(
+        preview
+            .call_async(Caller::Page, shelf, "items.scope".into(), json!({}))
+            .await
+            .unwrap(),
+        json!("jev.key")
+    );
+    fs::write(
+        &file,
+        br#"{"async-page":{"caller":"jev","scope":"jev.key"}}"#,
+    )
+    .unwrap();
+    let async_preview = Host::open(
+        &home.path().join("async-preview"),
+        Mode::Preview,
+        Limits::default(),
+    )
+    .unwrap();
+    async_preview.set_caller_scope_fixture(&file).unwrap();
+    async_preview
+        .install_folders(&[fixture("async-provider"), fixture("async-page")], 0)
+        .unwrap();
+    assert_eq!(
+        async_preview
+            .call_async(
+                Caller::Page,
+                LocalName::parse("async-page").unwrap(),
+                "api.self-identity".into(),
+                json!({})
+            )
+            .await
+            .unwrap(),
+        json!("local/jev|local/async-page")
+    );
+    assert!(
+        validate_caller_scope_fixture(br#"{"shelf":{"caller":"jev"},"shelf":{"caller":"other"}}"#)
+            .is_err()
+    );
+    assert!(
+        validate_caller_scope_fixture(br#"{"shelf":{"caller":"jev","scope":"bad\u200btext"}}"#)
+            .is_err()
+    );
+    assert!(
+        validate_caller_scope_fixture(br#"{"shelf":{"caller":"jev","scope":"bad\u0000text"}}"#)
+            .is_err()
+    );
+}
 
 struct WithholdScopeChange;
 impl Confirm for WithholdScopeChange {

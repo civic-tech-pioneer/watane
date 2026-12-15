@@ -53,6 +53,7 @@ pub enum Code {
     TestContractFile,
     TestContract,
     TestUncovered,
+    ModProviderPreviewOnly,
     BuildResolve,
     BuildCompile,
     BuildReadsOutside,
@@ -63,6 +64,7 @@ pub enum Code {
     PreviewFollowedKeysFixture,
     PreviewFollowedReadFixture,
     PreviewEnvFixture,
+    PreviewCallerScopeFixture,
     PreviewJudgeGrantMissing,
     EnvGitMissing,
     EnvGhMissing,
@@ -122,6 +124,7 @@ impl Code {
             Self::TestContractFile => "test.contract_file",
             Self::TestContract => "test.contract",
             Self::TestUncovered => "test.uncovered",
+            Self::ModProviderPreviewOnly => "mod.provider_preview_only",
             Self::BuildResolve => "build.resolve",
             Self::BuildCompile => "build.compile",
             Self::BuildReadsOutside => "build.reads_outside",
@@ -132,6 +135,7 @@ impl Code {
             Self::PreviewFollowedKeysFixture => "preview.followed_keys_fixture",
             Self::PreviewFollowedReadFixture => "preview.followed_read_fixture",
             Self::PreviewEnvFixture => "preview.env_fixture",
+            Self::PreviewCallerScopeFixture => "preview.caller_scope_fixture",
             Self::PreviewJudgeGrantMissing => "preview.judge_grant_missing",
             Self::EnvGitMissing => "env.git_missing",
             Self::EnvGhMissing => "env.gh_missing",
@@ -154,7 +158,8 @@ impl Code {
             | Self::NewForkUnavailable
             | Self::NewForkDiffers
             | Self::PublishForkUnavailable
-            | Self::TestUncovered => Class::Warning,
+            | Self::TestUncovered
+            | Self::ModProviderPreviewOnly => Class::Warning,
             Self::UsageNoSource
             | Self::UsageArgs
             | Self::UsageNotAMod
@@ -163,7 +168,8 @@ impl Code {
             | Self::UsageProvider
             | Self::PreviewFollowedKeysFixture
             | Self::PreviewFollowedReadFixture
-            | Self::PreviewEnvFixture => Class::Usage,
+            | Self::PreviewEnvFixture
+            | Self::PreviewCallerScopeFixture => Class::Usage,
             Self::EnvWataneMissing
             | Self::EnvHostNotRunning
             | Self::EnvPreviewStart
@@ -482,7 +488,8 @@ mod tests {
             | Code::BuildImports
             | Code::Internal => Some(true),
             Code::TestUncovered => Some(false),
-            Code::NewPrebuiltRenamed
+            Code::ModProviderPreviewOnly
+            | Code::NewPrebuiltRenamed
             | Code::NewForkUnavailable
             | Code::NewForkDiffers
             | Code::PublishForkUnavailable
@@ -505,6 +512,7 @@ mod tests {
             | Code::PreviewFollowedKeysFixture
             | Code::PreviewFollowedReadFixture
             | Code::PreviewEnvFixture
+            | Code::PreviewCallerScopeFixture
             | Code::PreviewJudgeGrantMissing
             | Code::EnvGitMissing
             | Code::EnvGhMissing
@@ -580,6 +588,7 @@ mod tests {
         TestContractFile,
         TestContract,
         TestUncovered,
+        ModProviderPreviewOnly,
         BuildResolve,
         BuildCompile,
         BuildReadsOutside,
@@ -590,6 +599,7 @@ mod tests {
         PreviewFollowedKeysFixture,
         PreviewFollowedReadFixture,
         PreviewEnvFixture,
+        PreviewCallerScopeFixture,
         PreviewJudgeGrantMissing,
         EnvGitMissing,
         EnvGhMissing,

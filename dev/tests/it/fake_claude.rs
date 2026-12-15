@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 const DEFAULT: &str = r#"{"steps":[{"do":"expect-user"},{"do":"delta","text":"This is the fake claude."},{"do":"message","text":"This is the fake claude."},{"do":"result"},{"do":"idle"}]}"#;
+const IDLE_EVENTS: &str = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS";
 const IDLE: &str = r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#;
 
 struct Folder {
@@ -46,7 +47,17 @@ impl Folder {
         self.start_with(&args)
     }
     fn start_with(&self, args: &[String]) -> Session {
-        let mut child = Command::new(self.program())
+        self.spawn(args, true)
+    }
+    /// `emit`: run it as the host runs `claude`, which asks for its idle line (host 19.3 step 6).
+    fn spawn(&self, args: &[String], emit: bool) -> Session {
+        let mut command = Command::new(self.program());
+        if emit {
+            command.env(IDLE_EVENTS, "1");
+        } else {
+            command.env_remove(IDLE_EVENTS);
+        }
+        let mut child = command
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -121,7 +132,13 @@ impl Session {
         }
         self.send(&json!({"type":"control_request","request_id":"i1","request":request}));
         let answer = self.line();
-        (answer, self.line())
+        let mut init = self.line();
+        // Started as the host starts it, the fake says it is running before its `init`.
+        if init["subtype"] == "session_state_changed" {
+            assert_eq!(init["state"], "running");
+            init = self.line();
+        }
+        (answer, init)
     }
     fn user(&mut self, text: &str) {
         self.send(&json!({"type":"user","message":{"role":"user","content":text}}));
@@ -317,7 +334,11 @@ fn ac4_log_holds_arguments_environment_and_stdin_in_order_dev_f_50() {
     args.push("--tools=Read".into());
     assert_eq!(log[0], json!({ "args": args }));
     let envs = log.iter().filter(|l| l.get("env").is_some()).count();
-    assert_eq!(envs, std::env::vars_os().count());
+    // The test's own environment, and the idle switch every start sets.
+    let own = std::env::vars_os()
+        .filter(|(name, _)| name != IDLE_EVENTS)
+        .count();
+    assert_eq!(envs, own + 1);
     let stdin: Vec<&Value> = log.iter().filter(|l| l.get("stdin").is_some()).collect();
     assert_eq!(stdin.len(), 2);
     let first: Value = serde_json::from_str(stdin[0]["stdin"].as_str().unwrap()).unwrap();
@@ -370,6 +391,19 @@ fn ac5_expect_user_contains_mismatch_exits_70() {
     s.initialize(false);
     s.user("oh hello there");
     assert_eq!(s.line(), serde_json::from_str::<Value>(IDLE).unwrap());
+}
+
+#[test]
+fn idle_only_when_asked_as_real_claude() {
+    // host 19.3 step 6: `claude` writes `session_state_changed` only with
+    // CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1, so the fake writes no idle line without it.
+    let f = Folder::new(
+        r#"{"steps":[{"do":"raw","line":"before"},{"do":"idle"},{"do":"raw","line":"after"}]}"#,
+    );
+    let mut s = f.spawn(&fixed(), false);
+    s.initialize(false);
+    assert_eq!(s.bytes(), b"before");
+    assert_eq!(s.bytes(), b"after");
 }
 
 #[test]

@@ -107,6 +107,9 @@ struct Entry {
     origin_gen: Option<u64>,
     toolsets: Vec<String>,
     wait: Wait,
+    /// Pending consent states this handle passed through, including short ones
+    /// that a polling page watcher might otherwise miss.
+    pending_history: Vec<String>,
     /// The bearer token of this handle and its id, in memory only (10.2).
     #[cfg_attr(
         windows,
@@ -171,6 +174,11 @@ impl Handles {
     }
     fn set_wait(&self, id: &str, wait: Wait) {
         if let Some(e) = self.lock().get_mut(id) {
+            if let Wait::Pending(what) = &wait
+                && !e.pending_history.contains(what)
+            {
+                e.pending_history.push(what.clone());
+            }
             e.wait = wait;
         }
     }
@@ -629,6 +637,27 @@ impl Host {
         }
     }
 
+    /// A page watcher reads both the current state and every pending transition
+    /// under one lock, so a fast consent answer cannot erase its progress item.
+    pub(crate) fn handle_readiness_with_history(
+        &self,
+        id: &str,
+        origin: &str,
+    ) -> (Readiness, Vec<String>) {
+        let live = self.handles.lock();
+        match live.get(id) {
+            Some(e) if e.origin == origin => {
+                let state = match &e.wait {
+                    Wait::Ready => Readiness::Ready(e.token.clone()),
+                    Wait::Pending(what) => Readiness::Pending(what.clone()),
+                    Wait::Refused(what) => Readiness::Refused(what.clone()),
+                };
+                (state, e.pending_history.clone())
+            }
+            _ => (Readiness::Gone, Vec::new()),
+        }
+    }
+
     /// Applies an `open` of a committed chain (19.5, 19.6): the handle, and the questions of the
     /// toolsets that need their consent, on a thread of their own.
     #[expect(clippy::too_many_arguments, reason = "the fields of one effect")]
@@ -659,6 +688,7 @@ impl Host {
                 origin_gen,
                 toolsets,
                 wait: Wait::Ready,
+                pending_history: Vec::new(),
                 token: token.as_str().to_owned(),
                 token_id: token.id(),
                 jobs: HashMap::new(),
@@ -1072,9 +1102,45 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Limits;
 
     fn names(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn s487_short_pending_consent_is_reported_after_it_becomes_ready() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let token = host.issue_agent_token("h1").unwrap();
+        host.handles.lock().insert(
+            "handle-1".into(),
+            Entry {
+                name: "h1".into(),
+                owner: ModRef {
+                    local: LocalName::parse("provider").unwrap(),
+                    identity: "owner".into(),
+                },
+                owner_gen: None,
+                origin: "origin".into(),
+                origin_gen: None,
+                toolsets: vec!["u".into()],
+                wait: Wait::Ready,
+                pending_history: Vec::new(),
+                token: token.as_str().into(),
+                token_id: token.id(),
+                jobs: HashMap::new(),
+            },
+        );
+        host.handles
+            .set_wait("handle-1", Wait::Pending("toolset:u".into()));
+        host.handles.set_wait("handle-1", Wait::Ready);
+        let (readiness, history) = host.handle_readiness_with_history("handle-1", "origin");
+        assert!(matches!(readiness, Readiness::Ready(_)));
+        assert_eq!(history, vec!["toolset:u"]);
+        let (readiness, history) = host.handle_readiness_with_history("handle-1", "other-origin");
+        assert!(matches!(readiness, Readiness::Gone));
+        assert!(history.is_empty());
     }
 
     /// 19.7: a toolset asks when it is new, or when a current function is not in the stored list.

@@ -30,6 +30,11 @@ mod home;
 mod identity_sign;
 mod manage;
 mod pages;
+mod preview_caller;
+/// Check a caller-scope fixture with the same parser that the preview host uses.
+pub fn validate_caller_scope_fixture(bytes: &[u8]) -> Result<(), HostError> {
+    preview_caller::parse(bytes).map(|_| ())
+}
 pub mod picked_folder;
 mod runtime;
 mod server;
@@ -98,9 +103,13 @@ pub struct Host {
     engine: Arc<wasmtime::Engine>,
     limits: Limits,
     state: state::State,
+    #[cfg(test)]
+    timer_now_for_test: std::sync::atomic::AtomicU64,
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
     /// One component-model async actor and store per enabled 0.2.0 mod.
     async_instances: runtime::async_instance::AsyncInstances,
+    /// Transient page readers of 0.2.0 provider streams (6.6).
+    reader_streams: runtime::reader_stream::ReaderStreams,
     inbound: Arc<runtime::limits::InboundMeter>,
     /// Connection-owned component-model results. A channel close cancels them.
     page_handles: Mutex<
@@ -156,6 +165,7 @@ pub struct Host {
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
     env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
+    preview_callers: Mutex<std::collections::BTreeMap<LocalName, preview_caller::PreviewCaller>>,
     #[cfg(all(watane_dev_profile, debug_assertions))]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
@@ -182,15 +192,30 @@ pub struct Host {
 struct CallInterrupt {
     stopped: AtomicBool,
     signal: tokio::sync::watch::Sender<bool>,
+    reply: tokio::sync::watch::Sender<bool>,
     children: Mutex<Vec<std::sync::Weak<CallInterrupt>>>,
 }
 impl CallInterrupt {
     fn new() -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
+        let (reply, _) = tokio::sync::watch::channel(true);
         Self {
             stopped: AtomicBool::new(false),
             signal,
+            reply,
             children: Mutex::new(Vec::new()),
+        }
+    }
+    fn reply_pending(&self) {
+        self.reply.send_replace(false);
+    }
+    fn reply_sent(&self) {
+        self.reply.send_replace(true);
+    }
+    async fn wait_for_reply(&self) {
+        let mut reply = self.reply.subscribe();
+        if !*reply.borrow() {
+            let _ = reply.changed().await;
         }
     }
     fn load(&self) -> bool {
@@ -360,6 +385,41 @@ impl Host {
         *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
         Ok(())
     }
+    /// Load provider caller identities and approved scopes for a preview only.
+    pub fn set_caller_scope_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "caller scope fixture requires preview mode".into(),
+            ));
+        }
+        if self.serving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(HostError::BadRequest(
+                "caller scope fixture must be set before serving".into(),
+            ));
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|error| HostError::BadRequest(format!("caller scope fixture: {error}")))?;
+        let values = preview_caller::parse(&bytes)?;
+        *self
+            .preview_callers
+            .lock()
+            .expect("preview caller fixture lock poisoned") = values;
+        Ok(())
+    }
+    pub(crate) fn preview_caller(
+        &self,
+        local: &LocalName,
+    ) -> Option<preview_caller::PreviewCaller> {
+        self.is_preview()
+            .then(|| {
+                self.preview_callers
+                    .lock()
+                    .expect("preview caller fixture lock poisoned")
+                    .get(local)
+                    .cloned()
+            })
+            .flatten()
+    }
     #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
@@ -437,6 +497,7 @@ impl Host {
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
+            reader_streams: runtime::reader_stream::ReaderStreams::default(),
             page_calls: Mutex::new(std::collections::HashMap::new()),
             page_connections: Mutex::new(std::collections::HashMap::new()),
             async_pipes: Mutex::new(Vec::new()),
@@ -460,12 +521,15 @@ impl Host {
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
             env_fixture: Mutex::new(std::collections::BTreeMap::new()),
+            preview_callers: Mutex::new(std::collections::BTreeMap::new()),
             #[cfg(all(watane_dev_profile, debug_assertions))]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),
             state,
+            #[cfg(test)]
+            timer_now_for_test: std::sync::atomic::AtomicU64::new(0),
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
             async_instances: runtime::async_instance::AsyncInstances::new(),
             call_interrupts: Mutex::new(std::collections::BTreeMap::new()),
@@ -581,6 +645,7 @@ impl Host {
 
     pub(crate) fn begin_page_call(&self, connection: &str) -> Arc<CallInterrupt> {
         let cancel = Arc::new(CallInterrupt::new());
+        cancel.reply_pending();
         self.page_calls
             .lock()
             .expect("page calls lock poisoned")
@@ -1031,6 +1096,7 @@ impl Host {
         )
     }
     fn interrupt_calls(&self, identity: &str) {
+        self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
         self.async_instances.stop(identity);
         let lock = self
@@ -1497,6 +1563,54 @@ impl TestStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // stop_all cancels each actor's pending calls. A timer worker can otherwise
+    // keep the old Host (and its home lock) alive during a restart.
+    #[tokio::test]
+    async fn s489_stop_all_cancels_each_actors_pending_calls() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("wf-provider"), fixture("wf-middle")], 0)
+            .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        host.call_async(
+            Caller::Page,
+            LocalName::parse("wf-middle").unwrap(),
+            "api.kick".into(),
+            serde_json::json!({"id":"stopped","input":100}),
+        )
+        .await
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            let counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    serde_json::Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "first run: {counts}");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let token = host.call_token(&host.get(&provider).unwrap().identity);
+        assert!(!token.load());
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        assert!(token.load(), "stopped actors left an in-flight call live");
+        drop(host);
+        tokio::time::timeout(std::time::Duration::from_secs(10), lock_released)
+            .await
+            .expect("stopped workflow kept the old home lock")
+            .expect("home lock release signal was lost");
+        Host::open(home.path(), Mode::Preview, Limits::default())
+            .expect("reopen the stopped workflow home");
+    }
 
     #[test]
     fn s443_finished_page_call_leaves_no_entry() {

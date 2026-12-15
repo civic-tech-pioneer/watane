@@ -76,6 +76,14 @@ fn page(root: &Path) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 fn publish(dir: &Path, home: &Path, args: &[&str]) -> (i32, Value) {
+    publish_with_status_timeout(dir, home, args, true)
+}
+fn publish_with_status_timeout(
+    dir: &Path,
+    home: &Path,
+    args: &[&str],
+    fake_host_timeout: bool,
+) -> (i32, Value) {
     let cache = home.join("build-cache");
     let mut all = vec![
         "publish".as_ref(),
@@ -84,9 +92,12 @@ fn publish(dir: &Path, home: &Path, args: &[&str]) -> (i32, Value) {
         home.as_os_str(),
     ];
     all.extend(args.iter().map(std::ffi::OsStr::new));
-    watane_dev::api::with_fake_host_status_timeout(|| {
-        in_process::dev(dir, &all, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))])
-    })
+    let run = || in_process::dev(dir, &all, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))]);
+    if fake_host_timeout {
+        watane_dev::api::with_fake_host_status_timeout(run)
+    } else {
+        run()
+    }
 }
 #[test]
 fn ac2_no_app_precedes_pipeline_dev_f_34() {
@@ -666,7 +677,13 @@ fn ac1_publish_raced_version_and_no_answer_keep_canonical_retry_paths() {
                     .unwrap();
             }
         });
-        let (code, value) = publish(&alias.join("demo"), &alias, &["--no-source", "--wait", "1"]);
+        // The releases timeout case proves the real two-second status deadline.
+        let (code, value) = publish_with_status_timeout(
+            &alias.join("demo"),
+            &alias,
+            &["--no-source", "--wait", "1"],
+            scenario != "releases_timeout",
+        );
         worker.join().unwrap();
         assert_eq!(code, if timeout { 4 } else { 1 }, "{value}");
         assert_eq!(value["dir"], json!(dir));

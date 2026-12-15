@@ -23,6 +23,43 @@ fn lines(text: &str) -> String {
         .join("\n")
 }
 
+// Package-job commands may have a YAML step prefix, shell assignments, or
+// `env`/`time`. Split command separators first: an exempt cargo command must
+// not conceal a second build on the same line.
+fn cargo_build_command(line: &str) -> bool {
+    let line = line.strip_prefix("- ").unwrap_or(line);
+    let line = line.strip_prefix("run: ").unwrap_or(line);
+    line.split(['&', '|', ';', '(', ')']).any(|command| {
+        let words: Vec<_> = command.split_whitespace().collect();
+        let mut i = 0;
+        let mut wrapper = false;
+        while let Some(word) = words.get(i) {
+            if matches!(*word, "env" | "time") {
+                wrapper = true;
+                i += 1;
+            } else if wrapper && matches!(*word, "-u" | "--unset") {
+                i += 2;
+            } else if (wrapper && word.starts_with('-'))
+                || word.split_once('=').is_some_and(|(key, _)| {
+                    !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+            {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        if words.get(i) != Some(&"cargo") {
+            return false;
+        }
+        let rest = &words[i + 1..];
+        !matches!(
+            rest,
+            ["--version"] | ["install", "tauri-cli", ..] | ["tauri", "build", ..]
+        )
+    })
+}
+
 const TOP: &[&str] = &[
     "on:",
     "push:",
@@ -94,8 +131,14 @@ const GATE: &[&str] = &[
     "name: linux-release",
     "path: dist-linux/",
     "sha256sum --check SHA256SUMS",
-    "git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git attitudes",
+    "# commit deliberately when the archive's supported host version moves.",
+    "attitudes_commit=acf98f0d0627de4a8dcae9f8727250c8cf8a12f0",
+    "git init attitudes",
+    "git -C attitudes remote add origin https://github.com/civic-tech-pioneer/attitudes.git",
+    "git -C attitudes fetch --depth 1 origin \"$attitudes_commit\"",
+    "git -C attitudes checkout --detach FETCH_HEAD",
     "rustup target add wasm32-wasip2 --toolchain stable",
+    "rustup target add wasm32-wasip3 --toolchain stable",
     "bin/watane-dev\" doctor",
     "bin/watane-dev\" test",
 ];
@@ -227,10 +270,30 @@ fn violations(text: &str) -> Vec<String> {
     ] {
         let normalized = lines(body);
         for needle in required {
-            if !normalized.contains(needle) {
+            let present = if needle.starts_with('#') {
+                body.contains(needle)
+            } else {
+                normalized.contains(needle)
+            };
+            if !present {
                 errors.push(format!("{scope}: missing {needle}"));
             }
         }
+    }
+    let gate = lines(
+        jobs.iter()
+            .find(|(name, _)| *name == "test-linux-archive")
+            .map(|(_, body)| *body)
+            .unwrap_or(""),
+    );
+    if gate
+        .lines()
+        .filter(|line| line.contains("git ") && line.contains(" fetch "))
+        .count()
+        != 1
+        || gate.contains("--branch main")
+    {
+        errors.push("test-linux-archive must fetch attitudes only at the pinned commit".into());
     }
     let trigger_lines = top
         .split_once("\non:\n")
@@ -284,7 +347,11 @@ fn violations(text: &str) -> Vec<String> {
     ];
     let actions: Vec<_> = text
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("- uses: "))
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("- uses: ")
+                .or_else(|| line.strip_prefix("uses: "))
+        })
         .collect();
     if actions.len() != action_pattern.len() {
         errors.push("unexpected actions".into());
@@ -338,11 +405,42 @@ fn violations(text: &str) -> Vec<String> {
             continue;
         }
         let normalized = lines(body);
+        if normalized.contains("continue-on-error:") {
+            errors.push(format!(
+                "{name}: continue-on-error is forbidden in a package job"
+            ));
+        }
+        if normalized.contains("set +e") {
+            errors.push(format!("{name}: set +e is forbidden in a package job"));
+        }
+        for shell in lines(top)
+            .lines()
+            .chain(normalized.lines())
+            .filter_map(|line| line.strip_prefix("shell: "))
+        {
+            if shell != "bash" {
+                errors.push(format!(
+                    "{name}: custom shell is forbidden in a package job: {shell}"
+                ));
+            }
+        }
+        for variable in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET_DIR",
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+        ] {
+            if normalized.contains(variable) || lines(top).contains(variable) {
+                errors.push(format!(
+                    "{name}: {variable} is forbidden in a package job or workflow env"
+                ));
+            }
+        }
         let commands: Vec<_> = normalized.lines().collect();
         let builds: Vec<_> = commands
             .iter()
             .enumerate()
-            .filter(|(_, line)| line.contains("cargo build "))
+            .filter(|(_, line)| cargo_build_command(line))
             .collect();
         let prefix = if *name == "package-macos" {
             "MACOSX_DEPLOYMENT_TARGET=14.0 "
@@ -498,6 +596,228 @@ fn adv_s462_release_dev_build_cannot_bring_fake_host_back() {
         }
     }
     assert!(accepted.is_empty(), "accepted {}", accepted.join(", "));
+}
+
+#[test]
+fn s468_package_jobs_reject_other_cargo_commands_and_build_redirects() {
+    let original = read(".github/workflows/release.yml");
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    for command in [
+        "cargo +stable build --release -p watane-dev",
+        "cargo b --release -p watane-dev",
+        "cargo rustc --bin watane-dev",
+        "cargo --locked build -p watane-dev",
+        "cargo  build -p watane-dev",
+    ] {
+        let broken = original.replacen(guard, &format!("{guard}          {command}\n"), 1);
+        assert_ne!(broken, original, "{command}: no mutation made");
+        let errors = violations(&broken);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("watane-dev build")),
+            "accepted {command}: {errors:?}"
+        );
+    }
+    for variable in [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        let broken = original.replacen(
+            guard,
+            &format!("          {variable}: /tmp/other\n{guard}"),
+            1,
+        );
+        assert_ne!(broken, original, "{variable}: no mutation made");
+        let errors = violations(&broken);
+        assert!(
+            errors.iter().any(|error| error.contains(variable)),
+            "accepted {variable}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn regress_s468_every_cargo_command_on_a_line_is_classified() {
+    let original = read(".github/workflows/release.yml");
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    for command in [
+        "cd dev && cargo build --release",
+        "time cargo build --release -p watane-dev",
+        "(cargo build --release -p watane-dev)",
+        "env FOO=bar cargo build --release -p watane-dev",
+        "env -i FOO=bar cargo build --release -p watane-dev",
+        "env -u RUSTFLAGS cargo build --release -p watane-dev",
+        "time -p cargo build --release -p watane-dev",
+        "FOO=bar cargo build --release -p watane-dev",
+        "cargo install tauri-cli --version '=2.12.4' --locked && cargo build -p watane-dev",
+        "cargo --version || cargo build -p watane-dev",
+        "cargo --version; cargo build -p watane-dev",
+        "cargo --version | cargo build -p watane-dev",
+    ] {
+        let broken = original.replacen(guard, &format!("{guard}          {command}\n"), 1);
+        assert_ne!(broken, original, "{command}: no mutation made");
+        let errors = violations(&broken);
+        assert!(!errors.is_empty(), "accepted {command}");
+    }
+    let step = "      - name: Install pinned Tauri CLI\n";
+    let broken = original.replacen(
+        step,
+        &format!("      - run: cargo build --release -p watane-dev\n{step}"),
+        1,
+    );
+    assert_ne!(broken, original, "new step: no mutation made");
+    assert!(!violations(&broken).is_empty(), "accepted a new step");
+}
+
+#[test]
+fn regress_s468_workflow_env_redirect_reaches_package_jobs() {
+    let original = read(".github/workflows/release.yml");
+    for variable in [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        let broken = original.replacen(
+            "permissions: {}\n",
+            &format!("permissions: {{}}\nenv:\n  {variable}: /tmp/other\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{variable}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains(variable)),
+            "accepted workflow env {variable}"
+        );
+    }
+}
+
+#[test]
+fn regress_s468_package_jobs_refuse_continue_on_error() {
+    let original = read(".github/workflows/release.yml");
+    for step in ["Build programs", "Package", "Package Linux archive"] {
+        let needle = format!("      - name: {step}\n");
+        let broken = original.replacen(
+            &needle,
+            &format!("{needle}        continue-on-error: true\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{step}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("continue-on-error")),
+            "accepted continue-on-error in {step}"
+        );
+    }
+    for job in ["package-macos", "package-linux"] {
+        let needle = format!("  {job}:\n");
+        let broken = original.replacen(
+            &needle,
+            &format!("{needle}    continue-on-error: true\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{job}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("continue-on-error")),
+            "accepted job-level continue-on-error in {job}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_named_uses_step_after_guard() {
+    let original = read(".github/workflows/release.yml");
+    let step = "      - name: Install pinned Tauri CLI\n";
+    for action in ["./.github/actions/build-dev", "someone/action@main"] {
+        let broken = original.replacen(
+            step,
+            &format!("      - name: Rebuild dev\n        uses: {action}\n{step}"),
+            1,
+        );
+        assert_ne!(broken, original, "{action}: no mutation made");
+        assert!(
+            violations(&broken).iter().any(|error| {
+                error.contains("unexpected actions") || error.contains("action must be SHA pinned")
+            }),
+            "accepted named uses step {action}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_set_plus_e_swallows_guard() {
+    let original = read(".github/workflows/release.yml");
+    let insert_in_job = |job: &str, needle: &str, addition: &str| {
+        let header = format!("  {job}:\n");
+        let job_start = original.find(&header).expect("package job");
+        let after =
+            job_start + original[job_start..].find(needle).expect("job step") + needle.len();
+        format!("{}{addition}{}", &original[..after], &original[after..])
+    };
+    for job in ["package-macos", "package-linux"] {
+        let broken = insert_in_job(
+            job,
+            "      - name: Build programs\n        run: |\n",
+            "          set +e\n",
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("set +e")),
+            "accepted set +e in {job}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_non_errexit_shell_swallows_guard() {
+    let original = read(".github/workflows/release.yml");
+    for job in ["package-macos", "package-linux"] {
+        let header = format!("  {job}:\n");
+        let job_start = original.find(&header).expect("package job");
+        let step = "      - name: Build programs\n";
+        let after = job_start + original[job_start..].find(step).expect("job step") + step.len();
+        let broken = format!(
+            "{}        shell: bash {{0}}\n{}",
+            &original[..after],
+            &original[after..]
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("shell")),
+            "accepted non-errexit step shell in {job}"
+        );
+        let broken = original.replacen(
+            &header,
+            &format!("{header}    defaults:\n      run:\n        shell: bash {{0}}\n"),
+            1,
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("shell")),
+            "accepted non-errexit job default shell in {job}"
+        );
+    }
+    let broken = original.replacen(
+        "permissions: {}\n",
+        "permissions: {}\ndefaults:\n  run:\n    shell: bash {0}\n",
+        1,
+    );
+    assert!(
+        violations(&broken)
+            .iter()
+            .any(|error| error.contains("shell")),
+        "accepted non-errexit workflow default shell"
+    );
 }
 
 #[cfg(unix)] // Runs the POSIX publisher script with an executable sh fixture.
@@ -660,6 +980,23 @@ fn ac2_each_required_rule_rejects_a_broken_copy() {
                 "accepted missing {scope} rule: {needle}"
             );
         }
+    }
+}
+
+#[test]
+fn adv_s501_second_fetch_unpins_attitudes() {
+    let original = read(".github/workflows/release.yml");
+    let anchor = "git -C attitudes checkout --detach FETCH_HEAD\n";
+    for extra in [
+        "git -C attitudes fetch --depth 1 origin main && git -C attitudes checkout --detach FETCH_HEAD",
+        "git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git moving-attitudes",
+    ] {
+        let changed = original.replacen(anchor, &format!("{anchor}          {extra}\n"), 1);
+        assert_ne!(changed, original, "archive gate checkout anchor missing");
+        assert!(
+            !violations(&changed).is_empty(),
+            "archive gate accepted moving attitudes: {extra}"
+        );
     }
 }
 

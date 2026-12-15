@@ -427,6 +427,21 @@ pub struct Durable {
     sleepers: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
     cancels: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
 }
+/// A dropped guest task must not leave the run marked active until its next
+/// recovery firing. In particular, a trapped call can drop `run` mid-step.
+#[derive(Debug)]
+struct ActiveRun {
+    active: Arc<Mutex<BTreeMap<String, ()>>>,
+    key: String,
+}
+impl Drop for ActiveRun {
+    fn drop(&mut self) {
+        self.active
+            .lock()
+            .expect("durable map poisoned")
+            .remove(&self.key);
+    }
+}
 impl std::fmt::Debug for Durable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Durable")
@@ -470,15 +485,23 @@ impl Durable {
                 // In a timer firing (or a Harness with a firing-origin fake),
                 // the resolved origin is already available. A finished run
                 // can answer from its journal without scheduling a check.
-                if let Some(result) = head.result
-                    && let Some(origin) = self.io.firing_origin()?
-                {
-                    if head.origin.as_deref() != Some(origin.as_str()) {
-                        return Err(Failure::NotYours);
+                if let Some(result) = head.result {
+                    // This failure has no captured origin to authorize against. It
+                    // contains no workflow output, and a late join must finish too.
+                    let ambiguous = head.origin.is_none();
+                    let origin = if ambiguous {
+                        None
+                    } else {
+                        self.io.firing_origin()?
+                    };
+                    if ambiguous || origin.is_some() {
+                        if !ambiguous && head.origin.as_deref() != origin.as_deref() {
+                            return Err(Failure::NotYours);
+                        }
+                        let (send, recv) = oneshot::channel();
+                        let _ = send.send(result);
+                        return Ok(recv);
                     }
-                    let (send, recv) = oneshot::channel();
-                    let _ = send.send(result);
-                    return Ok(recv);
                 }
                 let (send_check, recv_check) = oneshot::channel();
                 self.arm_check(&key, Check::Join(key.clone(), send_check))?;
@@ -634,6 +657,15 @@ impl Durable {
                     return Err(error);
                 }
             };
+            if head.result.is_some() {
+                let result = if head.origin.is_none_or(|saved| saved == origin) {
+                    Ok(())
+                } else {
+                    Err(Failure::NotYours)
+                };
+                let _ = answer.send(result);
+                return Ok(Fire::Ended);
+            }
             if head.origin.is_none() {
                 self.checks.lock().expect("durable map poisoned").insert(
                     timer.to_owned(),
@@ -692,6 +724,16 @@ impl Durable {
                     let _ = answer.send(Err(error.clone()));
                     return Err(error);
                 }
+            } else if head.result.is_none() && !has_shared(&self.active, &key) {
+                // A former instance may have left its active run's 60-second
+                // recovery timer behind. This verified check is the first
+                // wake after reopen, so make that run due now.
+                if let Err(error) =
+                    self.commit_firing(|| self.io.after(&timer_key(&key), Duration::ZERO))
+                {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
             }
             let _ = answer.send(Ok(()));
             return Ok(Fire::Ended);
@@ -720,10 +762,24 @@ impl Durable {
         }
         let origin = self.io.firing_origin()?.ok_or(Failure::NotYours)?;
         if head.origin.is_none() {
-            if origin == own_identity && head.owner != own_identity {
+            // A direct page call owns its mod's origin. Every other caller
+            // remains ambiguous with the host's missing-origin fallback.
+            if origin == own_identity && head.owner != "page" {
                 self.commit_firing(|| {
-                    self.io.delete(&head_key(key))?;
-                    self.io.cancel_timer(&timer_key(key))
+                    let mut head =
+                        read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+                    head.status = Status::Failed("origin ambiguous".into());
+                    head.result = Some(Err(Failure::Failed("origin ambiguous".into())));
+                    write_head(self.io.as_ref(), key, &head)?;
+                    if let Some(retention) = self
+                        .registry
+                        .version(&head.workflow, &head.version)
+                        .and_then(|registration| registration.retention)
+                    {
+                        self.io.after(&timer_key(key), retention)
+                    } else {
+                        self.io.cancel_timer(&timer_key(key))
+                    }
                 })?;
                 let failure = Failure::Failed("origin ambiguous".into());
                 self.notify(key, Err(failure.clone()));
@@ -807,10 +863,16 @@ impl Durable {
         if let Some(result) = head.result {
             return result;
         }
-        self.active
+        let prior = self
+            .active
             .lock()
             .expect("durable map poisoned")
             .insert(key.into(), ());
+        debug_assert!(prior.is_none(), "one live Durable::run future per key");
+        let active = ActiveRun {
+            active: Arc::clone(&self.active),
+            key: key.into(),
+        };
         let cursor = Rc::new(Cell::new(0));
         let wf = Workflow {
             io: Rc::clone(&self.io),
@@ -822,10 +884,7 @@ impl Durable {
             cancels: Arc::clone(&self.cancels),
         };
         let mut result = (reg.handler)(wf, head.input).await;
-        self.active
-            .lock()
-            .expect("durable map poisoned")
-            .remove(key);
+        drop(active);
         let journal_steps = read_head(self.io.as_ref(), key)?
             .ok_or(Failure::Cancelled)?
             .steps;
@@ -1223,6 +1282,220 @@ mod tests {
     }
 
     #[test]
+    // DEV-F-57, DEV-F-59 (part): a dropped replay releases its active marker,
+    // so the next due timer retries immediately instead of taking the 60 s arm.
+    fn s489_dropped_run_retries_on_next_due_timer() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let _wait = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        let key = run_key("review", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod"),
+            Ok(Fire::Run)
+        );
+        let mut running = Box::pin(engine.run(&key));
+        let waker = noop_waker();
+        assert!(matches!(
+            running.as_mut().poll(&mut Context::from_waker(&waker)),
+            Poll::Pending
+        ));
+        assert!(has_shared(&engine.active, &key));
+        drop(running);
+        assert!(!has_shared(&engine.active, &key));
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod"),
+            Ok(Fire::Run)
+        );
+    }
+
+    #[test]
+    // DEV-F-57, DEV-F-58 (part): a verified rejoin after restart must wake a
+    // pending run even if its old instance left a 60-second recovery timer.
+    fn regress_s495_verified_rejoin_wakes_future_recovery_timer() {
+        let io = Rc::new(Fake::default());
+        let calls = Rc::new(RefCell::new(0));
+        let old = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        let _old_wait = block_on(old.start("review", "one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "one");
+        let timer = timer_key(&key);
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(old.fired(&timer, "local/workflow-mod"), Ok(Fire::Run));
+        let mut running = Box::pin(old.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(running.as_mut().poll(&mut cx), Poll::Pending));
+        assert_eq!(
+            old.fired(&timer, "local/workflow-mod"),
+            Ok(Fire::AlreadyRunning)
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(60))
+        );
+        drop(running);
+        drop(old);
+
+        let reopened = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(reopened.start("review", "one", b"1", "page"));
+        assert!(matches!(rejoin.as_mut().poll(&mut cx), Poll::Pending));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            reopened.fired(&check, "local/workflow-mod"),
+            Ok(Fire::Ended)
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::ZERO),
+            "a verified rejoin must make the old recovery timer due now"
+        );
+    }
+
+    #[test]
+    // DEV-F-57, DEV-F-58 (part): a verified rejoin of an active sleeping run
+    // leaves its wake deadline alone.
+    fn regress_s495_rejoin_of_active_sleeping_run_keeps_wake_timer() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let _wait = block_on(engine.start("review", "one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "one");
+        let timer = timer_key(&key);
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(engine.fired(&timer, "local/workflow-mod"), Ok(Fire::Run));
+        let mut running = Box::pin(engine.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(running.as_mut().poll(&mut cx), Poll::Pending));
+        assert!(has_shared(&engine.sleepers, &key));
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(1))
+        );
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(engine.start("review", "one", b"1", "page"));
+        assert!(matches!(rejoin.as_mut().poll(&mut cx), Poll::Pending));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(engine.fired(&check, "local/workflow-mod"), Ok(Fire::Ended));
+        assert_eq!(
+            io.timers.borrow().get(&timer),
+            Some(&Duration::from_secs(1)),
+            "a check must not make an active, sleeping run due early"
+        );
+        assert!(has_shared(&engine.sleepers, &key));
+    }
+
+    #[test]
+    // DEV-F-57, DEV-F-58 (part): the page's host-supplied owner may share the
+    // executing mod's origin, and replay uses that same recorded identity.
+    fn dev_f_57_dev_f_58_page_owned_run_resumes_after_restart() {
+        let io = Rc::new(Fake::default());
+        let calls = Rc::new(RefCell::new(0));
+        let first = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        let old_wait = block_on(first.start("review", "page-one", b"1", "page")).unwrap();
+        let key = run_key("review", "page", "page-one");
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            first.fired(&timer_key(&key), "local/workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(
+            read_head(io.as_ref(), &key)
+                .unwrap()
+                .unwrap()
+                .origin
+                .as_deref(),
+            Some("local/workflow-mod")
+        );
+        let mut running = Box::pin(first.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut running).poll(&mut cx),
+            Poll::Pending
+        ));
+        assert_eq!(*calls.borrow(), 1);
+        drop(running);
+        drop(first);
+
+        *io.now.borrow_mut() = 1_000;
+        let restarted = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        assert_eq!(
+            restarted
+                .fired(&timer_key(&key), "local/workflow-mod")
+                .unwrap(),
+            Fire::Run
+        );
+        assert_eq!(block_on(restarted.run(&key)).unwrap(), b"3");
+        assert_eq!(*calls.borrow(), 1);
+        assert_eq!(
+            restarted.status("review", "page-one", "page").unwrap(),
+            Some(Status::Done)
+        );
+        assert_eq!(
+            restarted
+                .status("review", "page-one", "local/other")
+                .unwrap(),
+            None
+        );
+
+        // A later ordinary page call must verify through its own timer, even
+        // though the first capture and replay were both from the same mod.
+        *io.origin.borrow_mut() = None;
+        let mut rejoin = Box::pin(restarted.start("review", "page-one", b"1", "page"));
+        assert!(matches!(
+            Pin::as_mut(&mut rejoin).poll(&mut cx),
+            Poll::Pending
+        ));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|k| k.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("local/workflow-mod".into());
+        assert_eq!(
+            restarted.fired(&check, "local/workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(block_on(block_on(rejoin).unwrap()).unwrap().unwrap(), b"3");
+        block_on(old_wait).expect_err("old instance's waiter dies on restart");
+    }
+
+    #[test]
     fn s450_unknown_check_timer_after_restart_or_trap_ends() {
         let io = Rc::new(Fake::default());
         let first = Durable::new(
@@ -1302,22 +1575,32 @@ mod tests {
     }
 
     #[test]
-    // DEV-F-58 (part): own-identity fallback is refused before a step.
+    // DEV-F-58 (part): every non-page owner rejects an own-identity capture.
     fn dev_f_58_fallback_is_refused() {
         let io = Rc::new(Fake::default());
         let engine = Durable::new(
             Rc::clone(&io) as Rc<dyn Backend>,
             registry(Rc::new(RefCell::new(0))),
         );
-        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
-        let key = run_key("review", "owner", "one");
-        *io.origin.borrow_mut() = Some("workflow-mod".into());
-        assert_eq!(
-            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
-            Fire::Ended
-        );
-        assert_eq!(engine.status("review", "one", "owner").unwrap(), None);
-        drop(block_on(engine.start("review", "one", b"2", "owner")).unwrap());
+        for owner in ["local/w", "host", "agent:h", "workflow-mod"] {
+            drop(block_on(engine.start("review", "one", b"1", owner)).unwrap());
+            let key = run_key("review", owner, "one");
+            *io.origin.borrow_mut() = Some("workflow-mod".into());
+            assert_eq!(
+                engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+                Fire::Ended,
+                "owner {owner}"
+            );
+            assert_eq!(
+                engine.status("review", "one", owner).unwrap(),
+                Some(Status::Failed("origin ambiguous".into()))
+            );
+            let late = block_on(engine.start("review", "one", b"1", owner)).unwrap();
+            assert!(
+                matches!(block_on(late), Ok(Err(Failure::Failed(message))) if message == "origin ambiguous")
+            );
+            drop(block_on(engine.start("review", "two", b"2", owner)).unwrap());
+        }
     }
 
     #[test]
@@ -1874,5 +2157,106 @@ mod tests {
                 .expect("durable map poisoned")
                 .is_empty()
         );
+        // A waiter arriving after the timer fired sees the journaled failure.
+        let late = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        assert!(
+            matches!(block_on(late), Ok(Err(Failure::Failed(message))) if message == "origin ambiguous")
+        );
+        assert_eq!(
+            engine.status("review", "one", "middle").unwrap(),
+            Some(Status::Failed("origin ambiguous".into()))
+        );
+    }
+
+    #[test]
+    fn dev_f_58_cancel_after_ambiguous_failure_finishes() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "host")).unwrap());
+        let key = run_key("review", "host", "one");
+        *io.origin.borrow_mut() = Some("workflow-mod".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        let mut cancel = Box::pin(engine.cancel("review", "one", "host"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(Pin::as_mut(&mut cancel).poll(&mut cx).is_pending());
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        assert!(matches!(
+            Pin::as_mut(&mut cancel).poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+    }
+
+    #[test]
+    fn dev_f_58_ambiguous_failure_respects_forget_after() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "short",
+            "v1",
+            |_wf: Workflow, input: u32| async move { Ok::<u32, Failure>(input + 1) },
+        )
+        .forget_after(Duration::from_secs(30));
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("short", "one", b"1", "host")).unwrap());
+        let key = run_key("short", "host", "one");
+        *io.origin.borrow_mut() = Some("workflow-mod".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer_key(&key)),
+            Some(&Duration::from_secs(30))
+        );
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(engine.status("short", "one", "host").unwrap(), None);
+    }
+
+    #[test]
+    fn dev_f_58_failure_text_cannot_bypass_captured_origin() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "failed",
+            "v1",
+            |_wf: Workflow, _input: u32| async move {
+                Err::<u32, Failure>(Failure::Failed("origin ambiguous".into()))
+            },
+        );
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("failed", "one", b"1", "owner")).unwrap());
+        let key = run_key("failed", "owner", "one");
+        *io.origin.borrow_mut() = Some("first".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert!(
+            matches!(block_on(engine.run(&key)), Err(Failure::Failed(message)) if message == "origin ambiguous")
+        );
+        *io.origin.borrow_mut() = Some("second".into());
+        assert!(matches!(
+            block_on(engine.start("failed", "one", b"1", "owner")),
+            Err(Failure::NotYours)
+        ));
     }
 }

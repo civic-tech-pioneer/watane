@@ -1,9 +1,9 @@
-# Vision: watane
+# watane: vision
 
 watane is an empty host that people fill with their own mods. Makers write
-mods with a coding agent of their choice and the watane maker tools. Each
-person publishes mods to a personal channel, and other people find, use and
-extend them. No operator sits in the middle.
+mods with a coding agent of their choice. Each person publishes mods under
+their own name, and other people find, use and extend them. Unlike an app
+store or a platform, no operator sits in the middle.
 
 ## Why
 
@@ -20,95 +20,85 @@ Collective rationality has two routes:
   and others pick up and extend those traces. A mod expresses what its
   maker wants and believes, without a debate.
 
-watane serves the implicit route. It is a narrow substrate: a runtime that
-connects mods through typed interfaces, safe installation of other people's
-work, and a way to find that work. The explicit route arrives later as mods
-on this substrate. watane stays a thin layer between the operating system and
-the mods: the mods do the work wherever they can, and watane adds only the
-general capabilities that mods cannot provide themselves.
+watane serves the implicit route. It is a narrow substrate: mods that work
+together, a safe way to run other people's work, and a way to find that
+work. The explicit route arrives later as mods on this substrate. watane
+stays thin: the mods do the work wherever they can, and watane adds only
+what mods cannot do for themselves.
 
 Two changes make this possible now. Agents bring the cost of software close
-to zero, so anyone can use software to express an intention. Isolated
-runtimes and signed publication make it possible to share and run code
-without an operator and without blind trust.
+to zero, so anyone can use software to express an intention. Sharing and
+running a stranger's code no longer needs an operator or blind trust.
 
 ## Goals
 
 - **V1 Own environment.** Each person shapes watane into the tool they
   need. It starts empty and contains only what the person adds. It is one
-  environment for each person, not a set of applications: watane manages
-  mods, and the mod that the person makes their main mod is where they
-  start.
-- **V2 Stigmergy.** Every published mod is a trace that other people can
-  find, run, compose with and derive from. Work builds on work.
+  environment for each person, not a set of applications, and it opens
+  where the person chooses.
+- **V2 Stigmergy.** A maker's published mod is a trace that other people
+  can find, run, compose with and derive from. Work builds on work.
 - **V3 Cheap making.** An agent turns a description of a need into a
   working mod. A person does not need to program to make or change a mod.
 - **V4 No center.** Nobody needs a watane operator or a watane account to
-  publish, find, install or trust a mod. Publication can use any untrusted
-  static host that the maker chooses.
-- **V5 Safe by default.** A person can run a stranger's mod without risk to
-  their data, or to the data and authority of their other mods. Each authority is explicit, minimal and
-  visible, and the person can withdraw it. Where a safer route exists,
-  watane shows it and steers toward it, such as a mod that uses a secret
-  without reading it; it leaves the stronger grant to the person. Beyond
-  that, each person sets their own appetite for risk, and watane gives them
-  the tools to manage it: first grants, which protect what lies within the
-  system. How much of the device a mod uses stays outside them for now: a
-  mod that uses it badly is stopped by quitting watane and removing it.
+  publish, find, install or trust a mod. A maker publishes wherever they
+  choose, without trusting that place.
+- **V5 Safe by default.** A person can run a stranger's mod under
+  fine-grained permissions that watane enforces, so they keep a clear view of,
+  and control over, what each mod can do with their data and with the
+  authority of their other mods. Each authority is explicit, minimal and
+  visible, and the person can withdraw it. Where a safer way to give a mod
+  what it needs exists, the person sees it and is steered toward it; the
+  stronger grant stays their choice. Beyond that, each person sets their
+  own appetite for risk, and watane gives them the tools to manage it.
 - **V6 Chosen trust.** Trust comes from the people that each person
-  chooses. No global authority decides what is good.
-- **V7 Path to explicit collective rationality.** watane keeps the way open
-  for mods that exchange signed statements between people. watane itself
-  does not carry these statements.
+  chooses. No global authority decides what is good. Anyone can evaluate a
+  mod and vouch for it; each person decides whose evaluations to trust.
+- **V7 Path to explicit collective rationality.** People can later reason
+  together explicitly, exchanging what they want, believe and know through
+  mods on watane.
+
+## Non-goals
+
+- **VB1** watane is not an app store. Nobody curates, ranks or removes mods
+  for everyone.
+- **VB2** watane is not an operating system: it runs on one and replaces
+  none of it.
+- **VB3** watane has no token, payment or allocation mechanism.
+- **VB4** watane itself does not carry what people want, believe and know
+  to each other: mods do. It moves only mods.
+- **VB5** watane does not bound how much of the device a mod uses: a person
+  who finds a mod using it badly quits watane and removes the mod.
 
 ## Trade-offs
 
-- V3 beats V5 for protections against how much of the device a mod uses:
-  watane adds such a protection only when its benefit outweighs the
+- V3 beats V5 for protections against how much of the device a mod uses
+  (VB5): watane adds such a protection only when its benefit outweighs the
   complexity it brings to every mod and every integration.
 
-## Order of work
+## Priorities
 
-Each step must work before the next one starts. A question that only a
-later step needs waits until that step is next.
+1. **Make.** A person gets a working mod by asking their coding agent (V3).
+2. **Run together.** A person uses several mods together in one place
+   (V1, V2).
+3. **Publish.** A maker shares a mod with anyone who has its link (V2, V4).
+4. **Find.** A person finds the mods of others by describing a need
+   (V2, V4).
+5. **Build on.** A maker builds a new mod on an existing one, and the
+   origin stays visible (V2, V3).
+6. **Agents.** Mods run agents on the person's own AI subscription, only
+   with their consent for each folder and tool (V3, V5).
+7. **Own machines.** A person's own machines stay in step with each other
+   without a service that someone else runs (V1, V4).
+8. **Extension points.** A mod gathers contributions from the mods the
+   person allowed, such as the entries of a menu (V1, V2).
+9. **Own manager.** A person manages their mods through a mod of their
+   choice, and still approves each new authority (V1, V5).
 
-1. **Make.** A coding agent makes a mod under the watane constraints.
-2. **Run together.** Mods run in one host, with their dependencies wired.
-3. **Publish.** A maker publishes a mod package.
-4. **Find.** A person finds the packages of others.
-5. **Build on.** A maker builds on an existing package.
-- **Agent layer (step 11).** Mods run agent sessions on the participant's
-  own Claude or ChatGPT plan, each with the participant's consent for the
-  folders, the plan and the toolsets it uses. watane holds no key of its own and runs
-  no service for it. The agent layer is a layer of mods on the host, and the
-  factory builds on it. It comes before step 6, because the factory needs it
-  (agentic-harness VISION; N3).
-6. **Factory (later).** A set of mods that steers coding agents and changes
-   itself. It runs in the same host and is not part of the substrate. It
-   runs its agents through step 11.
-   See the [draft factory design](design/factory/VISION.md).
+## Success
 
-After the first version:
-
-- **Own machines (step 8).** A person's machines keep each other current
-  directly, with no static host between them and no endpoint that someone
-  else runs. Friends, strangers and public peers come later (`PEERS.md`
-  10). Step 7 is the build plan's own "real world" step
-  (`factory/PLAN.md`).
-- **Extension points (step 9).** A mod can ask all the mods that the
-  participant granted to answer it, and get their answers at once: a
-  collect. This is what a plugin host needs, a menu or a toolbar for
-  example, and it uses the same grants as events.
-- **Own manager (step 10).** Managing mods is a function of the host that
-  a mod can reach through an interface. The manager of the app is one view
-  on it; a mod that the person chooses can be another. A managing mod can
-  look and make things do less on its own, and asks for anything more:
-  the person still approves each addition in the app.
-
-## Success of the first version
-
-The first version is steps 1 to 5. It succeeds when these things happen
-with no server that a participant must trust:
+Each of these happens without a participant creating an account or relying
+on a service that someone else runs:
 
 1. A person asks their coding agent for a mod and tries it in a preview in
    the same session.
@@ -118,23 +108,26 @@ with no server that a participant must trust:
 4. A third person finds it by describing a need, and installs it.
 5. That person derives a new mod from it, or builds on its interface, and
    publishes the result. The derivation is visible.
+6. A mod runs an agent in a folder the person agreed to, and the person
+   denies one of its asks; the agent goes on without it.
+7. A mod published on one of the person's machines appears on another of
+   their machines within seconds.
+8. A mod shows the entries that two other mods give it, and an entry is gone
+   once the person withdraws that mod's grant.
+9. A managing mod turns a mod off at once, and its request to install
+   another waits for the person's yes.
 
-## Later, not in the first version
+## Later
 
-- Audits and trust policies (V6). The first version gives signatures,
-  isolation and consent.
-- Tools that bound a mod's execution and its use of the device, as further
-  means for a person's appetite for risk (V5).
-- Direct transfer between devices, without a static host: between own
-  machines in step 8, between friends and strangers after it.
-- The factory (step 6), which waits for the agent layer (step 11), and the
-  statements of V7.
+Each waits until the priorities above work, unless it names what else it
+waits for.
+
+- Audits and trust policies: choosing whose evaluations to trust (V6).
+- Bounds on a mod's execution and its use of the device, as further means
+  for a person's appetite for risk (V5).
+- Exchange directly with friends and strangers, once a person's own
+  machines stay in step.
+- A way for people to steer coding agents from inside watane, which waits
+  until mods can run agents.
+- The statements between people of V7.
 - Private channels, and live sessions of several people.
-
-## Non-goals
-
-- watane is not an app store. Nobody curates, ranks or removes mods for
-  everyone.
-- watane is not an operating system. It is one host, a desktop app around
-  it, and maker tools.
-- watane has no token, payment or allocation mechanism.

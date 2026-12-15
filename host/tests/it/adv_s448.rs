@@ -49,6 +49,34 @@ async fn call(host: &Arc<Host>, m: &str, f: &str, args: Value) -> Result<Value, 
     .await
     .expect("call timed out")
 }
+// Stopping a session signals its process group, but the live-process quota still
+// counts it until the leader exits. A following launch must work once those
+// processes are gone, even if the OS has not reaped them at the first attempt.
+async fn drop_session_after_prior_stops(host: &Arc<Host>) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let result = call(
+                host,
+                "s448-provider",
+                "api.drop-session",
+                json!({"launch": LAUNCH}),
+            )
+            .await
+            .unwrap();
+            if result == json!("dropped") {
+                return result;
+            }
+            assert_eq!(
+                result,
+                json!("StartError::Failed(\"too many claude processes\")"),
+                "a stopped session returned an unexpected launch error"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("stopped Claude sessions did not release their launch slots")
+}
 fn pids(fake: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(fake.join("claude.log"))
         .unwrap_or_default()
@@ -251,14 +279,7 @@ async fn adv_s448_dropped_session_future_stops_claude() {
         .unwrap();
         assert_eq!(dropped, json!("dropped"));
     }
-    let next = call(
-        &host,
-        "s448-provider",
-        "api.drop-session",
-        json!({"launch": LAUNCH}),
-    )
-    .await
-    .unwrap();
+    let next = drop_session_after_prior_stops(&host).await;
     let running = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let running: Vec<_> = pids(fake.path()).into_iter().filter(|p| alive(p)).collect();
@@ -349,14 +370,7 @@ async fn adv_s448_drop_progress_or_future_alone_stops_session() {
             json!("future-dropped"),
         );
     }
-    let next = call(
-        &host,
-        "s448-provider",
-        "api.drop-session",
-        json!({"launch": LAUNCH}),
-    )
-    .await
-    .unwrap();
+    let next = drop_session_after_prior_stops(&host).await;
     assert_eq!(
         next,
         json!("dropped"),

@@ -64,4 +64,16 @@ impl exports::mods::wf_provider::api::Guest for DurableExport {
             Err(error) => format!("ERR:{error:?}"),
         }
     }
+    async fn rejoin(id: String, input: u32) -> String {
+        let owner = watane::host::caller::identity().expect("caller identity");
+        let input = input.to_string().into_bytes();
+        match durable_engine().start("review", &id, &input, &owner).await {
+            Ok(wait) => match wait.await {
+                Ok(Ok(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+                Ok(Err(error)) => format!("ERR:{error:?}"),
+                Err(_) => "ERR:waiter dropped".into(),
+            },
+            Err(error) => format!("ERR:{error:?}"),
+        }
+    }
 }

@@ -145,7 +145,7 @@ pub(super) fn decode(ty: &Type, value: &Value, path: &str) -> Result<Val, CallEr
                     Type::Option(_) => "option",
                     Type::Enum(_) => "enum",
                     Type::Flags(_) => "flags",
-                    Type::Variant(_) => "variant",
+                    Type::Variant(_) => return bad(path, format!("expected {}", type_text(ty))),
                     Type::Result(_) => "result",
                     _ => "supported WIT value",
                 }
@@ -674,6 +674,15 @@ mod tests {
             let error = decode(&types[name], &input, "$.x").unwrap_err();
             assert!(error.message.starts_with(path), "{error}");
         }
+    }
+    #[test]
+    fn s460_bad_variant_names_expected_cases() {
+        let types = types();
+        let error = decode(&types["id-variant"], &json!("other"), "$.err").unwrap_err();
+        assert!(
+            error.message.contains("variant { idle, number(u32) }"),
+            "{error}"
+        );
     }
     #[test]
     fn ac8_resource_values_are_not_callable() {

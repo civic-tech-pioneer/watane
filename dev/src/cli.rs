@@ -140,6 +140,12 @@ pub enum Command {
             help = "JSON object of preview environment variables; without a file, the preview has no variables"
         )]
         env_fixture: Option<PathBuf>,
+        #[arg(
+            long,
+            conflicts_with = "stop",
+            help = "JSON preview fixture mapping providers to named callers and approved scopes"
+        )]
+        caller_scope_fixture: Option<PathBuf>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
         profile_manager_answer: Option<String>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
@@ -469,6 +475,7 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             followed_keys_fixture,
             followed_read_fixture,
             env_fixture,
+            caller_scope_fixture,
             profile_manager_answer,
             profile_access_answer,
             profile_change_answer,
@@ -494,6 +501,12 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
                 + &env_fixture
                     .as_deref()
                     .map_or_else(String::new, |file| format!(" --env-fixture {}", path(file)))
+                + &caller_scope_fixture
+                    .as_deref()
+                    .map_or_else(String::new, |file| format!(
+                        " --caller-scope-fixture {}",
+                        path(file)
+                    ))
                 + &profile_answer_args([
                     profile_manager_answer,
                     profile_access_answer,
@@ -692,6 +705,16 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         args.push_str(&format!(" --env-fixture {}", quote(&cwd.join(file))));
     }
     if let Command::Serve {
+        caller_scope_fixture: Some(file),
+        ..
+    } = &cli.command
+    {
+        args.push_str(&format!(
+            " --caller-scope-fixture {}",
+            quote(&cwd.join(file))
+        ));
+    }
+    if let Command::Serve {
         profile_manager_answer,
         profile_access_answer,
         profile_change_answer,
@@ -830,6 +853,32 @@ fn run_in_dir(
             }),
         Command::Test { .. } => {
             let mut tested = test_with(&dir, &args);
+            if tested.ok {
+                let links = (|| {
+                    let root = dir.canonicalize().map_err(Problem::internal)?;
+                    // Contract fakes may stand in for imports with no local
+                    // provider. Only an added local folder can be linked here.
+                    if deps::read_local(&root)?.is_empty() {
+                        return Ok(());
+                    }
+                    let order = deps::local_order(&root)?;
+                    for provider in order.iter().filter(|provider| *provider != &root) {
+                        if !provider.join("logic.wasm").is_file() {
+                            let built = test(provider);
+                            if !built.ok {
+                                return Err(built.errors.into_iter().next().unwrap_or_else(||
+                                    Problem::new(crate::outcome::Code::HostRefused, "local provider did not build")
+                                ));
+                            }
+                        }
+                    }
+                    check_local_links(&root, &order)
+                })();
+                if let Err(problem) = links {
+                    tested.next = problem.fix.clone();
+                    tested = tested.fail(vec![problem]);
+                }
+            }
             end_prose_in_rerun(&mut tested.errors, &mut tested.next, &format!("watane-dev test --json{args}"));
             return tested;
         }
@@ -867,13 +916,19 @@ fn run_in_dir(
             .and_then(|report| serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)]))
             .inspect(|report| {
                 outcome.dir = dir.canonicalize().ok();
+                if report.get("wit_dir").is_none() {
+                    outcome.warnings.push(Problem::new(
+                        crate::outcome::Code::ModProviderPreviewOnly,
+                        "This 0.1.0 provider can run beside the 0.2.0 mod in preview, but its interfaces cannot be imported into the mod",
+                    ));
+                }
                 outcome.next = Some(if report.get("wit_dir").is_none() {
                     format!("This local 0.1.0 provider is previewed beside the mod and cannot be called from it; run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 } else {
                     format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 });
             }),
-        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
+        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -914,7 +969,7 @@ fn run_in_dir(
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
                     }
-                    preview::serve_with_fixtures(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
+                    preview::serve_with_caller_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file)), caller_scope_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
                 }
             }),
     };
@@ -1132,7 +1187,7 @@ fn test_local(dir: &Path) -> Outcome {
         Err(e) => return Outcome::new("test", Some(dir.to_path_buf())).fail(vec![e]),
     };
     let mut warnings = Vec::new();
-    for provider in order {
+    for provider in order.iter().cloned() {
         if provider != dir && is_cached_provider(&provider) {
             continue;
         }
@@ -1166,7 +1221,71 @@ fn test_local(dir: &Path) -> Outcome {
     }
     let mut outcome = Outcome::new("test", Some(dir.to_path_buf()));
     outcome.warnings = warnings;
+    if let Err(problem) = check_local_links(dir, &order) {
+        outcome.next = problem.fix.clone();
+        return outcome.fail(vec![problem]);
+    }
     outcome
+}
+
+fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
+    if order.len() > 1 {
+        static NEXT_HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        struct LinkHome(std::path::PathBuf);
+        impl Drop for LinkHome {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let home = LinkHome(std::env::temp_dir().join(format!(
+                "watane-dev-link-{}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(Problem::internal)?
+                    .as_nanos(),
+                NEXT_HOME.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            )));
+        std::fs::create_dir(&home.0).map_err(Problem::internal)?;
+        let host = watane_host::Host::open(
+            &home.0,
+            watane_host::Mode::Preview,
+            watane_host::Limits::default(),
+        )
+        .map_err(Problem::internal)?;
+        host.plan(order.iter().cloned().map(watane_host::Source::Folder).collect())
+                .map_err(|error| {
+                    let message = error.to_string();
+                    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "))
+                        || matches!(&error, watane_host::HostError::NoFunction(text) if text.starts_with("linked async caller "));
+                    let provider = order.iter().filter(|path| *path != dir).find(|path| {
+                        let label = deps::label(path);
+                        // The host's local name begins with at most 21 bytes
+                        // of the slug (and may carry a collision suffix).
+                        let local = &label[..label.len().min(21)];
+                        message.contains(&format!("outlet of {local}"))
+                            || message.contains(&format!("from {local}"))
+                    });
+                    if mismatch {
+                        let add = provider.map_or_else(
+                            || order.iter().filter(|path| *path != dir)
+                                .map(|path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)))
+                                .collect::<Vec<_>>().join("; "),
+                            |path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)),
+                        );
+                        Problem::new(
+                            crate::outcome::Code::ModInvalid,
+                            format!("subscriber does not match local provider: {message}"),
+                        ).fix(format!(
+                            "Re-add the local provider with: {add}; then run: watane-dev test --json --dir {}",
+                            quote(dir)
+                        ))
+                    } else {
+                        Problem::internal(error)
+                    }
+                })?;
+    }
+    Ok(())
 }
 
 /// ` --dir <mod>` (when the command was given `--dir`) and ` --home <home>`
@@ -2250,6 +2369,7 @@ mod tests {
                 followed_keys_fixture: Some(fixture.clone()),
                 followed_read_fixture: None,
                 env_fixture: None,
+                caller_scope_fixture: None,
                 profile_manager_answer: None,
                 profile_access_answer: None,
                 profile_change_answer: None,
@@ -2605,6 +2725,7 @@ mod tests {
                     followed_keys_fixture: None,
                     followed_read_fixture: None,
                     env_fixture: None,
+                    caller_scope_fixture: None,
                     profile_manager_answer: None,
                     profile_access_answer: None,
                     profile_change_answer: None,

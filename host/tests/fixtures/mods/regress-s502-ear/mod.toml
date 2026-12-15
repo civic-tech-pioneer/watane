@@ -1,0 +1,2 @@
+name = "regress-s502-ear"
+summary = "Counts detached events from one emitter."

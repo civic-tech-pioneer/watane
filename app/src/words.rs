@@ -277,6 +277,10 @@ pub fn grant_line_bound(
             "Read, change and delete files in one folder watane makes for this mod. Withdrawing access keeps its files. Removing the mod with Delete its data deletes them.".into(),
         ),
         Grant::Http { host } => (GrantKind::Http, format!("Send data to {host} and receive from it; requests can carry your data there")),
+        Grant::HttpAny => (
+            GrantKind::HttpAny,
+            "Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.".into(),
+        ),
         Grant::Call {
             interface,
             provider: p,
@@ -1320,6 +1324,12 @@ mod tests {
                 "http example.org",
                 "http",
                 "Send data to example.org and receive from it; requests can carry your data there",
+            ),
+            (
+                Grant::HttpAny,
+                "http-any",
+                "http_any",
+                "Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.",
             ),
             (
                 Grant::FollowedKeys,

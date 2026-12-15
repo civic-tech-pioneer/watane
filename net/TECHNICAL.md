@@ -460,7 +460,17 @@ the same address keeps running). Turning off or rebuilding waits up to
 `STORE_WAIT` (5 s in production, 200 ms in unit tests) for the blob
 store to close its redb database and release the exclusive lock. After a
 timeout, a rebuild or a subsequent `Net::open` still attempts to open the
-store and reports any error from that open.
+store and reports any error from that open. Router shutdown runs on the net
+runtime after the 500 ms close wait while this `Net` remains alive. Dropping
+iroh's shutdown future during `endpoint.close()` would abort its accept loop;
+`socket.rs`'s `abort()` returns early on `is_closing()`, leaving the UDP socket
+held until background tasks end. A rebuild waits a further `ENDPOINT_WAIT`
+(5 s in production and tests) for that loop to finish after the store wait;
+if it times out or the shutdown task fails, the rebuild reports an error
+instead of returning with the old UDP address still held. That error leaves
+net off although `book.json` says on; a later `set_options` can recover. Only
+the local caller can start a rebuild, so a remote party cannot trigger this
+timeout.
 
 Known test limit (2026-11-25, S117): the 200 ms `STORE_WAIT` applies to all
 net unit tests. A slow Windows runner can leave the store open long enough
@@ -1018,9 +1028,12 @@ N4 part 1 notes (built, S67):
 - Turning net off (`set_options` with `on` false, `close`) ends every kept
   connection with an application close code, then waits at most `CLOSE_WAIT`
   (500 ms, `lib.rs`) for the router and endpoint to finish closing; the keeper
-  and the blobs hook are aborted first, the router is told to stop at once and
-  ends by itself on the runtime if the wait runs out. Then `Store::shutdown`
-  gets its own wait to close the database before a reopen (5.1).
+  and the blobs hook are aborted first, and router shutdown continues on the
+  runtime after the wait while this `Net` remains alive. `close(self)` can drop
+  the last `Net` and its runtime after that wait. Then `Store::shutdown` gets
+  its own wait to close the database before a reopen; a rebuild waits for
+  router shutdown to finish within `ENDPOINT_WAIT` (5 s, including unit tests)
+  before starting its new endpoint (5.1).
 
 N4 part 2 notes (built, S68):
 

@@ -60,7 +60,12 @@ fn snapshot_path(folder: &Path, hash: &str) -> PathBuf {
     folder.join(format!("env-snapshot-{hash}.json"))
 }
 fn env_snapshot(folder: &Path, hash: &str, bytes: &[u8]) -> Result<PathBuf, Problem> {
-    let path = snapshot_path(folder, hash);
+    snapshot_named(folder, snapshot_path(folder, hash), bytes)
+}
+fn caller_scope_snapshot_path(folder: &Path, hash: &str) -> PathBuf {
+    folder.join(format!("caller-scope-snapshot-{hash}.json"))
+}
+fn snapshot_named(folder: &Path, path: PathBuf, bytes: &[u8]) -> Result<PathBuf, Problem> {
     let valid = fs::symlink_metadata(&path).is_ok_and(|metadata| {
         metadata.file_type().is_file()
             && metadata.permissions().mode() & 0o777 == 0o600
@@ -193,16 +198,30 @@ fn not_ready(line: &str) -> String {
     )
 }
 
+type PreviewInputs<'a> = (
+    Option<&'a Path>,
+    Option<&'a Path>,
+    Option<&'a Path>,
+    Option<&'a Path>,
+    Option<&'a Path>,
+);
+
 fn start(
     home: &Path,
     folder: &Path,
     log: &Path,
-    preview_inputs: (Option<&Path>, Option<&Path>, Option<&Path>, Option<&Path>),
+    preview_inputs: PreviewInputs<'_>,
     answers: &[Option<String>; 3],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
-    let (fake_claude, followed_keys_fixture, followed_read_fixture, env_fixture) = preview_inputs;
+    let (
+        fake_claude,
+        followed_keys_fixture,
+        followed_read_fixture,
+        env_fixture,
+        caller_scope_fixture,
+    ) = preview_inputs;
     let binary = find_watane()?;
     fs::create_dir_all(folder).map_err(Problem::internal)?;
     let stderr = fs::OpenOptions::new()
@@ -227,6 +246,9 @@ fn start(
     }
     if let Some(file) = env_fixture {
         command.arg("--env-fixture").arg(file);
+    }
+    if let Some(file) = caller_scope_fixture {
+        command.arg("--caller-scope-fixture").arg(file);
     }
     let openai = setting.and_then(|(openai, refusal)| refusal.is_none().then_some(openai));
     let _snapshot = match openai {
@@ -399,7 +421,56 @@ pub(crate) fn serve_with_fixtures(
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
-    let (fixture, read_fixture, env_fixture) = fixtures;
+    let (keys, read, env_fixture) = fixtures;
+    serve_with_caller_fixture(
+        dir,
+        env,
+        rerun,
+        script,
+        (keys, read, env_fixture, None),
+        answers,
+        warnings,
+    )
+}
+
+pub(crate) fn serve_with_caller_fixture(
+    dir: &Path,
+    env: &Env,
+    rerun: &str,
+    script: Option<ScriptInput>,
+    fixtures: (
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+        Option<PathBuf>,
+    ),
+    answers: [Option<String>; 3],
+    warnings: &mut Vec<Problem>,
+) -> Result<Value, Vec<Problem>> {
+    let (fixture, read_fixture, env_fixture, caller_scope_fixture) = fixtures;
+    let caller_scope_fixture = caller_scope_fixture
+        .map(|file| -> Result<(PathBuf, String, Vec<u8>), Problem> {
+            let problem = |reason: String| {
+                Problem::new(
+                    Code::PreviewCallerScopeFixture,
+                    format!("{}: {reason}", file.display()),
+                )
+                .fix(format!(
+                    "Correct the caller-scope fixture, then run: {rerun}"
+                ))
+            };
+            let path = file.canonicalize().map_err(|e| problem(e.to_string()))?;
+            let bytes = fs::read(&path).map_err(|e| problem(e.to_string()))?;
+            watane_host::validate_caller_scope_fixture(&bytes)
+                .map_err(|e| problem(e.to_string()))?;
+            Ok((path, blake3::hash(&bytes).to_hex().to_string(), bytes))
+        })
+        .transpose()
+        .map_err(|e| vec![e])?;
+    let caller_scope_bytes = caller_scope_fixture
+        .as_ref()
+        .map(|(_, _, bytes)| bytes.clone());
+    let caller_scope_fixture = caller_scope_fixture.map(|(path, hash, _)| (path, hash));
     let env_fixture = env_fixture.map(|file| -> Result<(PathBuf, String, Vec<u8>), Problem> {
         let problem = |reason: String| Problem::new(Code::PreviewEnvFixture, format!("{}: {reason}", file.display()))
             .fix(format!("Create or correct the environment fixture as a JSON object of valid names to string values without duplicates, then run: {rerun}"));
@@ -519,6 +590,16 @@ pub(crate) fn serve_with_fixtures(
                     }
                     Err(_) => false,
                 }
+                && match fs::read(folder.join("caller-scope-fixture.json")) {
+                    Ok(bytes) => {
+                        serde_json::from_slice::<Option<(PathBuf, String)>>(&bytes).ok()
+                            == Some(caller_scope_fixture.clone())
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        caller_scope_fixture.is_none()
+                    }
+                    Err(_) => false,
+                }
                 && {
                     if let Some(reason) = openai
                         .as_ref()
@@ -546,6 +627,7 @@ pub(crate) fn serve_with_fixtures(
                 "followed-keys-fixture.json",
                 "followed-read-fixture.json",
                 "env-fixture.json",
+                "caller-scope-fixture.json",
             ] {
                 match fs::remove_file(folder.join(name)) {
                     Ok(()) => (),
@@ -564,6 +646,18 @@ pub(crate) fn serve_with_fixtures(
                 } else {
                     None
                 };
+            let caller_scope_snapshot = if let (Some((_, hash)), Some(bytes)) =
+                (&caller_scope_fixture, &caller_scope_bytes)
+            {
+                fs::create_dir_all(&folder).map_err(Problem::internal)?;
+                Some(snapshot_named(
+                    &folder,
+                    caller_scope_snapshot_path(&folder, hash),
+                    bytes,
+                )?)
+            } else {
+                None
+            };
             let ready = match start(
                 &home,
                 &folder,
@@ -573,6 +667,7 @@ pub(crate) fn serve_with_fixtures(
                     fixture.as_ref().map(|(path, _)| path.as_path()),
                     read_fixture.as_ref().map(|(path, _)| path.as_path()),
                     env_snapshot.as_deref(),
+                    caller_scope_snapshot.as_deref(),
                 ),
                 &answers,
                 openai.as_ref().map(|setting| (setting, None)),
@@ -600,6 +695,7 @@ pub(crate) fn serve_with_fixtures(
                             fixture.as_ref().map(|(path, _)| path.as_path()),
                             read_fixture.as_ref().map(|(path, _)| path.as_path()),
                             env_snapshot.as_deref(),
+                            caller_scope_snapshot.as_deref(),
                         ),
                         &answers,
                         Some((setting, Some(reason))),
@@ -626,6 +722,11 @@ pub(crate) fn serve_with_fixtures(
             fs::write(
                 folder.join("env-fixture.json"),
                 serde_json::to_vec(&env_fixture).map_err(Problem::internal)?,
+            )
+            .map_err(Problem::internal)?;
+            fs::write(
+                folder.join("caller-scope-fixture.json"),
+                serde_json::to_vec(&caller_scope_fixture).map_err(Problem::internal)?,
             )
             .map_err(Problem::internal)?;
             ready
@@ -671,12 +772,27 @@ pub(crate) fn serve_with_fixtures(
                 .map(|(_, hash)| snapshot_path(&folder, hash))
                 .as_deref(),
         )?;
+        for entry in fs::read_dir(&folder).map_err(Problem::internal)? {
+            let entry = entry.map_err(Problem::internal)?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let keep = caller_scope_fixture
+                .as_ref()
+                .map(|(_, hash)| caller_scope_snapshot_path(&folder, hash));
+            if name.starts_with("caller-scope-snapshot-")
+                && name.ends_with(".json")
+                && keep.as_deref() != Some(entry.path().as_path())
+                && !entry.file_type().map_err(Problem::internal)?.is_dir()
+            {
+                fs::remove_file(entry.path()).map_err(Problem::internal)?;
+            }
+        }
         let pages = installed
             .into_iter()
             .map(|m| json!({"slug":m.slug,"local":m.local,"url":m.page}))
             .collect::<Vec<_>>();
         // Construct loopback URLs from the host's port, never follow URLs supplied by files.
-        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path),"env_fixture":env_fixture.as_ref().map(|(path, _)| path)});
+        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path),"env_fixture":env_fixture.as_ref().map(|(path, _)| path),"caller_scope_fixture":caller_scope_fixture.as_ref().map(|(path, _)| path)});
         if let Some(origin) = ready.judge_origin {
             result["judge_origin"] = json!(origin);
         }
@@ -972,6 +1088,40 @@ mod tests {
         )
         .unwrap_err();
         assert_ne!(error[0].code.as_str(), "preview.env_fixture", "{error:?}");
+    }
+
+    #[test]
+    fn caller_scope_fixture_refuses_invalid_input_before_serve() {
+        let temp = tempfile::tempdir().unwrap();
+        let env = super::Env {
+            cache: temp.path().join("cache"),
+            unit_seconds: 30,
+        };
+        let file = temp.path().join("caller-scope.json");
+        for body in [
+            None,
+            Some("[]"),
+            Some(r#"{"shelf":{"caller":"bad/name"}}"#),
+            Some(r#"{"shelf":{"caller":"recs"},"shelf":{"caller":"other"}}"#),
+        ] {
+            let _ = std::fs::remove_file(&file);
+            if let Some(body) = body {
+                std::fs::write(&file, body).unwrap();
+            }
+            let error = super::serve_with_caller_fixture(
+                temp.path(),
+                &env,
+                "rerun",
+                None,
+                (None, None, None, Some(file.clone())),
+                [None, None, None],
+                &mut Vec::new(),
+            )
+            .unwrap_err();
+            assert_eq!(error[0].code.as_str(), "preview.caller_scope_fixture");
+            assert_eq!(error[0].code.class(), crate::outcome::Class::Usage);
+            assert!(error[0].fix.as_deref().unwrap().contains("rerun"));
+        }
     }
     #[test]
     fn stoppable_pid_has_a_literal_boundary() {

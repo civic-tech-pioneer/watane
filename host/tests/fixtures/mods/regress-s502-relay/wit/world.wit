@@ -1,0 +1,10 @@
+package mods:regress-s502-relay@0.1.0;
+
+interface changes { use watane:host/refusal@0.2.0.{code}; ping: async func(value: u32) -> result<_, code>; }
+interface api { heard: async func() -> u32; }
+world regress-s502-relay {
+  import watane:host/state@0.2.0;
+  import changes;
+  export mods:adv-s502-src/changes@0.1.0;
+  export api;
+}

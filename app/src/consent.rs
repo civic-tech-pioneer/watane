@@ -331,6 +331,7 @@ pub struct GrantLine {
 pub enum GrantKind {
     Storage,
     Http,
+    HttpAny,
     Call,
     Subscribe,
     Manage,

@@ -1,0 +1,50 @@
+package probe:objects;
+
+/// Made by mod A. Its methods run in A's store.
+interface counters {
+  enum gone-error { gone, withdrawn }
+  resource counter {
+    constructor(start: u32);
+    inc: func();
+    get: func() -> u32;
+    inc-checked: func() -> result<_, gone-error>;
+    get-checked: func() -> result<u32, gone-error>;
+  }
+  make: func(start: u32) -> counter;
+  /// Method calls that entered A, and counters still alive in A.
+  landed: func() -> u32;
+  live: func() -> u32;
+}
+
+/// A mod that takes a counter and keeps it.
+interface sink {
+  use counters.{counter};
+  take: func(c: counter) -> u32;
+}
+
+/// Driven by the probe host.
+interface holder {
+  use counters.{counter, gone-error};
+  keep: func(c: counter);
+  has-kept: func() -> bool;
+  make-and-keep: func(start: u32);
+  poke: func() -> result<u32, gone-error>;
+  peek-plain: func() -> u32;
+  inc-plain: func();
+  pass-kept: func() -> u32;
+  drop-kept: func();
+  hammer: func(n: u32) -> u32;
+  stale-get: func() -> u32;
+  quick: func() -> u32;
+}
+
+world maker {
+  export counters;
+}
+
+world keeper {
+  import counters;
+  import sink;
+  export sink;
+  export holder;
+}

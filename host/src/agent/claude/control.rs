@@ -171,6 +171,18 @@ pub(crate) fn classify(raw: &[u8]) -> Line {
 
 /// Whether a line, as `classify` made it, is a control line that `claude` wrote: a
 /// `control_request` or `control_response` object (a wrapped line has the type `wrapped`).
+/// `claude`'s `session_state_changed` line (19.3 step 6), which it writes from the start of a
+/// turn on, before its `init`, when the host asks for it (19.3, Environment).
+pub(crate) fn is_state(line: &Line) -> bool {
+    match line {
+        Line::Item(body) => serde_json::from_slice::<Value>(body).is_ok_and(|v| {
+            v.get("type").and_then(Value::as_str) == Some("system")
+                && v.get("subtype").and_then(Value::as_str) == Some("session_state_changed")
+        }),
+        _ => false,
+    }
+}
+
 pub(crate) fn is_control(line: &Line) -> bool {
     match line {
         Line::Request { .. } | Line::Response { .. } => true,
@@ -322,6 +334,18 @@ pub(crate) fn is_slash_command(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_state_line_is_a_state_line_and_nothing_else() {
+        let state =
+            classify(br#"{"type":"system","subtype":"session_state_changed","state":"running"}"#);
+        assert!(is_state(&state));
+        assert!(!is_control(&state));
+        assert!(!is_state(&classify(
+            br#"{"type":"system","subtype":"hook_started"}"#
+        )));
+        assert!(!is_state(&classify(br#"{"type":"assistant"}"#)));
+    }
 
     fn item(raw: &[u8]) -> String {
         match classify(raw) {

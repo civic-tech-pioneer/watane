@@ -71,6 +71,8 @@ pub(crate) struct Chain {
     deferred: AtomicBool,
     /// The top-level call is the firing of this timer row (19.6).
     timer: Option<(String, u64)>,
+    /// An async firing consumed its original row in a committed segment.
+    firing_consumed: AtomicBool,
     /// The top-level call failed because its own mod is disabled, removed or updated.
     unavailable: AtomicBool,
     /// The top-level call is an agent's tool: its authority is decided at the run (19.5), and the
@@ -250,6 +252,8 @@ impl Start {
 pub(crate) struct Done {
     pub result: Result<Value, CallError>,
     pub deferred: bool,
+    /// A committed segment already consumed the firing's original row.
+    pub firing_consumed: bool,
     /// The call's own mod was disabled, removed or updated (a firing keeps its row, 19.6).
     pub unavailable: bool,
     pub outcome: Option<Outcome>,
@@ -299,7 +303,8 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
             .get("watane:host/timers")
             .is_some_and(|functions| functions.contains_key("firing-origin"))
     });
-    let has_timers = run_harness_timers && (chain.timer.is_some() || !effects.is_empty());
+    let consume_firing = inv.depth == 0 && chain.timer.is_some() && !frame.firing_consumed;
+    let has_timers = run_harness_timers && (consume_firing || !effects.is_empty());
     let timer_changes = |catalog: &crate::catalog::Catalog| {
         if !has_timers {
             return Vec::new();
@@ -307,6 +312,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         let mut ops: Vec<_> = chain
             .timer
             .iter()
+            .filter(|_| consume_firing)
             .map(|(key, due)| crate::state::TimerOp::DeleteIfDue {
                 key: key.clone(),
                 due: *due,
@@ -332,19 +338,57 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         &timer_changes,
         has_timers,
     )?;
+    if consume_firing {
+        frame.firing_consumed = true;
+        chain.firing_consumed.store(true, Ordering::Release);
+    }
     if has_timers {
         host.timers.reload(host);
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
-    if chain.publish {
-        host.events.enqueue(inv, &events, changed);
-    }
+    let start_drainer = chain.publish && host.events.enqueue(inv, &events, changed);
     queued.events.extend(
         events
             .into_iter()
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
+    drop(queued);
+    // The root call may already have drained this job. One background worker
+    // per emitter handles its later commits, away from the guest actor thread.
+    if start_drainer {
+        let worker_host = Arc::clone(host);
+        let emitter = inv.local.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("watane-detached-delivery".into())
+            .spawn(move || {
+                struct ResetOnDrop<'a> {
+                    host: &'a Host,
+                    emitter: &'a LocalName,
+                    active: bool,
+                }
+                impl Drop for ResetOnDrop<'_> {
+                    fn drop(&mut self) {
+                        if self.active {
+                            self.host.events.drainer_failed(self.emitter);
+                        }
+                    }
+                }
+                let mut reset = ResetOnDrop {
+                    host: &worker_host,
+                    emitter: &emitter,
+                    active: true,
+                };
+                worker_host
+                    .events
+                    .drain_detached_emitter(&worker_host, &emitter);
+                reset.active = false;
+            })
+        {
+            eprintln!("watane: could not start detached event delivery: {error}");
+            host.events.drainer_failed(&inv.local);
+        }
+    }
     Ok(changed)
 }
 
@@ -361,6 +405,37 @@ pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
 }
 
 impl Host {
+    fn workflow_answer_json(answer: super::async_instance::WorkflowAnswer) -> Value {
+        use super::async_instance::WorkflowFailure;
+        match answer {
+            Ok(bytes) => serde_json::json!({"ok": bytes}),
+            Err(failure) => {
+                let code = match failure {
+                    WorkflowFailure::UnknownWorkflow => serde_json::json!("unknown-workflow"),
+                    WorkflowFailure::BadInput(message) => serde_json::json!({"bad-input": message}),
+                    WorkflowFailure::IdReused => serde_json::json!("id-reused"),
+                    WorkflowFailure::NotYours => serde_json::json!("not-yours"),
+                    WorkflowFailure::Failed(message) => serde_json::json!({"failed": message}),
+                    WorkflowFailure::Cancelled => serde_json::json!("cancelled"),
+                };
+                serde_json::json!({"err": code})
+            }
+        }
+    }
+
+    fn tool_workflow_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_workflow_future(identity, value)?;
+        let answer = future
+            .receiver
+            .blocking_recv()
+            .map_err(CallError::internal)?;
+        Ok(Self::workflow_answer_json(answer))
+    }
+
     fn tool_value(
         &self,
         identity: &str,
@@ -415,6 +490,19 @@ impl Host {
         }
     }
 
+    fn accept_page_attachment(
+        &self,
+        identity: &str,
+        connection: &str,
+        reader: Option<u64>,
+        has_body: bool,
+    ) {
+        if has_body && let Some(reader) = reader {
+            self.reader_streams
+                .accept_page(identity, connection, reader);
+        }
+    }
+
     fn page_value(
         self: &Arc<Self>,
         connection: &str,
@@ -428,7 +516,7 @@ impl Host {
                 self.page_stream_result(connection, identity, Val::Stream(value), cancel)
             }
             Val::Future(value) => {
-                self.page_future_result(connection, identity, Val::Future(value), cancel)
+                self.page_future_result(connection, identity, Val::Future(value), cancel, false)
             }
             Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
                 values
@@ -436,17 +524,32 @@ impl Host {
                     .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
                     .collect::<Result<_, _>>()?,
             )),
-            Val::Record(values) => Ok(Value::Object(
-                values
-                    .into_iter()
-                    .map(|(key, value)| {
-                        Ok((
-                            key,
-                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
-                        ))
-                    })
-                    .collect::<Result<_, CallError>>()?,
-            )),
+            Val::Record(values) => {
+                // A tracked attachment becomes present only when a stream-shaped
+                // body is accepted by this page adapter for this connection.
+                let reader = values
+                    .iter()
+                    .find_map(|(name, value)| match (name.as_str(), value) {
+                        ("reader", Val::U64(reader)) => Some(*reader),
+                        _ => None,
+                    });
+                let has_body = values
+                    .iter()
+                    .any(|(name, value)| name == "body" && matches!(value, Val::Stream(_)));
+                let answer = Value::Object(
+                    values
+                        .into_iter()
+                        .map(|(key, value)| {
+                            Ok((
+                                key,
+                                self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                            ))
+                        })
+                        .collect::<Result<_, CallError>>()?,
+                );
+                self.accept_page_attachment(identity, connection, reader, has_body);
+                Ok(answer)
+            }
             Val::Option(None) => Ok(Value::Null),
             Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
             Val::Variant(name, None) => Ok(serde_json::json!(name)),
@@ -494,6 +597,7 @@ impl Host {
     }
 
     pub(crate) fn close_page_handles(&self, connection: &str) {
+        self.reader_streams.close_connection(connection);
         if let Some(handles) = self
             .page_handles
             .lock()
@@ -545,6 +649,18 @@ impl Host {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
+                    // The page learns this handle from its call reply. Hold both data and the
+                    // terminal message until /channel has sent that reply (6.6).
+                    let replied = tokio::select! {
+                        _ = cancel.wait_for_reply() => true,
+                        _ = cancel.cancelled() => { stream.close(); false },
+                    };
+                    if !replied {
+                        if let Some(host) = weak.upgrade() {
+                            host.finish_page_handle(&connection, &handle_id);
+                        }
+                        return;
+                    }
                     let mut seq = 0_u64;
                     loop {
                         let chunk = tokio::select! {
@@ -574,8 +690,17 @@ impl Host {
         identity: &str,
         value: wasmtime::component::Val,
         cancel: Arc<crate::CallInterrupt>,
+        workflow_start: bool,
     ) -> Result<Value, CallError> {
-        let future = self.async_instances.take_byte_future(identity, value)?;
+        enum Future {
+            Bytes(super::async_instance::ByteFuture),
+            Workflow(super::async_instance::WorkflowFuture),
+        }
+        let future = if workflow_start {
+            Future::Workflow(self.async_instances.take_workflow_future(identity, value)?)
+        } else {
+            Future::Bytes(self.async_instances.take_byte_future(identity, value)?)
+        };
         let id = crate::agent::streams::random_id();
         self.register_page_handle(connection, &id, Arc::clone(&cancel));
         let connection = connection.to_owned();
@@ -585,10 +710,21 @@ impl Host {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
-                    let value = tokio::select! {
-                        value = future.receiver => value.ok(),
+                    let mut value = tokio::select! {
+                        value = async {
+                            match future {
+                                Future::Bytes(future) => future.receiver.await.ok().map(|bytes| serde_json::json!(bytes)),
+                                Future::Workflow(future) => future.receiver.await.ok().map(Self::workflow_answer_json),
+                            }
+                        } => value,
                         _ = cancel.cancelled() => None,
                     };
+                    if value.is_some() {
+                        tokio::select! {
+                            _ = cancel.wait_for_reply() => {},
+                            _ = cancel.cancelled() => value = None,
+                        }
+                    }
                     if let Some(host) = weak.upgrade() {
                         if let Some(value) = value {
                             let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
@@ -810,6 +946,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         defers: false,
         deferred: AtomicBool::new(false),
         timer: None,
+        firing_consumed: AtomicBool::new(false),
         unavailable: AtomicBool::new(false),
         agent: None,
         denied: Mutex::new(None),
@@ -826,6 +963,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     let failed = |error: CallError| Done {
         result: Err(error),
         deferred: false,
+        firing_consumed: false,
         unavailable: false,
         outcome: None,
         denied: None,
@@ -895,6 +1033,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         defers,
         deferred: AtomicBool::new(false),
         timer,
+        firing_consumed: AtomicBool::new(false),
         unavailable: AtomicBool::new(false),
         agent,
         denied: Mutex::new(None),
@@ -960,12 +1099,14 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
             }),
             result: Ok(value),
             deferred: false,
+            firing_consumed: chain.firing_consumed.load(Ordering::Acquire),
             unavailable: false,
             denied: None,
         },
         Err(error) => Done {
             result: Err(error),
             deferred,
+            firing_consumed: chain.firing_consumed.load(Ordering::Acquire),
             unavailable: chain.unavailable.load(Ordering::Acquire),
             outcome: None,
             denied: *chain
@@ -1458,10 +1599,12 @@ impl Invocation {
                         if self.chain.connection.is_none()
                             && matches!(caller, Who::Caller(Caller::Agent(_)))
                         {
-                            return self
-                                .chain
-                                .host
-                                .tool_value(&identity, wasmtime::component::Val::Future(value));
+                            let value = wasmtime::component::Val::Future(value);
+                            return if name == "workflow.start" {
+                                self.chain.host.tool_workflow_value(&identity, value)
+                            } else {
+                                self.chain.host.tool_value(&identity, value)
+                            };
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
@@ -1479,6 +1622,7 @@ impl Invocation {
                             &identity,
                             wasmtime::component::Val::Future(value),
                             cancel,
+                            name == "workflow.start",
                         )
                     }
                     Some(value) => match self.chain.connection.as_deref() {
@@ -1768,6 +1912,7 @@ impl Invocation {
                 manages: Vec::new(),
                 timer_effects: Vec::new(),
                 timer_requested: false,
+                firing_consumed: false,
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
@@ -1935,6 +2080,8 @@ struct Emitter {
     events: VecDeque<Delivery>,
     active: bool,
     pages: VecDeque<Publication>,
+    detached: VecDeque<Arc<Chain>>,
+    background_running: bool,
 }
 struct Job {
     pending: AtomicUsize,
@@ -1966,18 +2113,41 @@ struct Delivery {
     hop: u8,
     accepted: Arc<AtomicBool>,
 }
+impl Pending {
+    fn take_ready(
+        &mut self,
+        chain: &Arc<Chain>,
+        background_emitter: Option<&LocalName>,
+    ) -> Option<Delivery> {
+        self.emitters.iter_mut().find_map(|(_local, emitter)| {
+            if emitter.active
+                || !emitter.events.front().is_some_and(|e| {
+                    e.chain.ready.load(Ordering::Acquire)
+                        && (Arc::ptr_eq(&e.chain.job, &chain.job) || background_emitter.is_some())
+                })
+            {
+                return None;
+            }
+            emitter.active = true;
+            emitter.events.pop_front()
+        })
+    }
+}
 struct Publication {
     job: Arc<Job>,
     // Emitted event messages are included only if they survive the limits.
     messages: Vec<(Arc<AtomicBool>, String)>,
 }
 impl Deliveries {
-    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) {
+    fn enqueue(&self, invocation: &Invocation, events: &[EventRecord], changed: bool) -> bool {
         let chain = &invocation.chain;
         let mut pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        // `finish` sets ready under this same lock. A detached commit cannot
+        // miss the root drain by racing its last check of the queue.
+        let detached = chain.ready.load(Ordering::Acquire);
         let emitter = pending
             .emitters
             .entry(invocation.local.clone())
@@ -2013,7 +2183,47 @@ impl Deliveries {
                 messages,
             });
         }
+        let start_drainer = if detached && (changed || !events.is_empty()) {
+            emitter.detached.push_back(Arc::clone(chain));
+            let start = !emitter.background_running;
+            emitter.background_running = true;
+            start
+        } else {
+            false
+        };
         self.wake.notify_all();
+        start_drainer
+    }
+
+    fn drainer_failed(&self, local: &LocalName) {
+        if let Ok(mut pending) = self.pending.lock()
+            && let Some(emitter) = pending.emitters.get_mut(local)
+        {
+            emitter.background_running = false;
+        }
+    }
+
+    fn drain_detached_emitter(&self, host: &Host, local: &LocalName) {
+        loop {
+            let chain = {
+                let mut pending = self
+                    .pending
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it");
+                let emitter = pending
+                    .emitters
+                    .get_mut(local)
+                    .expect("a detached drainer names a registered emitter");
+                match emitter.detached.pop_front() {
+                    Some(chain) => chain,
+                    None => {
+                        emitter.background_running = false;
+                        return;
+                    }
+                }
+            };
+            self.drain(host, &chain, Some(local));
+        }
     }
 
     fn ready(&self, chain: &Chain) {
@@ -2026,13 +2236,22 @@ impl Deliveries {
     }
 
     fn finish(&self, host: &Host, chain: &Arc<Chain>) {
-        let mut pending = self
+        let pending = self
             .pending
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
         chain.ready.store(true, Ordering::Release);
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
+        drop(pending);
+        self.drain(host, chain, None);
+    }
+
+    fn drain(&self, host: &Host, chain: &Arc<Chain>, background_emitter: Option<&LocalName>) {
+        let mut pending = self
+            .pending
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         loop {
             // Event batches keep commit order; changed-only batches can pass an
             // unfinished changed-only batch. Read-only calls need not wait.
@@ -2088,18 +2307,7 @@ impl Deliveries {
             if chain.job.complete() {
                 return;
             }
-            let next = pending.emitters.values_mut().find_map(|emitter| {
-                if emitter.active
-                    || !emitter.events.front().is_some_and(|e| {
-                        Arc::ptr_eq(&e.chain.job, &chain.job)
-                            && e.chain.ready.load(Ordering::Acquire)
-                    })
-                {
-                    return None;
-                }
-                emitter.active = true;
-                emitter.events.pop_front()
-            });
+            let next = pending.take_ready(chain, background_emitter);
             let Some(delivery) = next else {
                 pending = self
                     .wake
@@ -2157,7 +2365,7 @@ fn process(delivery: &Delivery) {
                 && l.provider_interface.as_ref() == Some(&event.interface)
         }) {
             if !m.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Subscribe { interface,.. } if interface == &link.interface)) { continue; }
-            // Only the original caller drains this job's events.
+            // The original caller or this job's detached drainer counts its deliveries.
             let count = job.deliveries.load(Ordering::Relaxed);
             if count >= host.limits.deliveries {
                 return;
@@ -2179,6 +2387,7 @@ fn process(delivery: &Delivery) {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: None,
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent: None,
                 denied: Mutex::new(None),
@@ -2235,6 +2444,111 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    #[test]
+    fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let earlier = test_chain(&host, Vec::new());
+        let later = test_chain(&host, Vec::new());
+        let local = LocalName::parse("emitter").unwrap();
+        let delivery = |chain: Arc<Chain>| Delivery {
+            chain,
+            emitter: local.clone(),
+            event: EventRecord {
+                interface: "mods:emitter/changes@0.1.0".parse().unwrap(),
+                function: "ping".into(),
+                args: Value::Null,
+            },
+            hop: 0,
+            accepted: Arc::new(AtomicBool::new(false)),
+        };
+        earlier.ready.store(true, Ordering::Release);
+        later.ready.store(true, Ordering::Release);
+        let mut pending = Pending::default();
+        pending
+            .emitters
+            .entry(local.clone())
+            .or_default()
+            .events
+            .push_back(delivery(Arc::clone(&earlier)));
+
+        assert!(pending.take_ready(&later, None).is_none());
+        let emitter = pending.emitters.get(&local).unwrap();
+        assert_eq!(emitter.events.len(), 1);
+        assert!(!emitter.active);
+
+        let taken = pending.take_ready(&later, Some(&local)).unwrap();
+        assert!(Arc::ptr_eq(&taken.chain, &earlier));
+        let emitter = pending.emitters.get_mut(&local).unwrap();
+        emitter.active = false;
+        emitter.events.push_back(delivery(Arc::clone(&later)));
+        let taken = pending.take_ready(&later, None).unwrap();
+        assert!(Arc::ptr_eq(&taken.chain, &later));
+    }
+
+    // HOST-F-84 (part): page acceptance requires a stream-shaped body and the
+    // host-issued reader generation for the executing owner and connection.
+    #[tokio::test]
+    async fn s460_page_acceptance_requires_all_reader_context() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let owner = "local/provider";
+        let connection = "page-a";
+        let mut sources = Vec::new();
+        for (index, bad_owner, bad_connection, bad_generation, has_body, has_reader) in [
+            (0, false, false, false, false, true),
+            (1, false, false, false, true, false),
+            (2, true, false, false, true, true),
+            (3, false, true, false, true, true),
+            (4, false, false, true, true, true),
+        ] {
+            let key = format!("ask/{index}");
+            host.reader_streams.open(owner, &key).unwrap();
+            let (generation, source) = host.reader_streams.attach(owner, &key, connection).unwrap();
+            sources.push(source);
+            if index == 0 {
+                host.page_value(
+                    connection,
+                    owner,
+                    wasmtime::component::Val::Record(vec![
+                        ("reader".into(), wasmtime::component::Val::U64(generation)),
+                        (
+                            "body".into(),
+                            wasmtime::component::Val::String("not-a-stream".into()),
+                        ),
+                    ]),
+                    Arc::new(crate::CallInterrupt::new()),
+                )
+                .unwrap();
+            } else {
+                host.accept_page_attachment(
+                    if bad_owner { "local/other" } else { owner },
+                    if bad_connection { "page-b" } else { connection },
+                    has_reader.then_some(if bad_generation {
+                        generation + 1
+                    } else {
+                        generation
+                    }),
+                    has_body,
+                );
+            }
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Err(super::super::reader_stream::Error::ReaderGone),
+                "case {index} activated a reader"
+            );
+            host.accept_page_attachment(owner, connection, Some(generation), true);
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Ok(())
+            );
+        }
+    }
 
     // HOST-F-81: own identity is available in an ordinary call and timer firing;
     // the caller and firing origin remain separate values.
@@ -2321,6 +2635,153 @@ mod tests {
         .expect("workflow did not finish")
         .unwrap();
         assert_eq!(result, serde_json::json!("12"));
+    }
+
+    // HOST-F-82 (part): the workflow mod's own page is the only page whose
+    // immediate caller is `page` in this provider. Its timer carries the
+    // provider's identity, and replay after reopening keeps that authority.
+    #[tokio::test]
+    async fn s464_page_owned_workflow_recovers_and_other_mod_cannot_read_it() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let other_page = LocalName::parse("wf-x").unwrap();
+        let args = serde_json::json!({"id":"own-page", "input":100});
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "api.kick".into(),
+                args.clone()
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("recorded")
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "first run: {counts}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let timers = host.state.timer_rows().unwrap();
+        let (key, _, origin) = timers
+            .iter()
+            .find(|(key, _, _)| key.contains("/wf:"))
+            .expect("page-owned run has a recovery timer");
+        assert_eq!(origin, "local/wf-provider");
+        let d = key.rsplit_once("/wf:").unwrap().1;
+        let head: serde_json::Value = serde_json::from_slice(
+            &host
+                .state
+                .transaction("local/wf-provider", &host.limits)
+                .unwrap()
+                .get(&format!("wf/{d}/head"))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(head["owner"], "page");
+        assert_eq!(head["origin"], "local/wf-provider");
+
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page,
+                "api.cancel".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::UnknownWorkflow")
+        );
+
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        drop(host);
+        // Windows exceeded the former three-second release wait under the
+        // full host suite. Allow the same ten seconds as the home close tests.
+        tokio::time::timeout(Duration::from_secs(10), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
+
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let started = std::time::Instant::now();
+        let got = tokio::time::timeout(
+            Duration::from_secs(90),
+            host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args),
+        )
+        .await
+        .expect("page-owned workflow did not resume within 90 seconds");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "S495 page-owned rejoin took {elapsed:?}"
+        );
+        let got = got.unwrap();
+        assert_eq!(got, serde_json::json!("102"));
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "workflow.status".into(),
+                serde_json::json!({"workflow":"review", "id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("done")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 2])
+        );
     }
 
     #[tokio::test]
@@ -2688,14 +3149,17 @@ mod tests {
         let lock_released = host.home.on_lock_released();
         host.async_instances.stop_all();
         drop(host);
-        tokio::time::timeout(Duration::from_secs(3), lock_released)
+        // Windows exceeded the former three-second release wait under the
+        // full host suite. Allow the same ten seconds as the home close tests.
+        tokio::time::timeout(Duration::from_secs(10), lock_released)
             .await
             .expect("old host kept its home lock")
             .expect("home lock release signal was lost");
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let started = std::time::Instant::now();
         let result = tokio::time::timeout(
-            Duration::from_secs(8),
+            Duration::from_secs(90),
             host.call_async(
                 Caller::Page,
                 middle,
@@ -2704,8 +3168,13 @@ mod tests {
             ),
         )
         .await
-        .expect("replayed workflow did not finish")
-        .unwrap();
+        .expect("replayed workflow did not finish within 90 seconds");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "S495 replay took {elapsed:?}"
+        );
+        let result = result.unwrap();
         assert_eq!(result, serde_json::json!("102"));
         assert_eq!(
             host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
@@ -2719,6 +3188,15 @@ mod tests {
     // journal commit is retried, then bounded to failed("recovery").
     #[tokio::test]
     async fn s450_precommit_trap_retries_then_fails_recovery() {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            s450_precommit_trap_retries_then_fails_recovery_body(),
+        )
+        .await
+        .expect("precommit trap recovery test stalled");
+    }
+
+    async fn s450_precommit_trap_retries_then_fails_recovery_body() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
@@ -3472,6 +3950,200 @@ mod tests {
         panic!("withdrawal did not signal the provider");
     }
 
+    // Host TECHNICAL 6.6: /channel sends the reply naming a stream before any of its
+    // stream or stream-end messages. The reply gate is also used by the real page channel.
+    #[tokio::test]
+    async fn s487_page_stream_waits_for_handle_reply() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let connection = conn.id().to_owned();
+        for call in 0..50 {
+            let cancel = host.begin_page_call(&connection);
+            let answer = host
+                .call_connection_cancel(
+                    Caller::Page,
+                    local.clone(),
+                    "api.read".into(),
+                    Value::Null,
+                    Some(connection.clone()),
+                    Some(Arc::clone(&cancel)),
+                )
+                .await
+                .unwrap();
+            let stream = answer["stream"].as_str().unwrap();
+            // Give the stream worker time to get ahead of the simulated reply sender.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert!(
+                matches!(
+                    conn.poll(std::task::Waker::noop()),
+                    crate::agent::streams::ConnPoll::Pending
+                ),
+                "call {call}: a stream message preceded its handle reply"
+            );
+            cancel.reply_sent();
+            host.finish_page_call(&connection, &cancel);
+            let mut chunks = Vec::new();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match conn.poll(std::task::Waker::noop()) {
+                        crate::agent::streams::ConnPoll::Message(text) => {
+                            let message: Value = serde_json::from_str(&text).unwrap();
+                            assert_eq!(message["stream"], stream, "call {call}: {message}");
+                            match message["type"].as_str() {
+                                Some("stream") => chunks.push(message["value"].clone()),
+                                Some("stream-end") => break,
+                                _ => panic!("call {call}: unexpected message {message}"),
+                            }
+                        }
+                        crate::agent::streams::ConnPoll::Pending => {
+                            tokio::time::sleep(Duration::from_millis(1)).await;
+                        }
+                        crate::agent::streams::ConnPoll::Closed => {
+                            panic!("call {call}: page connection closed")
+                        }
+                    }
+                }
+            })
+            .await
+            .expect("page stream did not end");
+            assert_eq!(
+                chunks,
+                [serde_json::json!(b"first"), serde_json::json!(b"second")]
+            );
+        }
+    }
+
+    // HOST-F-84 (part): real page attachment, detach, and forged connection refusal.
+    // HOST-F-85 (part): a later call writes to the attached page stream; not its timeout.
+    #[tokio::test]
+    async fn s460_page_reader_across_calls_and_detach() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Err(Error::Unknown)")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-open".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some("forged-connection".into()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let foreign = host
+            .hub
+            .open_conn(&LocalName::parse("async-provider").unwrap());
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some(foreign.id().to_owned()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["body"]["stream"]
+            .as_str()
+            .expect("attached page stream")
+            .to_owned();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Ok(())")
+        );
+        let mut received = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["type"] == "stream" && message["stream"] == stream {
+                        assert_eq!(
+                            message["value"],
+                            serde_json::json!([97, 110, 115, 119, 101, 114])
+                        );
+                        received = true;
+                        break;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert!(received, "page must receive the later call's item");
+        host.close_page_handles(&id);
+        assert_eq!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                host.call_async(Caller::Page, local, "api.reader-ended".into(), Value::Null)
+            )
+            .await
+            .expect("detached reader must end")
+            .unwrap(),
+            serde_json::json!("Ok(End::ReaderGone)")
+        );
+    }
+
     #[test]
     fn a_nested_invocation_of_the_timer_owner_cannot_read_the_firing_origin() {
         let dir = tempfile::tempdir().unwrap();
@@ -3494,6 +4166,7 @@ mod tests {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: Some(("tick".into(), 100)),
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent: None,
                 denied: Mutex::new(None),
@@ -3535,6 +4208,7 @@ mod tests {
                 defers: false,
                 deferred: AtomicBool::new(false),
                 timer: None,
+                firing_consumed: AtomicBool::new(false),
                 unavailable: AtomicBool::new(false),
                 agent,
                 denied: Mutex::new(None),

@@ -1,0 +1,43 @@
+== O1: B uses A's counter through a stand-in
+host called A.make(5) -> [Obj { entry: 1, generation: 0, own: true }]
+B.keep: hands=[rep 2->entry 1 gen 0 holder B] entries=1  A.live=1
+B.poke -> [Result(Ok(Some(Plain(U32(5)))))]
+B.inc-plain; B.poke -> [Result(Ok(Some(Plain(U32(6)))))]
+B.make-and-keep(10) (B -> A.make via import; old stand-in dropped): hands=[rep 4->entry 3 gen 0 holder B] entries=1  A.live=1
+B.poke -> [Result(Ok(Some(Plain(U32(11)))))]  A.landed=5
+
+== O2: move B -> C
+before: hands=[rep 4->entry 3 gen 0 holder B] entries=1
+B.pass-kept (B -> C.sink.take: inc, get, keep) -> [Plain(U32(12))]
+after:  hands=[rep 5->entry 3 gen 0 holder C] entries=1
+B.has-kept -> [Plain(Bool(false))]  C.has-kept -> [Plain(Bool(true))]
+C.poke -> [Result(Ok(Some(Plain(U32(12)))))]  A.live=1
+D.make-and-keep(100); D.pass-kept -> [Plain(U32(102))] (C's previous counter dropped)
+after:  hands=[rep 8->entry 6 gen 0 holder C] entries=1  A.live=1
+  [actor 3] run_concurrent ended with: error while executing at wasm backtrace: |     0:   0x1b72 - relay_guest.wasm!probe:objects/holder#stale-get |     1:  0x15c8d - <unknown>!<wasm function 39>: unknown handle index 1
+D.stale-get (D reuses its old handle index) -> Err(Refused(Gone))
+  [actor 3] run_concurrent ended with: wasm trap: cannot enter component instance
+D.quick after that -> Err(Refused(Gone))
+
+== O4: withdraw by generation
+hammer: 20666 inc-checked ok before the first error, in 310.021417ms (15.001µs/call)
+entry 9: admitted at bump=20667 (1 inc from make-and-keep + hammer), in flight at bump=0
+A.landed: before hammer=12, at fence=20678, after hammer returned=20678 (each ctr() read adds 0: not a method)
+host reads A's counter directly at current gen -> [Plain(U32(20667))] (expect 1 + 20666)
+B.poke after withdraw -> [Result(Err(Some(Plain(Enum("withdrawn")))))]
+B.peek-plain after withdraw (default policy) -> Ok([Plain(U32(0))])
+
+== O3: stop A while B and C hold stand-ins
+B.poke -> [Result(Ok(Some(Plain(U32(21)))))]  hands=[rep 12->entry 11 gen 0 holder B, rep 8->entry 6 gen 0 holder C] entries=2
+A's store dropped
+B.poke (result<u32, gone-error>) -> Ok([Result(Err(Some(Plain(Enum("gone")))))])
+B.peek-plain (u32, default policy) -> Ok([Plain(U32(0))])
+B.inc-plain (no result, default policy) -> Ok([])
+B.quick -> Ok([Plain(U32(7))])
+C.poke -> Ok([Result(Err(Some(Plain(Enum("gone")))))])
+C.drop-kept -> Ok([])  hands=[rep 12->entry 11 gen 0 holder B] entries=1
+C.quick -> Ok([Plain(U32(7))])
+  [actor 1] run_concurrent ended with: error while executing at wasm backtrace: |     0:   0x1976 - relay_guest.wasm!probe:objects/holder#peek-plain |     1:  0x15c66 - <unknown>!<wasm function 36>: relay: maker Gone
+B.peek-plain (u32, trap policy) -> Err(Refused(Gone))
+  [actor 1] run_concurrent ended with: wasm trap: cannot enter component instance
+B.quick after the trap -> Err(Refused(Gone))

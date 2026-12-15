@@ -17,6 +17,8 @@ pub struct ContractFile {
 pub struct Step {
     pub target: Target,
     pub args: Value,
+    pub caller: Option<String>,
+    pub scope: Option<String>,
     pub expect: Expect,
     pub emits: Option<Vec<ExpectedEvent>>,
     pub manages: Option<Vec<ExpectedManage>>,
@@ -79,6 +81,55 @@ fn no_unknown(map: &Map<String, Value>) -> Result<(), String> {
     }
 }
 
+/// The two forms of the host's `reader-stream.write` result (host WIT 0.2.0).
+/// Reject bad contract data before a Wasm import produces a trap backtrace.
+fn valid_reader_write_fake(value: &Value) -> bool {
+    let Some(result) = value.as_object().filter(|result| result.len() == 1) else {
+        return false;
+    };
+    if result.get("ok") == Some(&Value::Null) {
+        return true;
+    }
+    match result.get("err") {
+        Some(Value::String(case)) => matches!(
+            case.as_str(),
+            "bad-key"
+                | "unknown"
+                | "not-page"
+                | "too-large"
+                | "timed-out"
+                | "reader-gone"
+                | "replaced"
+        ),
+        Some(Value::Object(case)) if case.len() == 1 => case
+            .get("refused")
+            .and_then(Value::as_str)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "bad-request"
+                        | "no-mod"
+                        | "no-function"
+                        | "disabled"
+                        | "not-granted"
+                        | "conflict"
+                        | "cancelled"
+                        | "trap"
+                        | "internal"
+                        | "limit-memory"
+                        | "limit-handles"
+                        | "limit-inbound"
+                        | "limit-depth"
+                        | "limit-state-size"
+                        | "limit-state-quota"
+                        | "limit-call-buffer"
+                        | "limit-tool-calls"
+                )
+            }),
+        _ => false,
+    }
+}
+
 pub fn parse(text: &str) -> Result<ContractFile, String> {
     let mut file = object(serde_json::from_str(text).map_err(|e| e.to_string())?)?;
     let fakes: watane_host::Fakes = match file.remove("fakes") {
@@ -87,6 +138,13 @@ pub fn parse(text: &str) -> Result<ContractFile, String> {
     };
     if let Some(key) = fakes.keys().find(|key| key.contains('@')) {
         return Err(format!("fakes key `{key}` must have no @version"));
+    }
+    if let Some(write) = fakes
+        .get("watane:host/reader-stream")
+        .and_then(|functions| functions.get("write"))
+        && !valid_reader_write_fake(write)
+    {
+        return Err("bad_request: watane:host/reader-stream.write fake: expected variant { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }".into());
     }
     let steps = match file.remove("steps") {
         Some(Value::Array(steps)) if !steps.is_empty() => steps,
@@ -110,6 +168,8 @@ fn parse_step(value: Value) -> Result<Step, String> {
         return Ok(Step {
             target: Target::Restart,
             args: json!({}),
+            caller: None,
+            scope: None,
             expect: Expect::Success,
             emits: None,
             manages: None,
@@ -128,6 +188,19 @@ fn parse_step(value: Value) -> Result<Step, String> {
     let args = step.remove("args").unwrap_or_else(|| json!({}));
     if !args.is_object() && !args.is_array() {
         return Err("args must be an object or array".into());
+    }
+    let caller = match step.remove("caller") {
+        Some(Value::String(name)) if name.parse::<watane_pkg::Slug>().is_ok() => Some(name),
+        Some(_) => return Err("caller must be a mod slug".into()),
+        None => None,
+    };
+    let scope = match step.remove("scope") {
+        Some(Value::String(text)) if caller.is_some() => Some(text),
+        Some(_) => return Err("scope must be a string and requires caller".into()),
+        None => None,
+    };
+    if caller.is_some() && !matches!(target, Target::Call(_)) {
+        return Err("caller applies only to a call step".into());
     }
     let returns = step.remove("returns");
     let fails = step.remove("fails");
@@ -165,6 +238,8 @@ fn parse_step(value: Value) -> Result<Step, String> {
     Ok(Step {
         target,
         args,
+        caller,
+        scope,
         expect,
         emits,
         manages,
@@ -177,10 +252,21 @@ pub fn run_steps(
     slug: &str,
     call: &mut dyn FnMut(&Target, Value) -> Result<watane_host::Outcome, watane_host::CallError>,
 ) -> (u32, Vec<ContractFailure>) {
+    run_steps_with_caller(file, steps, slug, &mut |step| {
+        call(&step.target, step.args.clone())
+    })
+}
+
+fn run_steps_with_caller(
+    file: &str,
+    steps: &[Step],
+    slug: &str,
+    call: &mut dyn FnMut(&Step) -> Result<watane_host::Outcome, watane_host::CallError>,
+) -> (u32, Vec<ContractFailure>) {
     let mut passed = 0;
     let mut failures = vec![];
     for (index, step) in steps.iter().enumerate() {
-        let outcome = call(&step.target, step.args.clone());
+        let outcome = call(step);
         let mismatch = match (&step.expect, &outcome) {
             (Expect::Returns(expected), Ok(outcome)) if !json_eq(expected, &outcome.value) => {
                 Some((expected.clone(), outcome.value.clone()))
@@ -411,6 +497,15 @@ fn unknown_fake(
     interfaces: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> Option<String> {
     fakes.iter().find_map(|(interface, answers)| {
+        if interface == "watane:host/reader-stream"
+            && let Some(function) = answers
+                .keys()
+                .find(|function| !matches!(function.as_str(), "write" | "reader-ended"))
+        {
+            return Some(format!(
+                "{file}: fakes {interface} has no fakeable function {function}; fakeable functions: reader-ended, write"
+            ));
+        }
         let functions = interfaces.get(interface)?;
         let function = answers.keys().find(|f| !functions.contains(f))?;
         Some(format!(
@@ -495,50 +590,57 @@ pub fn contract_tests(
         let failures = match watane_host::Harness::open(dir, contract.fakes) {
             Ok(harness) => {
                 let mut harness = Some(harness);
-                let (passed, failures) = run_steps(
-                    &file,
-                    &contract.steps,
-                    slug.as_str(),
-                    &mut |target, args| match target {
-                        Target::Call(name) => {
-                            harness.as_ref().expect("harness open").call(name, args)
-                        }
-                        Target::Deliver(name) => harness
-                            .as_ref()
-                            .expect("harness open")
-                            .deliver(name, args)
-                            .map_err(|mut error| {
-                                if matches!(error.code, watane_host::CallCode::NoFunction) {
-                                    let names = subscription_names(dir, slug.as_str());
-                                    error.message = format!(
-                                        "{}; the subscription functions: {}",
-                                        error.message,
-                                        if names.is_empty() {
-                                            "none".into()
-                                        } else {
-                                            names.join(", ")
-                                        }
-                                    );
+                let (passed, failures) =
+                    run_steps_with_caller(&file, &contract.steps, slug.as_str(), &mut |step| {
+                        match &step.target {
+                            Target::Call(name) => {
+                                let harness = harness.as_ref().expect("harness open");
+                                match &step.caller {
+                                    Some(caller) => harness.call_as(
+                                        name,
+                                        step.args.clone(),
+                                        caller,
+                                        step.scope.as_deref(),
+                                    ),
+                                    None => harness.call(name, step.args.clone()),
                                 }
-                                error
-                            }),
-                        Target::Restart => {
-                            let previous = harness.take().expect("harness open");
-                            harness = Some(previous.restart().map_err(|error| {
-                                watane_host::CallError {
-                                    code: watane_host::CallCode::Internal,
-                                    message: error.to_string(),
-                                }
-                            })?);
-                            Ok(watane_host::Outcome {
-                                value: Value::Null,
-                                events: vec![],
-                                manages: vec![],
-                                requests: vec![],
-                            })
+                            }
+                            Target::Deliver(name) => harness
+                                .as_ref()
+                                .expect("harness open")
+                                .deliver(name, step.args.clone())
+                                .map_err(|mut error| {
+                                    if matches!(error.code, watane_host::CallCode::NoFunction) {
+                                        let names = subscription_names(dir, slug.as_str());
+                                        error.message = format!(
+                                            "{}; the subscription functions: {}",
+                                            error.message,
+                                            if names.is_empty() {
+                                                "none".into()
+                                            } else {
+                                                names.join(", ")
+                                            }
+                                        );
+                                    }
+                                    error
+                                }),
+                            Target::Restart => {
+                                let previous = harness.take().expect("harness open");
+                                harness = Some(previous.restart().map_err(|error| {
+                                    watane_host::CallError {
+                                        code: watane_host::CallCode::Internal,
+                                        message: error.to_string(),
+                                    }
+                                })?);
+                                Ok(watane_host::Outcome {
+                                    value: Value::Null,
+                                    events: vec![],
+                                    manages: vec![],
+                                    requests: vec![],
+                                })
+                            }
                         }
-                    },
-                );
+                    });
                 report.passed += passed;
                 failures
             }
@@ -585,6 +687,23 @@ pub fn contract_tests(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dev_f_61_contract_step_names_caller_and_optional_scope() {
+        let scoped = super::parse(r#"{"steps":[{"call":"items.scope","caller":"recs","scope":"jev.key","returns":"jev.key"}]}"#).unwrap();
+        assert_eq!(scoped.steps[0].caller.as_deref(), Some("recs"));
+        assert_eq!(scoped.steps[0].scope.as_deref(), Some("jev.key"));
+        let empty =
+            super::parse(r#"{"steps":[{"call":"items.scope","caller":"recs","returns":null}]}"#)
+                .unwrap();
+        assert_eq!(empty.steps[0].scope, None);
+        for invalid in [
+            r#"{"steps":[{"call":"items.scope","scope":"x"}]}"#,
+            r#"{"steps":[{"deliver":"events.added","caller":"recs"}]}"#,
+            r#"{"steps":[{"call":"items.scope","caller":"bad/name"}]}"#,
+        ] {
+            assert!(super::parse(invalid).is_err(), "{invalid}");
+        }
+    }
     use super::*;
     use serde_json::json;
     use watane_host::{CallError, EventRecord, Outcome};
@@ -846,6 +965,8 @@ mod tests {
             let step = Step {
                 target: Target::Call("api.add".into()),
                 args: json!({}),
+                caller: None,
+                scope: None,
                 expect,
                 emits: None,
                 manages: None,
@@ -948,6 +1069,35 @@ mod tests {
             r#"{"fakes":{"mods:menu/menu":{"ask":["x"]},"mods:other/o":{"z":1}},"steps":[{"call":"a.b"}]}"#,
         );
         assert!(unknown_fake("tests/x.json", &good, &interfaces).is_none());
+    }
+
+    #[test]
+    fn s460_reader_stream_only_accepts_result_fakes() {
+        let interfaces = std::collections::BTreeMap::from([(
+            "watane:host/reader-stream".to_string(),
+            ["open", "attach", "write", "reader-ended", "close"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )]);
+        for function in ["open", "attach", "close"] {
+            let fakes = std::collections::BTreeMap::from([(
+                "watane:host/reader-stream".to_string(),
+                std::collections::BTreeMap::from([(function.to_string(), Value::Null)]),
+            )]);
+            assert_eq!(
+                unknown_fake("tests/reader.json", &fakes, &interfaces).as_deref(),
+                Some(format!("tests/reader.json: fakes watane:host/reader-stream has no fakeable function {function}; fakeable functions: reader-ended, write").as_str())
+            );
+        }
+        let valid = std::collections::BTreeMap::from([(
+            "watane:host/reader-stream".to_string(),
+            std::collections::BTreeMap::from([
+                ("reader-ended".to_string(), json!({"ok":"reader-gone"})),
+                ("write".to_string(), json!({"err":"timed-out"})),
+            ]),
+        )]);
+        assert!(unknown_fake("tests/reader.json", &valid, &interfaces).is_none());
     }
 
     #[test]

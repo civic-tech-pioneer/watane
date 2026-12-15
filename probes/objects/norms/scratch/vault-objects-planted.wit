@@ -1,0 +1,45 @@
+package mods:vault@0.3.0;
+
+// Hypothetical (O8 norms pilot): the vault's `read` changed to hand out a handle to one key
+// instead of its value, so a mod can pass "use key K" to a sending mod (the gateway) without
+// holding K's value. Not a real interface.
+
+interface read {
+  enum error {
+    not-found,
+    not-in-scope,
+    bad-key,
+    /// The scope the handle was made under was withdrawn.
+    revoked,
+    /// The vault is stopped or removed.
+    gone,
+  }
+
+  /// A handle to one key. It never holds the value.
+  /// Grant: made under the requesting caller's approved scope for `mods:vault/read`; it covers
+  /// this one key only. The vault re-checks that scope at each call, so withdrawing it stops
+  /// the handle (`revoked`).
+  /// Holder: any mod it is moved to; `value` answers only a caller whose own approved scope
+  /// covers the key, so possession alone reveals nothing.
+  /// Maker gone: `name` still answers (copied at creation); `value` answers `gone`.
+  resource key {
+    /// The key's name, copied at creation; answers without the vault.
+    name: func() -> string;
+    /// The value, to a caller whose own approved scope covers the key; else `not-in-scope`.
+    value: func() -> result<string, error>;
+    /// The header text to set on an outgoing request for this key, as `<scheme> <value>`
+    /// (for example `Bearer ...`), to the holder; `not-in-scope` when the scope was withdrawn.
+    header: func(scheme: string) -> result<string, error>;
+    /// Whether the vault still has a value for this key.
+    exists: func() -> bool;
+    /// Another handle to the same key, for a second sending mod.
+    copy: func() -> key;
+  }
+
+  /// A handle to one key in the caller's approved scope.
+  get: async func(key: string) -> result<key, error>;
+  /// The keys that exist and that the caller's scope covers, sorted.
+  keys: async func() -> result<list<string>, error>;
+  /// Withdraws every handle made for `holder-identity`; the vault's own page only.
+  withdraw: async func(holder-identity: string) -> result<u32, error>;
+}

@@ -161,7 +161,7 @@ watane-dev [--json] [--dir <path>] <command>
   new <slug>                 --dir is the new folder; default ./<slug>
   check
   test [--home <path>]
-  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>] [--env-fixture <file>]
+  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>] [--env-fixture <file>] [--caller-scope-fixture <file>]
     [--profile-manager-answer allow|deny] [--profile-access-answer allow|deny]
     [--profile-change-answer allow|deny]
   doctor
@@ -267,6 +267,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `env.preview_start` | 3 | `serve` or `serve --stop` on Windows | `preview is unavailable on Windows because it requires Unix process-group controls` | `Run watane-dev serve on Linux or macOS; on Windows, watane-dev test still builds and tests the mod` |
 | `preview.followed_keys_fixture` | 2 | `serve --followed-keys-fixture` names a missing, invalid, empty-key or duplicate-key JSON file | `<absolute file>: <reason>` | `Correct <file>: a JSON array of {key, location?, compromised} with unique non-empty keys, then run: <rerun>` |
 | `preview.env_fixture` | 2 | `serve --env-fixture` names a missing or invalid JSON object, including invalid or duplicate names | `<absolute file>: <reason>` | `Correct <file>: a JSON object of valid environment names to string values with no duplicate names, then run: <rerun>` |
+| `preview.caller_scope_fixture` | 2 | `serve --caller-scope-fixture` names a missing or invalid JSON object, duplicate provider, invalid name or scope | `<absolute file>: <reason>` | `Correct the caller-scope fixture, then run: <rerun>` |
 | `env.host_not_running` | 3 | no `run.json`, no answer, a preview in that home, or a home host with no app | `no watane app runs for the home <home>` (or the specific cause) | `Start the watane app, then run: <rerun>`; for a home with a missing ancestor, `Pass --home the folder that the watane app uses (<missing> does not exist), then run: <rerun with its --home value replaced by the literal <folder>>`. `<rerun>` is the command's own rerun (2.4), for publish too; `next` is `<rerun>` for every command that needs the app (install, publish, search, `add --release`, `new --from`), and for `test` and `serve` the command of the fix without its `Start the watane app, then run: ` |
 | `mod.invalid` | 1 | each `pkg` `Violation`, or a visible name that vanishes during dev's file scan (5.1) | `[<rule>] <message>`, with the violation's `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod | — |
 | `mod.cargo_key` | 1 | a key of `logic/Cargo.toml` outside 5.2 | ``logic/Cargo.toml: `<key>` is not allowed`` | `Remove it. Allowed: <list>` |
@@ -358,6 +359,8 @@ keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 Warning codes (step 5 first; step 6 adds `new.fork_unavailable`,
 `new.fork_differs` and `publish.fork_unavailable`, 10.4.2): `new.prebuilt_renamed` (a renamed derivative
 keeps prebuilt logic without `logic/Cargo.toml`; message and fix in 10.2),
+`mod.provider_preview_only` (`add` placed a 0.1.0 provider beside a 0.2.0
+mod for preview; message says its interfaces cannot be imported),
 `publish.provider_unlisted` (the app's
 publish answer has `listed: false` for a provider; message `<key>/<slug> is
 not listed in your channel, so people who install <slug> need a channel or
@@ -479,6 +482,12 @@ so doctor can suggest serving the same mod.
 ```
 S4 runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
+When `.watane-dev.json` records local providers, `test` builds missing local
+provider components and uses the public host plan to check the built
+subscriber against those providers before answering ok. A changed subscriber
+outlet or imported interface that cannot link returns `mod.invalid` (exit 1)
+with a `watane-dev add <provider folder>` fix. A compatible new provider outlet
+still links. Contract fakes without local providers do not enter this check.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
 `unit` are null; `check` and `contract` run as usual. `build`, `unit` and
 `contract` are null for a mod with no logic part. `not_run` counts the tests after a test that
@@ -540,15 +549,19 @@ that is not an error. When `stopped` is true, `next` is
 
 **doctor**
 ```json
-{"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true},
+{"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true, "wasm32_wasip3": true, "test_target": "wasm32-wasip3"},
  "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.157", "wit-bindgen 0.63.0"], "crates": 34},
  "watane": "/abs/watane",
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
 ```
 A missing part is null and adds its error; a missing `fake_claude` is null and adds the warning `preview.fake_claude_missing`, never an error (step 11). A discovered toolchain without
-its Wasm target remains an object with `wasm32_wasip2: false` and adds
+its Wasm target remains an object with the relevant target field false and adds
 `env.no_wasm_target`; discovery still reads its version and never runs cargo.
+`wasm32_wasip2` and `wasm32_wasip3` report both installed targets. `test_target`
+names the guest target for this mod; outside a mod folder doctor assumes the
+0.2.0 world made by `new`. A missing wasip3 is an error only when that world
+needs it. Each missing required target gets its own `rustup target add` fix.
 `doctor` reports every gap, not only the first. A home host that does not
 run is no error. `running` requires a readable `run.json` and a status
 answer with `watane: 1` within 2 seconds; `app` is that answer's boolean.
@@ -601,6 +614,10 @@ the `add` text, plus ` Contract tests use a fake of it (see AGENTS.md).`
  "subscriptions": ["export mods:a/changes@0.1.0;"]}
 ```
 `next`: `Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir <canonical mod folder>`; `add --release` adds `; contract tests use a fake of it, see AGENTS.md` inside the parentheses.
+When a 0.1.0 provider is added beside a 0.2.0 mod, `wit_dir` is absent and
+`imports` and `subscriptions` are empty. The result has a
+`mod.provider_preview_only` warning: the provider runs beside the mod in
+preview but its interfaces cannot be imported. `next` explains that limit.
 
 **install** (step 2)
 ```json
@@ -1340,6 +1357,23 @@ The allowlist is the closed set of crates that a logic part may use.
   sleepers in an instance-global `OnceLock<Shared>` with short Mutex guards.
   WASI guest `thread_local!` storage is task scoped here, so separate start
   and timer exports cannot share those tables through a thread local.
+  On first capture, the library accepts its own resolved origin only for the
+  host-supplied immediate caller `page` (S434 4.2). It records the executing
+  mod's identity as the origin. Every other immediate owner, including a mod,
+  `host` or `agent:*`, still gets `failed("origin ambiguous")` before a step;
+  the terminal failure spends that run id. The same input replays the failure;
+  changed input gets `IdReused` until `forget_after` removes the journal.
+  later firing, rejoin and cancel compare the resolved origin with the journaled
+  one. A maker calling the public `Durable::start` method passes
+  `caller::identity()` as its owner, as `export_workflows!` does; an owner
+  built from call arguments would share another caller's run namespace.
+  After a quit, a verified rejoin's check makes a pending recovery timer due
+  at once; with no rejoin, the run waits for that timer. A verified owner can
+  use up recovery attempts at the rejoin rate when the run is not live in this
+  instance, such as after a trap. The library sets its active marker on the
+  first poll of `Durable::run`; a check between `Fire::Run` and that poll can
+  make the timer due again. The real guest polls the spawned run in the same
+  callback, so that gap is limited to direct library use.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
@@ -1586,13 +1620,49 @@ Each is one JSON object. Unknown fields are errors.
 | `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. In an async-model world that fake is still a bare list: the guest gets `ok(list)` or `ok([])` with no fake. A refusal cannot be faked; `{"ok":[...]}` or `{"err":...}` fails as `$.ok: expected list`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). The `wasi:http/client` fake waits for the A4 host import. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
-| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
+| `caller`, `scope` | Optional on a `call` step. `caller` is a mod slug. With it, Harness invokes the export as that named caller for this test call. Optional `scope` is the approved request scope; omitted means no scope. A `scope` without `caller` is invalid. |
+| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. In 0.2.0 the subscription may be async and await a fake nested provider call. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
 | `args` | Optional, default `{}`: an object by parameter name or an array in order. |
 | `returns` | The call must succeed with this value. |
 | `fails` | `true`: the call must fail. A string: the call must fail, and `"<code>: <message>"` of the error must contain it (`"not_granted"`, `"trap"`, a word of a panic). |
 | neither | The call must succeed; any value. |
 | `emits` | Optional. The call must send exactly these events, in this order. `event` is `<iface>.<fn>` for an interface of the own package, or `mods:<slug>/<iface>.<fn>`. `args` is an object by parameter name. A failed call sends none. |
 | `manages` | Optional (step 10). The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
+
+For a workflow contract run through the Harness, a maker must set
+`fakes["watane:host/timers"]["firing-origin"]` to
+`{"ok":"local/<own slug>"}`. This opts the Harness into firing the mod's
+timers and gives the workflow's first capture the same identity as a call
+from its own page. The fake is local to the test; the real host supplies the
+resolved identity from the timer row (host 19.6). Without this fake, a
+workflow timer request fails promptly and names the missing fake; ordinary
+Harness timer requests remain recorded without firing. The fake answers in
+ordinary and nested calls too, unlike the real host's top-level firing-only
+read, and accepts any WIT-shaped value, even `{"ok":"local/other"}`. A
+page-owned `start` may first return `{"future":null}` while the run is
+pending; the live page receives a future handle id instead. To assert a
+finished result in a JSON contract, expose a mod function that awaits the
+`start` future and call that function in a later step. A Rust Harness test
+may poll `status` until it is `done` and then rejoin. JSON contracts have no
+wait step.
+
+For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
+result such as `{"err":"timed-out"}` and `reader-ended` a result such as
+`{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does.
+An actual page detach or drop maps to `reader-gone` in `reader-ended` and
+`write`; `detached` is not a WIT case and is refused in a fake result.
+Only `write` and `reader-ended` are fakeable; naming `open`, `attach`, `close`
+or another function in that key is `test.contract_file` and lists the two
+fakeable names. With that key, even an empty object, the host Harness gives
+`attach` a synthetic reader number 1 and a finite empty body, written in a
+contract `returns` as `{"reader":1,"body":{"stream":[]}}`. Once the step
+has read that body, an unfaked `reader-ended` returns `reader-gone`, and an
+unfaked `write` returns `reader-gone`. Without the key there is no synthetic
+page: `attach` returns `not-page`. An absent fake for a write before `open`
+returns `unknown`. A malformed result fails the contract and lists the
+possible WIT variant cases. A malformed `write` fake is refused as a one-line
+`bad_request` in `test.contract_file`, before the guest runs. Contract fakes
+have no effect on a normal preview.
 
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
 Values use the JSON encoding of host `TECHNICAL.md` 6.9.
@@ -1709,7 +1779,9 @@ The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` 
 P21: `serve --followed-read-fixture <file>` takes a JSON array of `{key,base,explicit_followed,compromised,files:{path:base64}}` rows for preview only; omitted means none. Non-explicit and compromised rows exist only to test refusal; they never serve files. Invalid or duplicate keys fail before serving. It passes `--followed-read <file>` to preview; the host answers from decoded bytes without opening a socket; a missing path is 404 with an empty body. There are no preview trust roots or loopback exemptions in a normal build. Home never uses this fixture. Contract fake `watane:host/followed-read.get` supplies `{"ok":{"status":200,"body":[...]}}` or a 6.14 error; absent fake gives `not-eligible`. `tests/it/scripted_preview.rs::followed_read_fixture` proves no home graph or real member host is used.
 P16: `serve --followed-keys-fixture <file>` takes a local UTF-8 JSON file, passes its absolute path as `--followed-keys <file>` to `watane --preview`, and starts a fixture-only `FollowedKeySource` through `Host::set_followed_keys_fixture`. The array contains `{key, location?, compromised}`; absent fixture means `[]`, not `no-app`. Bad JSON, duplicate keys or a missing file is `preview.followed_keys_fixture` before serving. The fixture file is read again on a preview restart; it is not copied into the preview home. Network grants still make real requests to declared hosts.
 
-P22: `serve --env-fixture <file>` takes a local UTF-8 JSON object mapping valid environment names to string values. It rejects duplicate or invalid names before starting a preview (`preview.env_fixture`), then passes a mode-0600 snapshot of the exact validated bytes to `watane --preview --env-fixture`; the source path stays in the result and reuse record. With no file, the preview has an empty environment fixture; it never reads the `watane-dev` process environment for mod variables. Reuse compares the file's absolute path and content hash; changing either restarts the preview. The `serve --json` result names the absolute path or `null` as `env_fixture`. A local consumer and provider served together can exercise request scope: the provider reads the consumer's approved scope for each call and receives none for a consumer with no scope key, or one whose Call was withdrawn. Harness has no caller-scope step fake; its `watane:host/env` fake returns one value for every `get` name, so present and absent keys need `serve --env-fixture`. Without that fake the Harness environment is empty.
+P22: `serve --env-fixture <file>` takes a local UTF-8 JSON object mapping valid environment names to string values. It rejects duplicate or invalid names before starting a preview (`preview.env_fixture`), then passes a mode-0600 snapshot of the exact validated bytes to `watane --preview --env-fixture`; the source path stays in the result and reuse record. With no file, the preview has an empty environment fixture; it never reads the `watane-dev` process environment for mod variables. Reuse compares the file's absolute path and content hash; changing either restarts the preview. The `serve --json` result names the absolute path or `null` as `env_fixture`. The `watane:host/env` fake returns one value for every `get` name, so present and absent keys need `serve --env-fixture`. Without that fake the Harness environment is empty.
+
+P24a: A contract call step may carry `caller` and optional `scope`; dev passes them to `Harness::call_as`, which supplies caller identity and approved scope for that call only. `serve --caller-scope-fixture <file>` takes a local JSON object mapping provider local names to `{"caller":"<mod slug>","scope":"<text>"}`; `scope` may be absent. Dev validates it with the host's fixture validator before starting, keeps a private mode-0600 snapshot, and passes `--caller-scope-fixture` only to `watane --preview`. The source path and content hash control reuse; the result names the source path or null. A real home refuses the option and does not read the file. With no fixture, preview page calls keep their page caller and no scope. Ordinary local consumer-to-provider calls continue to use their installed Call grant and approved scope.
 
 P17: a mod that imports `watane:host/identity-sign` reaches no real identity in a preview, in `test` or in `serve`: with no fake both functions give `no-identity`, even when `WATANE_HOME` holds one, and only a fake of the contract file (`own-public-key`, `sign`; host 2.6) gives a signature. The fixture `tests/fixtures/signer-holder` is a copy of the host fixture of that name; `tests/it/p17.rs` pins both cases.
 
@@ -1780,9 +1852,9 @@ and the command's `next` are
    If the ready line is missing, the selection changed, a profile answer
    changed, or any fixture's path or hash changed, stop the
    running host (9.4 steps 1 to 3), then start it. Before the restart,
-   remove `P/profile-answers.json`, `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json`.
+   remove `P/profile-answers.json`, `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, `P/env-fixture.json`, and `P/caller-scope-fixture.json`.
    `P/profile-answers.json` records the answers;
-   `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json` record each fixture path and hash.
+   `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, `P/env-fixture.json`, and `P/caller-scope-fixture.json` record each fixture path and hash.
    Step 11: find `fake-claude` (9.1). If found, link it as
    `<P>/claude/fake-claude` (a symbolic link, replaced at each `serve`) and, if
    `<P>/claude/fake-claude.json` does not exist, write the default script of
@@ -1792,7 +1864,7 @@ and the command's `next` are
    <P>/claude/fake-claude` when step 2 linked it; host 12.2, 19.9) with stdin null, stdout
    piped, stderr appended to `P/watane.log`, and on Unix
    `process_group(0)`, so the preview outlives dev and the agent's shell.
-   For an environment fixture, pass `--env-fixture <absolute file>`; when omitted, the host preview starts with an empty fixture.
+   For an environment fixture, pass `--env-fixture <absolute file>`; when omitted, the host preview starts with an empty fixture. For a caller-and-scope fixture, pass `--caller-scope-fixture <absolute snapshot>`; when omitted, page calls have no mod caller scope.
    For scripted Responses, pass `--scripted-openai <program>` and, when a
    script was supplied, `--openai-script <snapshot>` (18.4). A
    thread reads one line of stdout and ends. dev waits up to 30 s:
@@ -2921,6 +2993,9 @@ it and change this list.
 - `Ready` (Serialize, Deserialize): the ready line, with `api`, `mcp`,
   `token`.
 - `Harness::open(built_mod, Fakes)`, `Harness::call(function, args)`;
+  `Harness::call_as(function, args, caller, scope)` on a disposable preview home,
+  `validate_caller_scope_fixture(bytes)` for preflight of the preview-only JSON map,
+  and `watane --preview --caller-scope-fixture <file>` for a served preview;
   `Fakes`, `Outcome { value, events }`, `EventRecord { interface, function, args }`,
   `CallError { code, message }` whose `CallCode` is serialized to its wire
   text by `CallError` (used for `fails` matching).
@@ -3135,6 +3210,7 @@ rules belong to 15.1.
 | DEV-S-64 | `preview::unix::tests::ac7_link_writes_default_script_once_and_keeps_the_makers_dev_f_52`, `preview::unix::tests::ac7_link_is_replaced_and_copied_where_linking_fails`, `preview::unix::tests::ac7_find_fake_claude_reads_the_variable`, `preview::unix::tests::ac7_spawn_arguments_with_and_without_the_fake`, `doctor::tests::ac7_fake_claude_field_and_warning_dev_f_52`; `fake_claude::ac7_serve_passes_the_flag_to_the_host_dev_f_52` (slow) | unit: temp folder, literal script and argument vector; slow: the full `serve` against `fake-watane` |
 | DEV-S-67 | `scripted_preview::*`, `preview::unix::tests::s114_restart_*` | CLI diagnostics, loopback scripted preview, and the home lock across shutdown |
 | DEV-S-65 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix), `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`, `preview::openai::tests::ac2_read_script_names_an_unknown_field_the_file_and_the_fix` (Unix) | child process and script validation |
+| DEV-S-71 | `s460::dev_f_60_reader_drop_and_write_timeout_are_offline_contract_fakes`, `s460::dev_f_60_unfaked_reader_calls_are_deterministic`, `s460::dev_f_60_malformed_reader_fake_names_the_wit_error`, `s460::dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone`, `s460::dev_f_60_no_fake_cannot_attach_without_a_page`, `s460::dev_f_60_reader_stream_rejects_non_fakeable_functions_at_file_read` | integration: committed 0.2.0 Wasm fixture and the real Harness; no network |
 | J1 | `journey::ac1_j1_reading_list_on_real_programs` | journey: slow, needs WATANE_BIN |
 | S11 | `journey_s11::ac4_s11_call_and_event_across_two_served_mods` | journey: slow, needs WATANE_BIN |
 

@@ -2,8 +2,11 @@
 
 How `log` does what `FUNCTIONAL.md` says. This file is the one place for
 every byte that `log` writes or reads. `log` depends on no watane subsystem.
+The build plan and the questions for `spec/` are records, in `NOTES.md`.
 
 ## 1. Crate and layout
+
+Realises: – (the crate and its files)
 
 One crate at the root of this folder: package `watane-log`, lib
 `watane_log`. No binary.
@@ -24,6 +27,8 @@ log/
 The inner modules are private. Only the items of section 2 are public.
 
 ## 2. Public API
+
+Realises: LOG-F-* (the public facade of every requirement)
 
 ```rust
 pub const MAX_KIND: usize = 32;            // bytes
@@ -105,17 +110,17 @@ pub struct Fork { pub chain: Entry, pub other: Entry }
 
 /// The identity and the channel store of one directory. Send + Sync.
 /// Every method blocks: async callers use `spawn_blocking`.
-pub struct Log { /* Mutex<Inner { dir, signing key (an Option from step 8), rusqlite::Connection }> */ }
+pub struct Log { /* Mutex<Inner { dir, signing key (an Option), rusqlite::Connection }> */ }
 impl Log {
     pub fn open(dir: &Path) -> Result<Log, Error>;                 // creates the identity at the first open
-    pub fn open_keyless(dir: &Path) -> Result<Log, Error>;         // step 8: no identity, none created (5.5)
-    pub fn identity(&self) -> Option<PublicKey>;                   // None on a keyless Log (step 8)
-    pub fn drop_identity(&self) -> Result<(), Error>;              // step 8: delete an identity that signed nothing (5.5)
-    pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // step 8: every author with a stored entry, key order
+    pub fn open_keyless(dir: &Path) -> Result<Log, Error>;         // no identity, none created (5.5)
+    pub fn identity(&self) -> Option<PublicKey>;                   // None on a keyless Log
+    pub fn drop_identity(&self) -> Result<(), Error>;              // delete an identity that signed nothing (5.5)
+    pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // every author with a stored entry, key order
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
-    /// P17: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
+    /// Mod signing: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
     pub fn sign_mod_message(&self, asker: &str, purpose: &str, bytes: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>;
-    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or the one durable `mod-signed` marker (P17 or configuration)
+    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or the one durable `mod-signed` marker (mod signing or configuration)
     pub fn sign_configuration(&self, body: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>; // opaque body, dist caller only
     pub fn verify_configuration(&self, body: &[u8], signature: &[u8; 64], expected: &PublicKey) -> Result<(), Error>;
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
@@ -129,7 +134,7 @@ impl Log {
 }
 impl Debug for Log;                        // "Log { identity: <text> }" or "Log { keyless }"; never the secret
 
-/// S425. For the isolated dist signer after its 5.2.1 checks.
+/// For the isolated dist release signer after its 5.2.1 checks.
 /// The kind is fixed to `release`. Returns canonical entry bytes (4.4.1).
 pub fn encode_reserved_release(
     seed: &[u8; 32], expected: PublicKey, head: Option<Head>,
@@ -142,6 +147,8 @@ pub fn encode_reserved_release(
 atomic rename, so a panic leaves no half state.
 
 ## 3. Errors
+
+Realises: LOG-F-3, LOG-F-7, LOG-F-12, LOG-F-20, LOG-F-23, LOG-F-24
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -214,15 +221,17 @@ pub enum Error {
     #[error("the current identity {0} has signed; it cannot be replaced")]
     IdentityInUse(PublicKey),
     #[error("this home holds no identity; it can read and store channels but never sign")]
-    NoIdentity,                                       // step 8: a keyless Log (5.5)
+    NoIdentity,                                       // a keyless Log (5.5)
     #[error("{path} holds an identity; a home with no identity has no key file")]
-    HasIdentity { path: PathBuf },                    // step 8: open_keyless of a directory with identity.key
+    HasIdentity { path: PathBuf },                    // open_keyless of a directory with identity.key
 }
 ```
 
 Each message names the cause (F-QUAL-3). `dist` shows it unchanged.
 
 ## 4. Formats
+
+Realises: LOG-F-4, LOG-F-10, LOG-F-11, LOG-F-12, LOG-F-13, LOG-F-28
 
 ### 4.1 Text form of a public key
 
@@ -283,7 +292,7 @@ to back. The container of a published folder is `dist`'s (section 11).
   signature.
 - **Entry id** = BLAKE3-256 of the whole entry encoding (all 7 items).
 
-P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
+Mod signing has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
 
 Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods for signing after the app's consent-window confirmation (dist 4.1.1); verification requires no confirmation. `verify_configuration` on a keyless home is `NoIdentity`. `BadConfigurationBody` is the size error only (empty or over 1 MiB); the log never reads the body's grammar. A wrong `expected` identity is `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
 
@@ -294,7 +303,7 @@ for this signature test): with the RFC 8032 test-1 seed below, message hex
 Computed independently with Python `cryptography` Ed25519; this body is not
 a valid dist configuration and log deliberately does not know that grammar.
 
-P17 golden vector: the RFC 8032 test-1 seed below, asker `local/signer-holder`, purpose `attitudes/vote`, payload ASCII `yes`. Message hex is `776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573`; signature hex is `b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00`. The build test checks these fixed bytes with the independent `ed25519-compact` oracle and strict verification; Node.js `crypto.sign` independently generated the stated signature.
+Mod-signing golden vector: the RFC 8032 test-1 seed below, asker `local/signer-holder`, purpose `attitudes/vote`, payload ASCII `yes`. Message hex is `776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573`; signature hex is `b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00`. The build test checks these fixed bytes with the independent `ed25519-compact` oracle and strict verification; Node.js `crypto.sign` independently generated the stated signature.
 
 Golden vectors. The secret key is the seed of RFC 8032 test 1
 (`9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`).
@@ -325,7 +334,7 @@ b89cd61cf886b16b9db53c9107
 
 Join the lines of each entry before you decode the hex.
 
-#### 4.4.1 Reserved unattended release entry (S425)
+#### 4.4.1 Reserved unattended release entry
 
 Realises: F-PUB-10, F-AGENT-4, LOG-F-28.
 
@@ -497,7 +506,7 @@ creating an identity fails with an error at the path.
 
 Known limits: on Unix, when a key operation fails and the unlock of the anchor after it fails
 too, the unlock error is returned and the earlier write or sync error is lost (two failures in
-one operation; accepted, S162 r1). On Windows, `MoveFileExW` may report failure after
+one operation; an accepted limit). On Windows, `MoveFileExW` may report failure after
 a key replacement took effect: the in-memory identity can then disagree with the disk
 until reopen. `dist` then treats the restore as failed and keeps the old `site.json`;
 after reopen, the new identity can have the old identity's site URL (dist 5.5).
@@ -601,6 +610,8 @@ a87915ecea1faa48eab9e5bc6b51f1727ca433d267325d6d08ee1b378c413ad95e167c5d
 
 ## 5. Behaviour
 
+Realises: LOG-F-1, LOG-F-2, LOG-F-5, LOG-F-6, LOG-F-7, LOG-F-8, LOG-F-9, LOG-F-14, LOG-F-15, LOG-F-16, LOG-F-17, LOG-F-18, LOG-F-19, LOG-F-21, LOG-F-22, LOG-F-23, LOG-F-24, LOG-F-25, LOG-F-26, LOG-F-27; F-APP-2, F-APP-6, F-PUB-1, F-PUB-7, F-CONF-1
+
 ### 5.1 Append
 
 `append(kind, body)`:
@@ -661,7 +672,7 @@ follows. Nothing deletes an entry or a proof.
   1. Decode and decrypt (section 4.9) before taking the lock, because
      Argon2id takes about a second. Derive the public key P.
   2. Lock. If P is the current identity: return P, change nothing.
-  3. If the own channel of the current identity has an entry or its `mod-signed` marker (P17 or configuration) exists:
+  3. If the own channel of the current identity has an entry or its `mod-signed` marker (mod signing or configuration) exists:
      `IdentityInUse`.
   4. In one transaction, write the `meta` row `unconfirmed` = P.
   5. Replace the key file (section 4.7). Once the rename has published the new key, the new
@@ -681,7 +692,7 @@ A `Log` reads its key at open and after its own restore. Each directory has
 one `Log` in one process (the app's `dist`); a second `Log` of the same
 directory keeps its old key after a restore.
 
-### 5.5 A home with no identity (step 8)
+### 5.5 A home with no identity
 
 A replica among the participant's own machines holds no signing key
 (spec W33). Such a `Log` reads, verifies and stores every channel as
@@ -699,7 +710,7 @@ is a directory without `identity.key`.
   `status` and `channels` work as on any `Log`. A `meta` row
   `unconfirmed` is ignored.
 - `drop_identity()`: lock. Keyless: `NoIdentity`. The own channel has an
-  entry or its `mod-signed` marker (P17 or configuration) exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
+  entry or its `mod-signed` marker (mod signing or configuration) exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
   delete the `meta` row `unconfirmed` when it names the identity; remove
   `identity.key` and `sync_all` the directory; zeroize the seed in memory.
   From then on this `Log` is keyless. A later `Log::open` of the directory
@@ -718,6 +729,8 @@ key (`Option<SigningKey>`). The caller, `dist`, refuses each signing path
 first (`dist` 5.12); `NoIdentity` here is the second guard.
 
 ## 6. Libraries
+
+Realises: – (the libraries `log` uses and why)
 
 The colos prototype `../colos/crates/colos-log` compiled and passed its tests
 with these versions (its `Cargo.lock`). Edition 2024, rust-version 1.91.
@@ -775,11 +788,13 @@ colos file `src/zbase32.rs` does exactly this.
 
 ## 7. Security properties
 
+Realises: LOG-F-2, LOG-F-3, LOG-F-10, LOG-F-11, LOG-F-12, LOG-F-13, LOG-F-18, LOG-F-21
+
 | Property | Enforced by |
 |---|---|
-| The key stays private during signing | It is held in zeroized memory. No API returns it and `Debug` shows only the public key. Ordinary backup exports are encrypted. The participant can provision an S425 release secret in their controller. |
+| The key stays private during signing | It is held in zeroized memory. No API returns it and `Debug` shows only the public key. Ordinary backup exports are encrypted. The participant can provision a release secret in their controller (4.4.1). |
 | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
-| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the fixed P17 mod-sign and configuration domains (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call and configuration save in the app consent window before dist asks log to sign. |
+| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the fixed mod-sign and configuration domains (4.4), whose durable marker prevents key deletion or replacement. The participant approves each mod-signing call and configuration save in the app consent window before dist asks log to sign. |
 | One rule for everyone | `Entry` has no public constructor except `decode` and `append`. The reserved release signer returns canonical bytes under 4.4.1, and those bytes use the full `decode` checks of 4.6 when read. |
 | One byte form, one id | The decoder re-encodes and compares (section 4.6 step 3). |
 | Forks are found and kept | Section 5.2; the fork row is immutable; a compromised channel takes no further entry, and the own channel takes no append. |
@@ -805,6 +820,8 @@ only what it reads. A parent writable by another user is outside the threat mode
 `spec/TECHNICAL.md` section 6 (the participant's own folders), so no check refuses it.
 
 ## 8. Test plan
+
+Realises: – (the test of each scenario)
 
 Commands: `cargo test` (all), `cargo clippy --all-targets -- -D warnings`,
 `cargo fmt --check`. Property tests use proptest with
@@ -841,36 +858,20 @@ The oracle never calls `watane_log` to compute an expected value.
 | `corrupt.rs` | S26 | the test drops the update trigger with its own `rusqlite::Connection`, flips one byte of `raw`, and expects `CorruptStore` on `head`, `entries` and `status` | the test's own SQL |
 | `backup.rs` | S7–S13 | golden vector restores to the RFC 8032 key; export then restore gives the same key; the export decrypts with `argon2` + `chacha20poly1305` called directly in the test; NFC; bounds refused fast (< 50 ms); `IdentityInUse` | golden vector; direct crate calls |
 | `restore_head.rs` | S14 | `OwnHeadUnconfirmed`, ingest of the own entries, confirm, next append at seq 3 with prev = id of entry 2 | entries made by a first `Log` in another directory |
-| `configuration_sign.rs` (S405) | S34, S35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
+| `configuration_sign.rs` | S34, S35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
 | `keyless.rs` (L6) | S29–S33 | no key file after `open_keyless`; `HasIdentity` leaves the key file byte-equal; each signing path `NoIdentity`; ingest and reads as on a keyed `Log`; `drop_identity` removes the file and refuses with an entry; `channels` | entries built by hand and signed with `ed25519-compact`; `std::fs` |
 | `concurrency.rs` | S27 | two `Log`s on one directory, two threads, 50 appends each; then seq 0..99 and every prev link | `cbor::` re-check of each prev with `blake3` |
 | `model.rs` | S28 | proptest: random batches of valid, duplicate, gapped and forked entries of 2 authors | `model::Chain` |
 
-## 9. Build plan
-
-`log` needs no sibling. It can be built and finished before `dist`. Each
-stage ends with `cargo test` and clippy green.
-
-| Stage | Build | Done when | Needs | Fake until then |
-|---|---|---|---|---|
-| L1 Keys | `key.rs`, `PublicKey`, `EntryId`, text forms; `identity.rs` key file | `key_text.rs`, `identity_file.rs` pass | none | none |
-| L2 Entries | `entry.rs`: encode, decode, strict rule | `entry_codec.rs`, `strict_verify.rs` pass | none | none |
-| L3 Store | `store.rs`, `schema.sql`, `Log::open/append/ingest/entries/head/status` | `append.rs`, `ingest.rs`, `corrupt.rs`, `concurrency.rs`, `model.rs` pass | none | none |
-| L4 Backup | backup format, `export_identity`, `restore_identity`, own-head confirmation | `backup.rs`, `restore_head.rs` pass | none | none |
-| L5 Use | `dist` publishes and follows with `Log`; `host` verifies a release with `Entry::decode` | the tests of `dist` and `host` that use `log` pass, then J3 | `dist`, `host` | none in `log`; `dist` and `host` need no fake of `log` |
-| L6 Keyless (step 8) | 5.5: `open_keyless`, `identity() -> Option<PublicKey>`, `drop_identity`, `channels`; `NoIdentity`, `HasIdentity`; the `Option` in `Inner`. `identity()` changes its type, so L6 lands in the same slice as dist S8, whose task adapts dist's calls | `keyless.rs` (S29 to S33) passes; every test of L1 to L5 passes, with `identity()` unwrapped where it is read | none | none |
-
-Step 4 (find) needs no new stage. If `dist` later needs entries of many
-channels by kind, a schema version 2 adds an index on a `kind` column; the
-`user_version` check is the place for that migration. Not designed now.
-
 ## 10. Provides to other subsystems
+
+Realises: – (what dist, host, app and net use)
 
 | Item | For | Use |
 |---|---|---|
-| `PublicKey` and its text form (section 4.1) | `pkg`, `host`, `dist`, `app`, `dev`, `net` (step 8) | the publisher of a mod, `deps.json`, links, display. `pkg` stores the text only (it has no dependency on `log`). |
+| `PublicKey` and its text form (section 4.1) | `pkg`, `host`, `dist`, `app`, `dev`, `net` | the publisher of a mod, `deps.json`, links, display. `pkg` stores the text only (it has no dependency on `log`). |
 | `EntryId` and its text form (section 4.2) | `dist` | an entry of a channel names another entry of the same channel (the `withdraw` body). Outside its channel, a release is named by `pkg`'s `ReleaseRef` (spec W16). |
-| `Entry::decode`, `Entry` getters, `DecodeError` | `host`, `dist`, `net` (step 8) | `host` checks the release entry that comes with a package (F-INST-6): decode, then `kind() == "release"`, then the body with `pkg`. `net` drops entries that do not decode before the holder sees them; the holder verifies again. |
+| `Entry::decode`, `Entry` getters, `DecodeError` | `host`, `dist`, `net` | `host` checks the release entry that comes with a package (F-INST-6): decode, then `kind() == "release"`, then the body with `pkg`. `net` drops entries that do not decode before the holder sees them; the holder verifies again. |
 | `Entry::bytes` | `dist` | the exact bytes that `dist` writes to the published folder and reads back. |
 | `Log` (all of section 2) | `dist` only | the identity, the own channel, followed channels, backup and restore; from step 8 the keyless open of a replica (5.5). |
 | `encode_reserved_release` (4.4.1) | isolated dist signer only | signed entry for the exact authorized reservation. The receiver decodes and verifies it as an ordinary entry. |
@@ -879,6 +880,8 @@ channels by kind, a schema version 2 adds an index on a `kind` column; the
 | `MAX_KIND`, `MAX_BODY` | `dist`, `pkg` | `pkg` keeps an encoded `Release` body within `MAX_BODY`. |
 
 ## 11. Needs from other subsystems
+
+Realises: – (none at run time)
 
 `log` needs nothing to build. For use, it relies on these points:
 
@@ -902,56 +905,3 @@ channels by kind, a schema version 2 adds an index on a `kind` column; the
 
 `Log` is one type for the key and the store, because the own-head
 confirmation after a restore ties the key to the store.
-
-## 12. Questions for spec/
-
-1. **Text form of a public key.** Decided: 52-character z-base-32 (section
-   4.1); spec/TECHNICAL.md section 3 names it.
-2. **Name of a release.** Decided (spec W16): `<publisher key>/<slug>@<version>`
-   outside its channel; the entry id only inside it.
-3. **Backup format** (`spec/TECHNICAL.md` section 9, step 3). Proposal used:
-   section 4.9, format `watanek1`.
-4. **Restore after the first start.** F-APP-2 creates an identity at the
-   first start, and F-APP-6 restores one. Proposal used: a restore replaces
-   the current identity only if it signed no entry (LOG-F-6). F-APP-6 should
-   say so.
-5. **Restore and the own head.** After a restore, `log` does not know the
-   newest own entry. An append would fork the own channel and mark it
-   compromised for every follower (F-PUB-7). Proposal used: no append until
-   the caller confirms the head (LOG-F-8). J3 or F-APP-6 should name this
-   step; `dist` and `app` need a flow for it.
-6. **"The same position" in F-PUB-7.** Proposal used: two entries cannot
-   both be in one chain (same seq and other id, or the next seq with another
-   prev). Both need the key, so both prove a fork. F-PUB-7 should use this
-   wording.
-7. **Keychain.** spec/ is silent. Proposal used: a 0600 file, by the threat
-   model of section 6; the keychain is a later hardening.
-8. **Signature domain.** Proposal used: each signature covers the prefix
-   `watane/entry/1` and a zero byte (section 4.4), so a later signature kind
-   cannot be confused with an entry. No conflict; record it as a decision.
-9. **Unfollow keeps entries.** F-PUB-6 is silent. Proposal used: `log` keeps
-   every stored entry and proof (LOG-F-18); `dist` only stops reading.
-10. **Range of seq and time.** Proposal used: at most 2^53 − 1, so a JSON
-    reader (`watane.js`, the app) never loses precision.
-
-11. **Exposed diagnostic (log).** Include "exposed" in `Error::Exposed` so the message names the refusal required by S2.
-
-12. **Status read check (log).** Clarified section 5.3: status validates the stored channel entries as well as its fork proof, so S26 cannot report a corrupt channel as healthy.
-
-13. **A home with no identity (step 8, spec W33).** Decided (S59): stage
-    L6, section 5.5. `Log::open_keyless(dir)` opens or creates the store
-    and creates no key, and refuses a directory with a key file
-    (`HasIdentity`); every signing path gives `NoIdentity`; `identity()`
-    is `Option<PublicKey>`. `drop_identity` deletes a key that signed
-    nothing, so an app home can join as a replica (`node` 5.5), and
-    `channels` lists the stored authors for `dist`'s holder (`dist`
-    5.12). No format changes.
-14. **Forgetting (`PEERS.md` D5).** `Log::forget(key)` removes a channel
-    that no reader needs. Not before D5; until then stored channels only
-    grow (`dist` Q12). A later forget keeps the channel's head entry and its
-    fork rows (S200 option B).
-15. **Invalid stored authors (L6).** `channels` cannot report an invalid
-    key through `CorruptStore { author: PublicKey, .. }`. It uses `Storage`
-    with an explicit corrupt-store diagnostic instead. The public error
-    shape stays unchanged. The L6 oracle uses section 8.1, not another
-    `Log`, so it checks the reader independently of the writer.

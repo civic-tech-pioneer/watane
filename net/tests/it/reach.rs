@@ -399,30 +399,25 @@ fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, 
     (dir, net, events)
 }
 
-/// The old address of `a` is another node's now, and `b` knows only that one
-/// at pairing and the new one after `add_addrs`. Returns the nodes, the old
-/// address and the squatter.
-fn moved_machine() -> (
-    Node,
-    Node,
-    std::net::SocketAddr,
-    (tempfile::TempDir, watane_net::Net, Receiver<Event>),
-) {
-    let a = node(
-        MemHoldings::custom(Default::default(), None, true),
-        Some(quick()),
-    );
-    let b = node(MemHoldings::empty(), Some(quick()));
-    pair_into(&a, &b, Role::Full);
-    let old = a.net.addrs()[0];
+/// A rebuild must release the old socket even when iroh's endpoint close
+/// outlasts CLOSE_WAIT (a relay endpoint closes in about 1 s).
+#[test]
+fn a_rebuild_frees_the_old_address() {
+    let a = node(MemHoldings::empty(), Some(quick()));
     a.net
         .set_options(Options {
             relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
             ..options(Some(quick()))
         })
         .unwrap();
-    let other = squatter(old);
-    (a, b, old, other)
+    let old = a.net.addrs()[0];
+    a.net
+        .set_options(Options {
+            relays: vec!["http://127.0.0.1:2/".parse().unwrap()],
+            ..options(Some(quick()))
+        })
+        .unwrap();
+    std::net::UdpSocket::bind(old).expect("old address still bound after set_options");
 }
 
 /// AC2 (#380): when every known direct address of a machine is answered by
@@ -460,7 +455,34 @@ fn ac2_every_known_address_answered_by_another_node_gives_the_advice() {
 /// Requirements: NET-F-27 (spec TECHNICAL 6: the caller's identity comes from the transport).
 #[test]
 fn ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine() {
-    let (a, b, old, (_dir, other, other_events)) = moved_machine();
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let b = node(MemHoldings::empty(), Some(quick()));
+    pair_into(&a, &b, Role::Full);
+    let b_home = closed(b);
+    // Model a saved address that now belongs to another node. The squatter
+    // owns its socket from the start, so no unrelated test can take a port
+    // between a's release and the squatter's bind (#672).
+    let other = node(MemHoldings::empty(), Some(quick()));
+    let other_events = other.net.events();
+    let old = other.net.addrs()[0];
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(b_home.0.path().join("net/book.json")).unwrap())
+            .unwrap();
+    saved["addrs"][a.key.to_string()] = serde_json::json!([old.to_string()]);
+    std::fs::write(
+        b_home.0.path().join("net/book.json"),
+        serde_json::to_vec(&saved).unwrap(),
+    )
+    .unwrap();
+    let b = reopened(b_home, options(Some(quick())));
+    assert_eq!(
+        book(&b)["addrs"][a.key.to_string()][0],
+        serde_json::json!(old.to_string()),
+        "b must start with a's stale address"
+    );
     let events = b.net.events();
     b.net.add_addrs(&a.key, &a.net.addrs());
     // which answer comes first is iroh's race (#380): either the dial reaches a
@@ -500,7 +522,7 @@ fn ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine() {
     while let Some(left) = end.checked_duration_since(Instant::now()) {
         if let Ok(event) = events.recv_timeout(left) {
             assert!(
-                !matches!(&event, Event::PeerUp(k) if *k == other.node_key()),
+                !matches!(&event, Event::PeerUp(k) if *k == other.key),
                 "{event:?}"
             );
         }

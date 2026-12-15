@@ -1,54 +1,78 @@
 # dist: vision
 
+`dist` is the one place that moves releases between people: it publishes
+the participant's channel as plain files, and reads, verifies and finds the
+channels of others.
+
 ## Why
 
-A mod becomes a trace for other people (V2) only when it leaves the device.
-A person can use a stranger's mod safely (V5) only when they can check who
-published it and that the bytes are the published bytes. `dist` does both
-with plain files on any static web host, with no operator and no server to
-trust (V4, W10).
+Its row in the project TECHNICAL says it moves releases between people:
+publish, follow, find. A mod becomes a trace for other people only when it
+leaves the device, and a person can use a stranger's mod safely only when
+they can check who published it and that the bytes are the published bytes.
+`dist` does both with plain files on any static web host, so no operator and
+no server has to be trusted.
 
-`dist` is everything between this device and other people: it signs the
-statements of the participant, writes the own channel as a folder of files,
-reads the channels of others from links, verifies every byte, and hands a
-verified package to the caller.
+## Role
+
+Service provider and interfacer.
 
 ## Goals served
 
 | Goal | How `dist` serves it |
 |---|---|
-| V2 Stigmergy | Publish a package as a release; follow a channel from a link; fetch its packages. Step 4: find releases through indexes. |
-| V4 No center | The channel and the packages are plain files. Any static host serves them. A link carries the key, so the host decides nothing. |
-| V5 Safe by default | Every entry is verified by `log`, every package by its BLAKE3 hash, before anything leaves `dist`. Each read has a size and a time limit. |
-| V6 Chosen trust | The participant chooses the channels that they follow. `dist` has no default channel and no global list. |
-| V1 Own environment | `dist` never installs or runs anything. It only hands over what the participant asked for. |
+| V1 Own environment | What the participant's own machines hand over is verified as strictly as what a web host serves, so the channels the participant keeps are the same on each machine. |
+| V2 Stigmergy | A maker publishes a mod as a release under their own name; others follow the channel from a link, fetch its packages and find releases through indexes. |
+| V4 No center | The channel and its packages are plain files that any static host serves. A link carries the key, so the host decides nothing. |
+| V5 Safe by default | Every statement and every package is verified before anything leaves `dist`, and every read from a web host is bounded. |
+| V6 Chosen trust | The participant chooses the channels they follow and the indexes they search. `dist` has no default channel and no global list. |
 
-## Boundaries: what `dist` must never become
+## Responsibilities
 
-- **Never a server.** `dist` never listens on a socket and never uploads.
-  The maker copies the folder to a host with their own tools.
-- **Never a signer without authority.** Each signature requires app
-  confirmation except an authorized unattended `release` entry signed
-  with the participant's own identity on their own channel (F-AGENT-4, W13).
-- **Never a runtime or installer.** `dist` does not unpack, plan, install or
-  run a mod (`host` does).
-- **Never a trust authority.** No ranking, no curation, no global index, no
-  trust policy (W11).
-- **Never trusts a web host.** A host can delay statements. It cannot make
-  `dist` accept a changed byte.
-- **Never a second format owner.** The entry envelope is `log`'s. The
-  package and the release body are `pkg`'s. `dist` owns only the bodies of
-  `profile`, `withdraw` and the index kinds (`list`, `include`, `unlist`),
-  the folder layout, the link and the follow list.
+- decides what the statements about releases, names, withdrawals and listings mean, and which of them a channel may hold together;
+- does the appending of each statement of the participant once `app` has confirmed it, or of a reserved release through the signer that the participant authorized;
+- does the publishing: writes the own channel and its packages as a folder of plain files, and gives the link to it;
+- knows which channels the participant chose to follow, search as indexes or keep for own machines, and keeps them current from their web hosts;
+- decides whether a release and its package may be handed over: its channel is not compromised, the release is not withdrawn, and its package is the one the release names;
+- does the search over the releases of the channels it reads, by text, publisher, interface and origin;
+- knows where the channel of a provider's publisher can be read when no one follows it;
+- does the storing of channels and packages from own machines only after it verified them, and answers from that store with no web read;
+- decides when a saved configuration may be signed, and resolves each of its pins to exactly the release it names.
+
+## Secrets
+
+How the site folder and the home store channels and packages; how a link is
+written; how reads from a web host are limited, retried and ordered across
+the bases of a channel.
+
+## Never
+
+- **dist:VB1** Never listens for others or uploads to a host: the maker's own tools copy the folder, and `net` moves data between own machines.
+- **dist:VB2** Never plans, installs or runs a mod: `host` does.
+- **dist:VB3** Never ranks, curates or keeps a list for everyone: nobody does (VB1).
+- **dist:VB4** Never decides whom to trust or which channels to follow: the participant does, in `app`.
+- **dist:VB5** Never asks the participant for a confirmation itself: `app` does.
+- **dist:VB6** Never defines the signed envelope of a statement, its signature or what makes a channel compromised: `log` does.
+- **dist:VB7** Never defines the package or the body of a release: `pkg` does.
+
+## Collaborators
+
+Relies on the keeper of signed statements and on the reader of mod folders
+and packages. Relied on by the app, which asks it to publish, follow, find
+and fetch; by the maker tools, which read exact releases through it; and by
+the network of own machines, which holds and serves channels through it.
 
 ## Success
 
-- Step 3 (J3): Alice publishes, confirms once, copies one folder to a
-  static host and shares one link. Bob's `dist` follows the link, verifies
-  the channel and the package, and hands both to `host`. A changed byte on
-  the host is refused with its cause named.
-- Step 4 (J4): a refresh reports new versions and withdrawals of followed
-  channels, and a fork marks a channel compromised and stops it. Search
-  reads chosen indexes with the same verification.
-- Always: every refusal names its cause (F-QUAL-3); everything except a
-  read from a web host works offline (F-QUAL-1).
+- Alice publishes, confirms once, copies one folder to any static host and
+  shares one link. Bob follows the link and receives her verified package;
+  a changed byte on the host is refused with its cause named.
+- A refresh reports new versions and withdrawals of followed channels; two
+  contradicting statements mark a channel compromised and stop every read
+  and fetch from it.
+- A search gives only releases verified against their publisher's channel,
+  hides withdrawn versions and marks a result it could not check.
+- A web host can delay statements, but cannot make `dist` accept a changed
+  byte or read a device on the participant's own network.
+- Every refusal names its cause, and everything except a read from a web
+  host works with no network.

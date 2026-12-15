@@ -482,6 +482,19 @@ fn ac1_s81_library_main_marker_dom_app_f_63() {
 }
 
 #[test]
+// APP-F-93, F-RUN-7 and F-RUN-10 (part): consent shows both named and any-host words and withholds either independently; host enforcement is tested in host/tests/it/https_stream.rs.
+fn ac1_s481_any_host_install_consent_dom_app_f_93_f_run_7_f_run_10() {
+    dom_test("tests/support/consent_dom.mjs", "s481");
+}
+
+#[test]
+// APP-F-93, F-RUN-7 and F-RUN-10 (part): mod details show both kinds, withdraw and give the broad kind by its own key; host revocation is tested in host/tests/it/https_stream.rs.
+// APP-F-23 (part): checks the existing details controls dispatch distinct keys; not the host action.
+fn ac2_s481_any_host_details_and_withdraw_dom_app_f_93_app_f_23_f_run_7_f_run_10() {
+    dom_test("tests/support/manager_dom.mjs", "s481");
+}
+
+#[test]
 fn ac3_s118_install_consent_labels_kept_data_dom() {
     dom_test("tests/support/consent_dom.mjs", "s118");
 }
