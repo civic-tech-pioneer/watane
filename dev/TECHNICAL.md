@@ -291,7 +291,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `preview.env_fixture` | 2 | `serve --env-fixture` names a missing or invalid JSON object, including invalid or duplicate names | `<absolute file>: <reason>` | `Correct <file>: a JSON object of valid environment names to string values with no duplicate names, then run: <rerun>` |
 | `preview.caller_scope_fixture` | 2 | `serve --caller-scope-fixture` names a missing or invalid JSON object, duplicate provider, invalid name or scope | `<absolute file>: <reason>` | `Correct the caller-scope fixture, then run: <rerun>` |
 | `env.host_not_running` | 3 | no `run.json`, no answer, a preview in that home, or a home host with no app | `no watane app runs for the home <home>` (or the specific cause) | `Start the watane app, then run: <rerun>`; for a home with a missing ancestor, `Pass --home the folder that the watane app uses (<missing> does not exist), then run: <rerun with its --home value replaced by the literal <folder>>`. `<rerun>` is the command's own rerun (2.4), for publish too; `next` is `<rerun>` for every command that needs the app (install, publish, search, `add --release`, `new --from`), and for `test` and `serve` the command of the fix without its `Start the watane app, then run: ` |
-| `mod.invalid` | 1 | each `pkg` `Violation`, or a visible name that vanishes during dev's file scan (5.1) | `[<rule>] <message>`, with the violation's `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod | — |
+| `mod.invalid` | 1 | each `pkg` `Violation`, a visible name that vanishes during dev's file scan (5.1), or a local link-plan mismatch | `[<rule>] <message>` for a violation, with its `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod. A link mismatch names the consumer and provider when known. | For a link mismatch: `Re-add the local provider with: watane-dev add <provider folder> --dir <consumer folder>; then update your code to the provider's interface; then run: <rerun>`. A provider that declares an outlet but never calls it gets `Call the outlet from the provider's code, then run: watane-dev test --json --dir <provider folder>`. A missing outlet function names both that code fix and re-add in case it was removed or renamed in the provider's WIT. Duplicate local slugs get a `Keep one local provider` fix naming both folders. |
 | `mod.cargo_key` | 1 | a key of `logic/Cargo.toml` outside 5.2 | ``logic/Cargo.toml: `<key>` is not allowed`` | `Remove it. Allowed: <list>` |
 | `mod.dependency` | 1 | a dependency outside the allowlist, or of a refused form | ``dependency `<name>` is not in the allowlist`` / `... must be a version requirement` / `... requires <req>, the allowlist has <version>` | `Use only: <direct crates with versions>` |
 | `mod.logic_file` | 1 | a file of `logic/` outside 5.3 | `logic/build.rs is not allowed: the builder runs no build script` (one text for each kind) | `Remove <file>` |
@@ -504,16 +504,17 @@ so doctor can suggest serving the same mod.
 ```
 `test` runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
-When `.watane-dev.json` records local providers, `test` rebuilds each local
-provider with logic source once, uses existing prebuilt components where there
-is no source, and uses the public host plan to check the current
+When `.watane-dev.json` records local providers, `test` runs each source-backed
+provider's full test (check, build, unit tests and contracts) once, uses existing
+prebuilt components where there is no source, and uses the public host plan to check the current
 subscriber against those providers before answering ok. A changed subscriber
 outlet or imported interface that cannot link returns `mod.invalid` (exit 1)
 with a `watane-dev add <provider folder> --dir <consumer folder>` fix, then asks
 the maker to update subscriber code to the provider's interface. If the host
 cannot name one provider, the fix lists each local provider. A provider whose
-declared outlet function is absent gets a provider code fix; two matching
-providers get an ambiguity fix. A compatible new provider outlet still links.
+declared outlet is never called gets a provider code fix; a missing outlet
+function names both the provider code and re-add repairs. Two local folders
+with the same slug get a fix naming both folders. A compatible new provider outlet still links.
 Contract fakes without local providers do not enter this check. The contract
 report retains its passed and failed step counts when the later link check fails.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
@@ -531,6 +532,10 @@ mod folder>` (quoted) when the command was given `--dir`, and ` --home
 written here. Otherwise use its fix when known, or
 `watane-dev test --json`. Environment discovery failures retain
 `watane-dev doctor --json`; doctor itself uses the fix instruction below.
+For a mismatch in a provider chain, the fix's rerun goes to the consumer folder
+that owns the stale interface, even when the original command had `--home`;
+after that consumer passes, rerun the original mod. A mismatch in the original
+mod uses that command's own `test` or `serve` rerun and keeps its given flags.
 `check` currently performs no environment discovery.
 Contract step failures report the 1-based line where the step object starts;
 `step` remains its 1-based index. Host-open failures have no step location.
