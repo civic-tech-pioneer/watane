@@ -1574,8 +1574,15 @@ mod tests {
                 Fire::Ended,
                 "owner {owner}"
             );
-            assert_eq!(engine.status("review", "one", owner).unwrap(), None);
-            drop(block_on(engine.start("review", "one", b"2", owner)).unwrap());
+            assert_eq!(
+                engine.status("review", "one", owner).unwrap(),
+                Some(Status::Failed("origin ambiguous".into()))
+            );
+            let late = block_on(engine.start("review", "one", b"1", owner)).unwrap();
+            assert!(
+                matches!(block_on(late), Ok(Err(Failure::Failed(message))) if message == "origin ambiguous")
+            );
+            drop(block_on(engine.start("review", "two", b"2", owner)).unwrap());
         }
     }
 

@@ -232,7 +232,7 @@ fn ac4_all_gaps_reported_in_order_dev_f_30() {
     }
 }
 #[test]
-fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_13() {
+fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_30() {
     // DEV-F-13: every missing target is named with its own install command.
     let m = Machine::new();
     let root = m.temp.path();
