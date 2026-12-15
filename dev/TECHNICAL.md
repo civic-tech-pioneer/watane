@@ -504,12 +504,18 @@ so doctor can suggest serving the same mod.
 ```
 `test` runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
-When `.watane-dev.json` records local providers, `test` builds missing local
-provider components and uses the public host plan to check the built
+When `.watane-dev.json` records local providers, `test` rebuilds each local
+provider with logic source once, uses existing prebuilt components where there
+is no source, and uses the public host plan to check the current
 subscriber against those providers before answering ok. A changed subscriber
 outlet or imported interface that cannot link returns `mod.invalid` (exit 1)
-with a `watane-dev add <provider folder>` fix. A compatible new provider outlet
-still links. Contract fakes without local providers do not enter this check.
+with a `watane-dev add <provider folder> --dir <consumer folder>` fix, then asks
+the maker to update subscriber code to the provider's interface. If the host
+cannot name one provider, the fix lists each local provider. A provider whose
+declared outlet function is absent gets a provider code fix; two matching
+providers get an ambiguity fix. A compatible new provider outlet still links.
+Contract fakes without local providers do not enter this check. The contract
+report retains its passed and failed step counts when the later link check fails.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
 `unit` are null; `check` and `contract` run as usual. `build`, `unit` and
 `contract` are null for a mod with no logic part. `not_run` counts the tests after a test that
