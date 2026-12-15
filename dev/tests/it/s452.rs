@@ -105,11 +105,19 @@ fn regress_s535_test_names_subscriber_mismatch_with_edited_provider_copy() {
         "{tested}"
     );
     assert_eq!(tested["result"]["contract"]["failed"], 0, "{tested}");
+    let fix = tested["errors"][0]["fix"].as_str().unwrap();
+    let canonical_dir = support::shell_path(dir.canonicalize().unwrap());
+    let canonical_provider = support::shell_path(provider.canonicalize().unwrap());
     assert!(
-        tested["errors"][0]["fix"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("--dir {}", dir.display())),
+        fix.contains(&format!(
+            "watane-dev add {canonical_provider} --dir {canonical_dir}"
+        )),
+        "{tested}"
+    );
+    assert!(
+        fix.ends_with(&format!(
+            "then run: watane-dev test --json --dir {canonical_dir}"
+        )),
         "{tested}"
     );
     assert!(
