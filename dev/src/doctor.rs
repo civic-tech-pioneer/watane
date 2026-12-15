@@ -18,16 +18,24 @@ pub(crate) fn doctor_with_args(dir: &Path, args: &str) -> Outcome {
     let mut errors = Vec::new();
     let toolchain = match Env::from_process().and_then(|env| toolchain::discover(&env)) {
         Ok(toolchain) => {
+            // Outside a mod folder, doctor prepares the world `new` creates.
+            let test_target = if dir.join("mod.toml").is_file() {
+                crate::builder::guest_target(dir)
+            } else {
+                "wasm32-wasip3"
+            };
             let p2 = toolchain.check_named_target("wasm32-wasip2");
             let p3 = toolchain.check_named_target("wasm32-wasip3");
             let present = p2.is_ok();
             let p3_present = p3.is_ok();
             errors.extend(p2.err());
-            errors.extend(p3.err());
+            if test_target == "wasm32-wasip3" {
+                errors.extend(p3.err());
+            }
             json!({"cargo":toolchain.cargo,"rustc":toolchain.rustc,
                 "sysroot":toolchain.sysroot,"version":toolchain.version,
                 "wasm32_wasip2":present,"wasm32_wasip3":p3_present,
-                "test_target":crate::builder::guest_target(dir)})
+                "test_target":test_target})
         }
         Err(error) => {
             errors.push(error);

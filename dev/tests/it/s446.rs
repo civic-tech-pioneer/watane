@@ -293,8 +293,9 @@ fn ac3_s535_sidecar_add_explains_no_import_or_wit_dir() {
     assert_eq!(result["result"]["imports"], json!([]));
     assert_eq!(result["result"]["subscriptions"], json!([]));
     assert!(result["result"].get("wit_dir").is_none());
+    assert_eq!(result["warnings"][0]["code"], "mod.provider_preview_only");
     assert!(
-        result["result"]["note"]
+        result["warnings"][0]["message"]
             .as_str()
             .unwrap()
             .contains("cannot be imported")
