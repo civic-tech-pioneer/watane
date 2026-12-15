@@ -763,7 +763,6 @@ fn ac12_stage9_scenarios_layout_and_public_interface_are_documented() {
         "pub fn fetch(",
         "pub fn new_from(",
         "pub fn add_release(",
-        "| 9 (step 5) |",
     ] {
         assert!(spec.contains(text), "missing {text}");
     }

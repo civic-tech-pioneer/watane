@@ -2931,15 +2931,15 @@ mod tests {
     fn ac5_owner_documentation_and_ac6_cached_timing_contract() {
         let guide = include_str!("../template/AGENTS.md");
         assert!(guide.contains("--owner <org>"));
-        let functional = include_str!("../FUNCTIONAL.md");
+        let functional = include_str!("../share/FUNCTIONAL.md");
         assert!(functional.contains("--owner <account>"));
-        let technical = include_str!("../TECHNICAL.md");
-        let publishing = technical.split("#### 10.4.1").nth(1).unwrap();
+        let share = include_str!("../share/TECHNICAL.md");
+        let publishing = share.split("### 10.4.1").nth(1).unwrap();
         assert!(publishing.contains("--owner <account>"));
         assert!(publishing.contains("usage.args"));
-        let fork = technical.split("#### 10.4.2").nth(1).unwrap();
+        let fork = share.split("### 10.4.2").nth(1).unwrap();
         assert!(fork.contains("organization=<owner>"));
-        let row = technical
+        let row = include_str!("../TECHNICAL.md")
             .lines()
             .find(|line| line.starts_with("| DEV-S-16 |"))
             .unwrap();

@@ -82,3 +82,14 @@ pub fn shell_path(path: impl AsRef<Path>) -> String {
         path.into_owned()
     }
 }
+
+/// dev's TECHNICAL as one text: the index, then each capability (TECHNICAL 19). A section
+/// number lives in exactly one of them, so a test that looks for a section finds it here.
+pub fn dev_technical() -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    ["", "make/", "home/", "share/", "release/", "fakes/"]
+        .iter()
+        .map(|folder| std::fs::read_to_string(root.join(format!("{folder}TECHNICAL.md"))).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n")
+}

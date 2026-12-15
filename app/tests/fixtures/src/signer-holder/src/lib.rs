@@ -1,4 +1,4 @@
-//! Fixture for P17 identity signing (TECHNICAL 6.12): reads the key and asks for one signature.
+//! Fixture for P17 identity signing (host TECHNICAL 6.12): reads the key and asks for one signature.
 wit_bindgen::generate!({ path: "../../signer-holder/wit", world: "signer-holder", generate_all });
 struct Guest;
 impl exports::mods::signer_holder::api::Guest for Guest {
