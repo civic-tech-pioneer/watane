@@ -99,9 +99,20 @@ fn regress_s535_test_names_subscriber_mismatch_with_edited_provider_copy() {
             ("WATANE_DEV_UNIT_SECONDS", None),
         ],
     );
-    assert_ne!(
-        code, 0,
-        "test passed a subscriber whose provider copy was edited: {tested}"
+    assert_eq!(code, 1, "{tested}");
+    assert!(
+        tested["errors"][0]["code"]
+            .as_str()
+            .unwrap()
+            .starts_with("mod."),
+        "{tested}"
+    );
+    assert!(
+        tested["errors"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .contains("watane-dev add"),
+        "{tested}"
     );
     assert!(
         tested["errors"].to_string().contains("s452-offers"),

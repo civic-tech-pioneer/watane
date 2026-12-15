@@ -1252,29 +1252,27 @@ fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
             watane_host::Mode::Preview,
             watane_host::Limits::default(),
         )
-        .map_err(|error| Problem::new(crate::outcome::Code::HostRefused, error.to_string()))?;
+        .map_err(Problem::internal)?;
         host.plan(order.iter().cloned().map(watane_host::Source::Folder).collect())
                 .map_err(|error| {
                     let message = error.to_string();
-                    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "));
+                    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "))
+                        || matches!(&error, watane_host::HostError::NoFunction(text) if text.starts_with("linked async caller "));
                     let provider = order.iter().filter(|path| *path != dir).find(|path| {
-                        message.contains(&format!("outlet of {}", deps::label(path)))
+                        let label = deps::label(path);
+                        message.contains(&format!("outlet of {label}"))
+                            || message.contains(&format!("from {label}"))
                     });
-                    let problem = Problem::new(
-                        crate::outcome::Code::HostRefused,
-                        if mismatch {
-                            format!("subscriber does not match local provider: {message}")
-                        } else {
-                            format!("local provider plan failed: {message}")
-                        },
-                    );
                     if let (true, Some(provider)) = (mismatch, provider) {
-                        problem.fix(format!(
+                        Problem::new(
+                            crate::outcome::Code::ModInvalid,
+                            format!("subscriber does not match local provider: {message}"),
+                        ).fix(format!(
                             "Run: watane-dev add {} --dir {}, then run: watane-dev test --json --dir {}",
                             quote(provider), quote(dir), quote(dir)
                         ))
                     } else {
-                        problem
+                        Problem::internal(error)
                     }
                 })?;
     }
