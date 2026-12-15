@@ -1260,16 +1260,25 @@ fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
                         || matches!(&error, watane_host::HostError::NoFunction(text) if text.starts_with("linked async caller "));
                     let provider = order.iter().filter(|path| *path != dir).find(|path| {
                         let label = deps::label(path);
-                        message.contains(&format!("outlet of {label}"))
-                            || message.contains(&format!("from {label}"))
+                        // The host's local name begins with at most 21 bytes
+                        // of the slug (and may carry a collision suffix).
+                        let local = &label[..label.len().min(21)];
+                        message.contains(&format!("outlet of {local}"))
+                            || message.contains(&format!("from {local}"))
                     });
-                    if let (true, Some(provider)) = (mismatch, provider) {
+                    if mismatch {
+                        let add = provider.map_or_else(
+                            || order.iter().filter(|path| *path != dir)
+                                .map(|path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)))
+                                .collect::<Vec<_>>().join("; "),
+                            |path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)),
+                        );
                         Problem::new(
                             crate::outcome::Code::ModInvalid,
                             format!("subscriber does not match local provider: {message}"),
                         ).fix(format!(
-                            "Run: watane-dev add {} --dir {}, then run: watane-dev test --json --dir {}",
-                            quote(provider), quote(dir), quote(dir)
+                            "Re-add the local provider with: {add}; then run: watane-dev test --json --dir {}",
+                            quote(dir)
                         ))
                     } else {
                         Problem::internal(error)
