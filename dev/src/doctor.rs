@@ -18,15 +18,16 @@ pub(crate) fn doctor_with_args(dir: &Path, args: &str) -> Outcome {
     let mut errors = Vec::new();
     let toolchain = match Env::from_process().and_then(|env| toolchain::discover(&env)) {
         Ok(toolchain) => {
-            let target = toolchain.check_target();
-            let present = target.is_ok();
-            if let Err(error) = target {
-                errors.push(error);
-            }
-            let p3 = toolchain.check_named_target("wasm32-wasip3").is_ok();
+            let p2 = toolchain.check_named_target("wasm32-wasip2");
+            let p3 = toolchain.check_named_target("wasm32-wasip3");
+            let present = p2.is_ok();
+            let p3_present = p3.is_ok();
+            errors.extend(p2.err());
+            errors.extend(p3.err());
             json!({"cargo":toolchain.cargo,"rustc":toolchain.rustc,
                 "sysroot":toolchain.sysroot,"version":toolchain.version,
-                "wasm32_wasip2":present,"wasm32_wasip3":p3})
+                "wasm32_wasip2":present,"wasm32_wasip3":p3_present,
+                "test_target":crate::builder::guest_target(dir)})
         }
         Err(error) => {
             errors.push(error);

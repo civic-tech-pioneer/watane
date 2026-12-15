@@ -17,6 +17,8 @@ pub struct AddReport {
     pub wit_dir: Option<String>,
     pub imports: Vec<String>,
     pub subscriptions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -295,6 +297,7 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
         wit_dir: (!sidecar).then(|| format!("wit/deps/{}", m.slug())),
         imports,
         subscriptions,
+        note: sidecar.then_some("This 0.1.0 provider can run beside the 0.2.0 mod in preview, but its interfaces cannot be imported into the mod"),
     })
 }
 
