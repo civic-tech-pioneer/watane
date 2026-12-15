@@ -278,7 +278,7 @@ fn regress_s446_p2_1_use_selects_async_host_wit() {
 }
 
 #[test]
-fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
+fn ac3_s535_sidecar_add_explains_no_import_or_wit_dir() {
     let temp = tempfile::tempdir().unwrap();
     let consumer = temp.path().join("consumer");
     watane_dev::template::new_mod(&consumer, "consumer").unwrap();
@@ -293,6 +293,12 @@ fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
     assert_eq!(result["result"]["imports"], json!([]));
     assert_eq!(result["result"]["subscriptions"], json!([]));
     assert!(result["result"].get("wit_dir").is_none());
+    assert!(
+        result["result"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be imported")
+    );
     assert!(
         result["next"]
             .as_str()

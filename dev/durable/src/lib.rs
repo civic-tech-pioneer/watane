@@ -485,15 +485,23 @@ impl Durable {
                 // In a timer firing (or a Harness with a firing-origin fake),
                 // the resolved origin is already available. A finished run
                 // can answer from its journal without scheduling a check.
-                if let Some(result) = head.result
-                    && let Some(origin) = self.io.firing_origin()?
-                {
-                    if head.origin.as_deref() != Some(origin.as_str()) {
-                        return Err(Failure::NotYours);
+                if let Some(result) = head.result {
+                    // This failure has no captured origin to authorize against. It
+                    // contains no workflow output, and a late join must finish too.
+                    let ambiguous = matches!(&result, Err(Failure::Failed(message)) if message == "origin ambiguous");
+                    let origin = if ambiguous {
+                        None
+                    } else {
+                        self.io.firing_origin()?
+                    };
+                    if ambiguous || origin.is_some() {
+                        if !ambiguous && head.origin.as_deref() != origin.as_deref() {
+                            return Err(Failure::NotYours);
+                        }
+                        let (send, recv) = oneshot::channel();
+                        let _ = send.send(result);
+                        return Ok(recv);
                     }
-                    let (send, recv) = oneshot::channel();
-                    let _ = send.send(result);
-                    return Ok(recv);
                 }
                 let (send_check, recv_check) = oneshot::channel();
                 self.arm_check(&key, Check::Join(key.clone(), send_check))?;
@@ -749,7 +757,11 @@ impl Durable {
             // remains ambiguous with the host's missing-origin fallback.
             if origin == own_identity && head.owner != "page" {
                 self.commit_firing(|| {
-                    self.io.delete(&head_key(key))?;
+                    let mut head =
+                        read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+                    head.status = Status::Failed("origin ambiguous".into());
+                    head.result = Some(Err(Failure::Failed("origin ambiguous".into())));
+                    write_head(self.io.as_ref(), key, &head)?;
                     self.io.cancel_timer(&timer_key(key))
                 })?;
                 let failure = Failure::Failed("origin ambiguous".into());
@@ -2120,6 +2132,15 @@ mod tests {
                 .lock()
                 .expect("durable map poisoned")
                 .is_empty()
+        );
+        // A waiter arriving after the timer fired sees the journaled failure.
+        let late = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        assert!(
+            matches!(block_on(late), Ok(Err(Failure::Failed(message))) if message == "origin ambiguous")
+        );
+        assert_eq!(
+            engine.status("review", "one", "middle").unwrap(),
+            Some(Status::Failed("origin ambiguous".into()))
         );
     }
 }

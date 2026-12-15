@@ -232,9 +232,8 @@ fn ac4_all_gaps_reported_in_order_dev_f_30() {
     }
 }
 #[test]
-fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_30() {
-    // DEV-F-30 (part): checks that a missing target is reported with the command
-    // `rustup target add wasm32-wasip2`; not the other gaps.
+fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_13() {
+    // DEV-F-13: every missing target is named with its own install command.
     let m = Machine::new();
     let root = m.temp.path();
     fs::create_dir(root.join("bin")).unwrap();
@@ -251,11 +250,40 @@ fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_30() {
         ),
     );
     let v = report(m.command().env("WATANE_DEV_TOOLCHAIN", root), 3);
-    assert_eq!(codes(&v), ["env.no_wasm_target"]);
+    assert_eq!(codes(&v), ["env.no_wasm_target", "env.no_wasm_target"]);
     assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip2");
+    assert_eq!(v["errors"][1]["fix"], "rustup target add wasm32-wasip3");
     assert_eq!(v["result"]["toolchain"]["version"], "rustc 9.9.9 (fake)");
     assert_eq!(v["result"]["toolchain"]["wasm32_wasip2"], false);
+    assert_eq!(v["result"]["toolchain"]["wasm32_wasip3"], false);
     assert!(!root.join("cargo-ran").exists());
+}
+#[test]
+fn ac2_doctor_names_wasip3_for_async_mod_dev_f_13() {
+    let m = Machine::new();
+    let root = m.temp.path();
+    let toolchain = root.join("toolchain");
+    fs::create_dir_all(toolchain.join("bin")).unwrap();
+    fs::create_dir_all(toolchain.join("sysroot/lib/rustlib/wasm32-wasip2/lib")).unwrap();
+    script(&toolchain.join("bin/cargo"), "#!/bin/sh\nexit 0\n");
+    script(
+        &toolchain.join("bin/rustc"),
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in\n--print) echo '{}' ;;\n--version) echo 'rustc 9.9.9 (fake)' ;;\nesac\n",
+            toolchain.join("sysroot").display()
+        ),
+    );
+    let dir = root.join("async-mod");
+    watane_dev::template::new_mod(&dir, "async-mod").unwrap();
+    let v = report(
+        m.command()
+            .env("WATANE_DEV_TOOLCHAIN", &toolchain)
+            .args(["--dir", dir.to_str().unwrap()]),
+        3,
+    );
+    assert_eq!(codes(&v), ["env.no_wasm_target"]);
+    assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip3");
+    assert_eq!(v["result"]["toolchain"]["test_target"], "wasm32-wasip3");
 }
 #[test]
 fn ac6_stale_home_is_no_error() {

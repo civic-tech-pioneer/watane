@@ -33,6 +33,30 @@ fn run(dir: &Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
+fn ac4_dev_f_6_async_world_accepts_error_bearing_event_and_collect_outlets() {
+    // DEV-F-6 (part): both outlets use result<_, code>; check and test accept
+    // them on an async 0.2.0 world. The template's no-outlet case is elsewhere.
+    let temp = tempfile::tempdir().unwrap();
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/s452-offers");
+    let dir = temp.path().join("s452-offers");
+    copy_folder(&source, &dir);
+    let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
+    assert!(world.contains("proposed: func(id: string) -> result<_, code>"));
+    assert!(world.contains("collect: func() -> result<list<string>, code>"));
+    fs::create_dir_all(dir.join("tests")).unwrap();
+    fs::write(
+        dir.join("tests/c.json"),
+        json!({"steps":[{"call":"api.bump","returns":1}]}).to_string(),
+    )
+    .unwrap();
+    let (check_code, checked) = in_process::dev(&dir, &["check", "--json"], &[]);
+    assert_eq!(check_code, 0, "{checked}");
+    let (test_code, tested) = run(&dir, json!({"steps":[{"call":"api.bump","returns":1}]}));
+    assert_eq!(test_code, 0, "{tested}");
+}
+
+#[test]
 fn dev_f_48_async_agent_collects_offered_profiles_from_contract_fake() {
     // DEV-F-48 (part): the fake is a bare list and no fake gives an empty list.
     let temp = tempfile::tempdir().unwrap();
