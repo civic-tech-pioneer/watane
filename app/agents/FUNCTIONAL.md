@@ -29,17 +29,17 @@ Hands the host the ChatGPT sign-in, the judge keys and the `claude` program in p
 
 Each scenario is a test (TECHNICAL 11 names the test).
 
-**S54 Sign in with ChatGPT** (APP-F-80). Given the app with a
+**APP-S-54 Sign in with ChatGPT** (APP-F-80). Given the app with a
 stand-in for OpenAI's sign-in, when the participant chooses `Sign in with
 ChatGPT` in Settings, then the browser stand-in is opened at the stand-in
 issuer, the participant's answer arrives on the loopback address, and
 Settings reads `Signed in with ChatGPT` with the plan.
 
-**S57 Sign out** (APP-F-81). Given S54, when the participant chooses `Sign
+**APP-S-57 Sign out** (APP-F-81). Given APP-S-54, when the participant chooses `Sign
 out`, Settings reads `Not signed in` and `<home>/app/accounts/openai.json`
 holds no token (it keeps this install's ChatGPT client, TECHNICAL 19.1).
 
-**S58 A consent for an agent** (APP-F-82). Given a mod that asks to start
+**APP-S-58 A consent for an agent** (APP-F-82). Given a mod that asks to start
 agents in a new folder, when it asks, the consent view reads `Let <mod>
 have agents work in <folder> (<profile>, through <provider>)?` and the
 mod's call has already returned (under `watane:host@0.2.0` the start has
@@ -47,19 +47,19 @@ returned at once with `consent-pending` told once, and finishes when the
 participant answers); when
 the participant denies, nothing is kept and the next ask shows the view again.
 
-**S60 Consents in the details** (APP-F-83, APP-F-84). Given S58 approved,
+**APP-S-60 Consents in the details** (APP-F-83, APP-F-84). Given APP-S-58 approved,
 when the participant opens the details of the mod, then the consent shows
 in the words of its question, and so does the grant to start Claude Code
 in its short words; when they withdraw the consent, it is gone from the
 details and the mod's next ask shows the consent view again.
 
-**S61 Choose `claude`** (APP-F-85). Given a stand-in `claude` that reports
+**APP-S-61 Choose `claude`** (APP-F-85). Given a stand-in `claude` that reports
 a version below the minimum, when the participant chooses it in Settings,
 then Settings says `Claude Code <found> is too old; watane needs <need>
 or later.` and keeps no program; a stand-in at the minimum is kept and
 shown by its path.
 
-**S63 The judge key** (APP-F-86). Given a checked provider
+**APP-S-63 The judge key** (APP-F-86). Given a checked provider
 installed, when the participant opens its details, enters a key and the
 origin `https://judge.example` (a lone trailing `/` is accepted and shown without it; any other path, a query or a fragment is refused), then the origin shows next to the key
 before saving; after saving, the page says `A key is kept for
@@ -68,6 +68,6 @@ shows the same. After the participant withdraws Claude Code, the page
 still shows the kept origin and `Remove key`. The participant can remove the
 key, which removes the section while the grant is withdrawn.
 
-**S66 Remove the provider** (APP-F-86). Given S63 with a key kept, when the
+**APP-S-66 Remove the provider** (APP-F-86). Given APP-S-63 with a key kept, when the
 participant removes the provider, its key file is gone, and a reinstall of the
 same mod shows no key kept.

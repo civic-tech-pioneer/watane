@@ -2,6 +2,12 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-15: scenario ids carry the unit
+
+The human (Merlijn): "We should instead just make sure that these identifiers are not overlapping."
+
+- every scenario id is `NODE-S-<n>` (was `S<n>`), in the contracts only; records keep the old form.
+
 ## 2026-12-14: history out, split check, charter in template form
 
 The human (Merlijn): "every unit (project, subsystem, capability) has its own VISION, governed by its parent's"; "no version history in documents (git holds it)".

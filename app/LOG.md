@@ -2,6 +2,13 @@
 
 Newest entries first. A record: it says why the contracts changed; FUNCTIONAL and TECHNICAL hold the rules.
 
+## 2026-12-15: scenario ids carry the unit
+
+The human (Merlijn): "We should instead just make sure that these identifiers are not overlapping."
+
+- every scenario id is `APP-S-<n>` (was `S<n>`), in the contracts only; records keep the old form.
+- the three scenarios of a managing mod's reads, stops and page opens, named after a build step (`S82 ...`), are APP-S-73 to APP-S-75; pkg's acceptance A2 is cited as PKG-S-2.
+
 ## 2026-12-14: charters (proposal for Merlijn's approval)
 
 The human (Merlijn): "every unit (project, subsystem, capability) has its own VISION, governed by its parent's".

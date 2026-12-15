@@ -39,24 +39,24 @@ Each capability has a charter (`<capability>/VISION.md`) under `VISION.md`: what
 Each scenario is a test (TECHNICAL 11 names the test). Those of one capability are in its
 FUNCTIONAL.
 
-**S1 Empty start** (APP-F-1, APP-F-3, APP-F-4). Given a new home, when the
+**APP-S-1 Empty start** (APP-F-1, APP-F-3, APP-F-4). Given a new home, when the
 app starts, then the library shows no mod entry, the header shows two mark
 words, and `<home>/mods/` holds no mod.
 
-**S2 Install two local mods** (APP-F-12, APP-F-19, APP-F-20). Given the
+**APP-S-2 Install two local mods** (APP-F-12, APP-F-19, APP-F-20). Given the
 built folders `reading-list` and `recommendations` (which calls and
 subscribes to `reading-list`), when the participant chooses both, then the
 consent view lists `reading-list` before `recommendations`, both "local",
 with the grant texts of TECHNICAL.md section 4; and when the participant
 approves, then both appear in the library and in `<home>/mods/`.
 
-**S11 Token** (APP-F-25, APP-F-26, APP-F-27). Given a toolset `reader` with
+**APP-S-11 Token** (APP-F-25, APP-F-26, APP-F-27). Given a toolset `reader` with
 the list tool of `reading-list`, when the participant asks for a token for
 handle `claude`, then an MCP `tools/call` of that tool with that token
 succeeds; and after the participant ends the token, the same call is
 refused as unauthorized.
 
-**S49 The manager looks as drawn** (APP-F-3, APP-F-77, W37). Given
+**APP-S-49 The manager looks as drawn** (APP-F-3, APP-F-77, W37). Given
 `desk` (main), `reading-list` with an offer that asks for a new grant, and
 `recommendations` disabled, then the library shows `3 mods` and three tiles
 in this order: `Desk` marked `Opens at start`, `Reading list` with the

@@ -52,69 +52,69 @@ Opens, focuses and closes a mod's window when another capability asks, and shows
 
 Each scenario is a test (TECHNICAL 11 names the test).
 
-**S6 Hostile page** (APP-F-8, APP-F-9, APP-F-10). Given the installed
+**APP-S-6 Hostile page** (APP-F-8, APP-F-9, APP-F-10). Given the installed
 fixture mod `hostile`, when its page runs its attacks, then no app command
 handler runs for a label `mod-*`, no plugin command succeeds, the test
 listener gets no connection, no new window exists, the window URL stays on
 its origin, and `<home>/mods/` is unchanged.
 
-**S7 Fresh storage** (APP-F-10). Given a mod page that wrote localStorage,
+**APP-S-7 Fresh storage** (APP-F-10). Given a mod page that wrote localStorage,
 when its window closes and opens again, then localStorage is empty.
 
-**S8 Close on disable** (APP-F-11). Given an open mod window, when the
+**APP-S-8 Close on disable** (APP-F-11). Given an open mod window, when the
 participant disables the mod, then the window no longer exists.
 
-**S9 Withdraw a grant** (APP-F-23, J2). Given `recommendations` with its
+**APP-S-9 Withdraw a grant** (APP-F-23, J2). Given `recommendations` with its
 call grant, when the participant withdraws it and adds a book in
 `reading-list`, then the `recommendations` page shows `not granted` with the host's message (`no provider is linked`). With its provider disabled, opening the page shows the host's `disabled or unavailable`; after enabling the provider, the page reads again and clears its error. When the participant gives the grant back in the library, with no consent view, then the page
 shows the book again.
 
-**S10 Remove** (APP-F-24). Given `recommendations`, when the participant
+**APP-S-10 Remove** (APP-F-24). Given `recommendations`, when the participant
 removes it and chooses "delete data", then its folder in `<home>/mods/`
 does not exist; after a new install of the same folder, its state is empty.
 
-**S37 Start in the main mod** (APP-F-62, APP-F-63). Given a home with
+**APP-S-37 Start in the main mod** (APP-F-62, APP-F-63). Given a home with
 `reading-list` and a fixture `desk` whose `mod.toml` has `main = true`,
 installed in that order, when the app restarts, then the window
 `mod-desk` opens and the main window does not. When `desk` is disabled
 and the app restarts, the main window opens on the library.
 
-**S38 Choose and unset** (APP-F-63). Given S37, when the participant
+**APP-S-38 Choose and unset** (APP-F-63). Given APP-S-37, when the participant
 makes `reading-list` main, then `<home>/app/main` holds `reading-list\n`;
 when they unset it, the file is gone; when they remove the main mod, the
 file is gone.
 
-**S39 Menu** (APP-F-64). Given S37 with only `mod-desk` open, when the
+**APP-S-39 Menu** (APP-F-64). Given APP-S-37 with only `mod-desk` open, when the
 participant chooses `Mods…`, then the main window opens on the library;
 when they close `mod-desk` and then the main window, the app quits.
 
-**S40 Connections** (APP-F-66). Given `reading-list` and
+**APP-S-40 Connections** (APP-F-66). Given `reading-list` and
 `recommendations` (which calls and subscribes to it) installed, then the
 details of `recommendations` show `Reading list` under `Uses` and under
 `Adds to`, and those of `reading-list` show `Recommendations` under
 `Used by` and `Extended by`. After the participant withdraws the
 call grant, `Uses` and `Used by` are gone.
 
-**S41 Warn before disable** (APP-F-67). Given S40, when the participant
+**APP-S-41 Warn before disable** (APP-F-67). Given APP-S-40, when the participant
 disables `reading-list`, then the page names `Recommendations` and
 `Cancel` has the focus; Cancel leaves both enabled.
 
-**S42 Settings apart** (APP-F-65). The library, Find and Updates views
+**APP-S-42 Settings apart** (APP-F-65). The library, Find and Updates views
 hold no control of identity, site, backup, agents or machines; Settings
 holds them all.
 
-**S50 Light and dark** (APP-F-76). When the system turns dark, the
+**APP-S-50 Light and dark** (APP-F-76). When the system turns dark, the
 manager's page and tiles turn dark; back to light, they turn light.
 
-**S51 Main through a local program** (APP-F-63). Given a running app with
+**APP-S-51 Main through a local program** (APP-F-63). Given a running app with
 no main mod, when a local program installs `desk` (`main = true`) and the
 participant approves the consent view, which says that `desk` becomes the
 start window, then `desk` is the main mod and the next start opens its
 window. After the participant turns `Opens at start` off, an update of `desk`
 leaves no main mod.
 
-**S52 After install, while checking, while dropping** (APP-F-78,
-APP-F-79). Given S49, when the participant installs `book-club` from
+**APP-S-52 After install, while checking, while dropping** (APP-F-78,
+APP-F-79). Given APP-S-49, when the participant installs `book-club` from
 Find and approves the consent view, then the library shows with
 `Book club` selected and `Book club is installed.` above the tiles. When
 they choose `Check now`, the button reads `Checking…` and cannot be
@@ -122,7 +122,7 @@ chosen until the refresh ends, and then `Checked just now` shows. When
 they drag a folder over the window, `Drop to install` covers it; when
 the drag leaves, it is gone.
 
-**S53 Disable the main mod** (APP-F-67). Given S49, when the participant
+**APP-S-53 Disable the main mod** (APP-F-67). Given APP-S-49, when the participant
 disables `desk`, then the panel `Disable Desk?` says `Until you enable it,
 the manager opens at start.`; when they remove `reading-list` with
 `Delete its data` chosen, the confirming button reads `Remove and delete

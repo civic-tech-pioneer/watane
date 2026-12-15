@@ -37,19 +37,19 @@ Says whether this home holds the identity or is a replica, and gives the machine
 
 Each scenario is a test (TECHNICAL 11 names the test).
 
-**S28 Off by default** (APP-F-50, APP-F-51). Given a new home, when the
+**APP-S-28 Off by default** (APP-F-50, APP-F-51). Given a new home, when the
 app starts, then the machines view says own machines are off, no UDP
 socket is open, and J3's publish works as before. When the participant
 turns them on, the view first shows the text of `node` 7.
 
-**S29 Pair a full machine** (APP-F-52, APP-F-53, APP-F-55). Given the
+**APP-S-29 Pair a full machine** (APP-F-52, APP-F-53, APP-F-55). Given the
 anchor's app with own machines on, when the participant asks for a full
 code and `watane-node join` uses it, then the consent view shows the
 node's short key, the same that the program printed, and "full"; after
 approve, the machines view lists both. When a second machine uses a new
 code and the participant closes the consent view, the list is unchanged.
 
-**S30 Join as light** (APP-F-54, APP-F-50). Given a second app home whose
+**APP-S-30 Join as light** (APP-F-54, APP-F-50). Given a second app home whose
 identity signed nothing, when the participant enters a light code, then
 the question names that identity's fingerprint; after confirm and the
 anchor's approve, the identity view says this home holds no identity,
@@ -57,32 +57,32 @@ anchor's approve, the identity view says this home holds no identity,
 `no_identity`. A home that published is refused with the cause, and its
 key is unchanged.
 
-**S31 Manage machines** (APP-F-55). Given S30, when the participant
+**APP-S-31 Manage machines** (APP-F-55). Given APP-S-30, when the participant
 removes the light machine on the anchor and confirms, then the full
 machine stops serving it; a role change and an expiry of 1 day show in the
 machines view of every machine.
 
-**S32 Relay and DHT** (APP-F-56, APP-F-57). When the participant adds a
+**APP-S-32 Relay and DHT** (APP-F-56, APP-F-57). When the participant adds a
 relay, the consent view shows the relay text; a deny leaves the list
 unchanged, an approve adds it. When the participant turns the DHT on, the
 consent view shows the DHT text; after approve it is on; turning it off
 asks nothing.
 
-**S33 Problems named** (APP-F-58). Given a full machine that serves a
+**APP-S-33 Problems named** (APP-F-58). Given a full machine that serves a
 changed byte, the machines view shows `refused <short key>: <cause>`.
 Given two machines with no path, it shows the cause that names a relay or
 the DHT.
 
-**S34 Results through a machine** (APP-F-59). Given S30 and the full
+**APP-S-34 Results through a machine** (APP-F-59). Given APP-S-30 and the full
 machine holding Ivy's index and Alice's channel, when the light machine
 searches `reading`, then the result names the full machine's short key
 and shows "signature verified"; installing it runs the mod.
 
-**S35 Restore from machines** (APP-F-60). Given a restored identity on a
+**APP-S-35 Restore from machines** (APP-F-60). Given a restored identity on a
 new home that paired the full machine with `replace`, then the identity
 view lists the full machine's hint with its seq; a publish is refused
 until the participant picks it; then the next release has the next seq.
 
-**S36 No outside path** (APP-F-61). The hostile page's calls of every
+**APP-S-36 No outside path** (APP-F-61). The hostile page's calls of every
 command of own machines are refused; no local API route names machines,
 relays or the DHT.

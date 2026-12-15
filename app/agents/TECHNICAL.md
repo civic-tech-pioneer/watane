@@ -542,7 +542,7 @@ the constant, section 10); the browser is replaced by the driver op
 follows the URL with `reqwest`), also only with `driver`; a **fake `claude`**
 for `--version` only (a shell script that prints a version; dev's `fake-claude`
 of dev 18 is used from the real run); and dev's `ScriptedResponses` with its
-judge origin for the judge key (dev 18), for S65.
+judge origin for the judge key (dev 18), for APP-S-65.
 
 | Test | Checks | Oracle |
 |---|---|---|
@@ -552,11 +552,11 @@ judge origin for the judge key (dev 18), for S65.
 | `words::tests` | `words::agent_consent` for each `what`; the two grant rows; `grant_short` of both; the map of `watane_host::judge_origin`'s result to the page line: accepted (a lone trailing `/`, upper case, port 443) and refused (another path, a query, a fragment, userinfo, `http`, trailing dot) origins | literal strings |
 | `consent::tests` | `Agent` takes `Approve` with no withheld and no choice, or `Deny`; `stop` is `WrongAnswer` | the answers submitted |
 | `tests/it/gui_shell.rs` | through the driver's `ask`: an `agent` request of each `what` shows its title and question, hostile folder, origin and function names as text, and no stop button; an install with `agents_via` shows `Uses Claude Code through <provider>.` | `eval` of the consent DOM text |
-| `tests/it/agent.rs` | S54 to S68 | below; S58 and S60 run on the real host with host's fixtures `claude` (copied with a page added) and `claude-front` and host's shell script `fake-claude`, chosen through `claude_binary_pick` |
+| `tests/it/agent.rs` | APP-S-54 to APP-S-68 | below; APP-S-58 and APP-S-60 run on the real host with host's fixtures `claude` (copied with a page added) and `claude-front` and host's shell script `fake-claude`, chosen through `claude_binary_pick` |
 
 Scenarios of `tests/it/agent.rs`:
 
-- **S54 Sign in** (APP-F-80). With the issuer stand-in, a first
+- **APP-S-54 Sign in** (APP-F-80). With the issuer stand-in, a first
   `chatgpt_sign_in` is a registration (the stand-in saw `dynamic_agent_client`,
   `agent_name_hint` and a `urn:uuid:` host id) and ends with the plan of the ID
   token; `openai.json` exists, mode 0600, version 2, holds the tokens, the
@@ -564,40 +564,40 @@ Scenarios of `tests/it/agent.rs`:
   field of `status` holds a token, the client id or the host id. A second
   sign-in sends the issued client id, no registration fields, and keeps the
   host id.
-- **S56 Refresh serialised** (APP-F-80). With an `expires_at` 30 s ahead, eight
+- **APP-S-56 Refresh serialised** (APP-F-80). With an `expires_at` 30 s ahead, eight
   concurrent `openai_token()` calls return the new token and the token endpoint
   saw one refresh request, with the issued client id and `resource`; the file
   holds the rotated refresh token; with the issuer answering `invalid_grant`,
   `tokens` is `null`, the status reads the signed-out line and the call is
   `no-account`.
-- **S57 Sign out** (APP-F-81). After S54, `chatgpt_sign_out` leaves a file
+- **APP-S-57 Sign out** (APP-F-81). After APP-S-54, `chatgpt_sign_out` leaves a file
   with `tokens: null` that keeps the client id and host id; `openai_token()`
   is `no-account`; the host was told once with `Account::OpenAi` (a host test
   double of `Host::account_changed`, host 19.4).
-- **S58 A consent for an agent** (APP-F-82). The words of 19.2 for a workspace,
+- **APP-S-58 A consent for an agent** (APP-F-82). The words of 19.2 for a workspace,
   the account and a toolset, through the host's `Confirm::consent` double with
   the call returning before the view is answered; deny, a closed view and a
   quit answer `Deny` and keep nothing; the same ask shows the view again.
-- **S60 Consents in the details** (APP-F-83, APP-F-84). After S58 approved, the
+- **APP-S-60 Consents in the details** (APP-F-83, APP-F-84). After APP-S-58 approved, the
   details of the mod show the consent line and its switch, and the grant rows
   of section 4 for a mod holding both grants; `consent_withdraw` removes the line,
   the host's list agrees, and the next ask shows the view; the plan of a
   consumer of a Claude Code provider shows `Uses Claude Code through
   <provider>.`.
-- **S61 Too old** (APP-F-85). A stand-in `claude` printing `2.1.294` is refused
+- **APP-S-61 Too old** (APP-F-85). A stand-in `claude` printing `2.1.294` is refused
   with the words of 19.3 and nothing is stored; one printing `2.1.295` is
   stored; `AccountSource::claude_binary()` returns its canonical path.
-- **S62 Not a program** (APP-F-85). A non-executable file, a script that exits
+- **APP-S-62 Not a program** (APP-F-85). A non-executable file, a script that exits
   at once, and a script that sleeps past 5 s each give their words; the
   stored choice does not change.
-- **S63 Judge key** (APP-F-86). The checked provider fixture's details show the
+- **APP-S-63 Judge key** (APP-F-86). The checked provider fixture's details show the
   `Judge key` section with empty fields; the parsed origin line shows under
   the key before saving; a typed `https://Judge.example:443/` and `https://Judge.example:443` each show
   `https://judge.example`, and `https://judge.example/v1` is refused for its path;
   after `Save key` the file exists, 0600, and `judge(<id>)` returns it. After
   withdrawing Claude Code, the page still shows the origin and `Remove key`.
   Removing the key then deletes the file and the section disappears.
-- **S63b Judge key for a declared judge** (APP-F-86). A fixture mod
+- **APP-S-63b Judge key for a declared judge** (APP-F-86). A fixture mod
   that imports `https-stream` (`watane:host@0.1.0`; under 0.2.0 it
   sends with `accounts.send`) but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
@@ -612,24 +612,24 @@ Scenarios of `tests/it/agent.rs`:
   with `account: "judge"` from the same component reaches the scripted judge
   with `Authorization: Bearer <key>`, added by the host; the mod's views
   never hold the key.
-- **S64 Never prefilled** (APP-F-86). A provider whose state and `Http`
+- **APP-S-64 Never prefilled** (APP-F-86). A provider whose state and `Http`
   grants name `https://judge.example` still shows an empty origin field; the
   fixture's page cannot change it (it has no command, section 14).
-- **S65 Removed** (APP-F-86). With a live judge stream against dev's
+- **APP-S-65 Removed** (APP-F-86). With a live judge stream against dev's
   `ScriptedResponses` judge origin, `judge_remove` deletes the file, the host is
   told, the stream ends, and the stand-in counts no further request.
-- **S66 Uninstall** (APP-F-86). `mod_remove` of the provider deletes its key
+- **APP-S-66 Uninstall** (APP-F-86). `mod_remove` of the provider deletes its key
   file before the host call; a reinstall shows `kept` false; a stray file of
   no installed mod is deleted at the next start.
-- **S67 No mod sees it** (APP-F-87). The page of the `claude` fixture of S58
+- **APP-S-67 No mod sees it** (APP-F-87). The page of the `claude` fixture of APP-S-58
   calls `status` and each command of 19.5 through the invoke bridge it can
   reach: each is refused and the driver log records no command under the mod
   window. The hostile fixture's report (section 11) does not call the commands
-  of 19.5. That `Status` holds no token is `accounts::tests` and S54; that no
-  `ModView` holds a judge key is S63 and S63b, and that no driver log entry
-  does is S63. No test checks events, or that the account folder is served at
+  of 19.5. That `Status` holds no token is `accounts::tests` and APP-S-54; that no
+  `ModView` holds a judge key is APP-S-63 and APP-S-63b, and that no driver log entry
+  does is APP-S-63. No test checks events, or that the account folder is served at
   no mod origin or `/api/` route.
-- **S68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
+- **APP-S-68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
   `state`, then with an ID token for another `aud`, then another `nonce`, then
   a grant without `chatgpt.tokens.use.direct`, then `access_denied`, then a
   registration callback with no issued client id, and (after a good sign-in)
@@ -642,12 +642,12 @@ Scenarios of `tests/it/agent.rs`:
 
 | Property | Enforced by | Test |
 |---|---|---|
-| No mod sees a credential | the sign-in, the key and the path are in app files and reach the host only through `AccountSource`, in process; no command returns a token or a key; `Status` and `ModView` hold none; the driver log redacts `key` | S67, `accounts::tests` |
-| A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | S54, S68, `chatgpt::tests` |
-| A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
-| A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
-| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | S65, S66 |
-| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (under 0.2.0 the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
+| No mod sees a credential | the sign-in, the key and the path are in app files and reach the host only through `AccountSource`, in process; no command returns a token or a key; `Status` and `ModView` hold none; the driver log redacts `key` | APP-S-67, `accounts::tests` |
+| A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | APP-S-54, APP-S-68, `chatgpt::tests` |
+| A refresh token is used once | one `Mutex` and a re-read of the file after taking it | APP-S-56 |
+| A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | APP-S-63, APP-S-64, `accounts::tests` |
+| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | APP-S-65, APP-S-66 |
+| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (under 0.2.0 the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | APP-S-58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |
 
 ## Not designed yet

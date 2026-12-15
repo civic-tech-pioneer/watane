@@ -42,20 +42,20 @@ Puts a request of another capability in the consent view (an install plan, a sig
 
 Each scenario is a test (TECHNICAL 11 names the test).
 
-**S2b Withhold a grant** (APP-F-19). Given the plan of S2, when the
+**APP-S-2b Withhold a grant** (APP-F-19). Given the plan of APP-S-2, when the
 participant unchecks the storage grant of `reading-list` and approves, then
 the details of `reading-list` show that grant as not granted.
 
-**S3 Deny** (APP-F-12, APP-F-18). Given an open install request, when the
+**APP-S-3 Deny** (APP-F-12, APP-F-18). Given an open install request, when the
 participant closes the consent view, then the request gets "deny" and
 `<home>/mods/` is unchanged.
 
-**S4 Approve delay** (APP-F-16). Given a consent view that got the focus at
+**APP-S-4 Approve delay** (APP-F-16). Given a consent view that got the focus at
 time t, when approve is clicked at t + 100 ms, then no answer goes out; when
 it is clicked at t + 900 ms, then "approve" goes out.
 
-**S5 Stays above** (APP-F-14). Given an open mod window, when a request
+**APP-S-5 Stays above** (APP-F-14). Given an open mod window, when a request
 arrives, then the consent window is always-on-top, visible on all spaces and
 focused, and the mod window is not always-on-top.
 
-**S70 One plan** (APP-F-88). Given a mod with two providers and a required grant withheld, the consent view names every provider and the affected mods in one request. Withholding an optional grant shows no failure warning.
+**APP-S-70 One plan** (APP-F-88). Given a mod with two providers and a required grant withheld, the consent view names every provider and the affected mods in one request. Withholding an optional grant shows no failure warning.

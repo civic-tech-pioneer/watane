@@ -77,16 +77,16 @@ to loopback and mDNS off (`net/TECHNICAL.md` 7).
 
 | # | Scenario | Requirements |
 |---|---|---|
-| S1 | A node home is opened: `<home>/log/` has a store and no `identity.key`; publish gives `NoIdentity`. An app home opened through node has an identity, as before. | 1, 14 |
-| S2 | With `net` off, the home of J3's Bob, opened through node, follows Alice from her link and installs her mod, and no UDP socket exists. | 2, 3 |
-| S3 | The holder of a home with Alice's channel answers `heads`, `entries` and `fork` with the stored bytes; a package file is given only for a live release it holds. A changed byte of an entry handed to `ingest` is refused and nothing is stored. | 4, 5 |
-| S4 | The server is paired as full with the laptop. Alice publishes on the laptop. The server holds the entry as a kept channel, and its package, within 5 s; its `follows.json` record says `kept` and nothing else. A channel that only the server holds, pulled by the laptop, gives the laptop's `follows.json` no record. | 6, 8 |
-| S5 | While the laptop's dist refreshes from a web host that answers only after a long delay, the server reads `heads` from the laptop within 1 s. | 7 |
-| S6 | The second laptop is paired as light. A search for `reading` gives the hit from the server, marked with the server's short key; it installs it, and the package comes from the server. A hit whose channel the server changed is not shown. | 9, 10 |
-| S7 | The installed mod of S6 has no link location. Alice publishes 0.2.0 on the laptop; the second laptop's next refresh offers it. | 11 |
-| S8 | An app home whose identity signed nothing joins as light: its key file is gone and the device list names it. An app home with one statement is refused, and its key is unchanged. | 12 |
-| S9 | Alice restores her identity on a new home and pairs the server with `replace`. The new home shows the server's own head as a hint; publishing fails until Alice picks it; then the next statement has the next seq. A hint with another id is refused. | 13 |
-| S10 | `watane-node join <code>` prints the server's short key and waits; after the anchor says yes it prints the device list; after a no it exits 1 with `declined`. | 15 |
-| S11 | `watane-node run --relay 127.0.0.1:<p>` runs a relay; two homes with only that relay connect through it. | 16 |
-| S12 | `watane-node dht on` with no answer on its standard input changes nothing; `dht on --yes` prints the consent text and turns it on. | 17 |
-| S13 | A machine sends a bad object to the server (an entry that is not of the channel it claims; net's own tests send changed bytes); `watane-node run` prints one line with the cause and that machine's short key. | 18 |
+| NODE-S-1 | A node home is opened: `<home>/log/` has a store and no `identity.key`; publish gives `NoIdentity`. An app home opened through node has an identity, as before. | 1, 14 |
+| NODE-S-2 | With `net` off, the home of J3's Bob, opened through node, follows Alice from her link and installs her mod, and no UDP socket exists. | 2, 3 |
+| NODE-S-3 | The holder of a home with Alice's channel answers `heads`, `entries` and `fork` with the stored bytes; a package file is given only for a live release it holds. A changed byte of an entry handed to `ingest` is refused and nothing is stored. | 4, 5 |
+| NODE-S-4 | The server is paired as full with the laptop. Alice publishes on the laptop. The server holds the entry as a kept channel, and its package, within 5 s; its `follows.json` record says `kept` and nothing else. A channel that only the server holds, pulled by the laptop, gives the laptop's `follows.json` no record. | 6, 8 |
+| NODE-S-5 | While the laptop's dist refreshes from a web host that answers only after a long delay, the server reads `heads` from the laptop within 1 s. | 7 |
+| NODE-S-6 | The second laptop is paired as light. A search for `reading` gives the hit from the server, marked with the server's short key; it installs it, and the package comes from the server. A hit whose channel the server changed is not shown. | 9, 10 |
+| NODE-S-7 | The installed mod of NODE-S-6 has no link location. Alice publishes 0.2.0 on the laptop; the second laptop's next refresh offers it. | 11 |
+| NODE-S-8 | An app home whose identity signed nothing joins as light: its key file is gone and the device list names it. An app home with one statement is refused, and its key is unchanged. | 12 |
+| NODE-S-9 | Alice restores her identity on a new home and pairs the server with `replace`. The new home shows the server's own head as a hint; publishing fails until Alice picks it; then the next statement has the next seq. A hint with another id is refused. | 13 |
+| NODE-S-10 | `watane-node join <code>` prints the server's short key and waits; after the anchor says yes it prints the device list; after a no it exits 1 with `declined`. | 15 |
+| NODE-S-11 | `watane-node run --relay 127.0.0.1:<p>` runs a relay; two homes with only that relay connect through it. | 16 |
+| NODE-S-12 | `watane-node dht on` with no answer on its standard input changes nothing; `dht on --yes` prints the consent text and turns it on. | 17 |
+| NODE-S-13 | A machine sends a bad object to the server (an entry that is not of the channel it claims; net's own tests send changed bytes); `watane-node run` prints one line with the cause and that machine's short key. | 18 |

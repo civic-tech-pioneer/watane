@@ -855,7 +855,7 @@ link it dialed while it trusted it, until that link closes.
 Realises: – (how each scenario is tested)
 
 - No test reaches the internet. Nodes bind to loopback, with mDNS off and
-  addresses given directly. S11 starts iroh-relay in the test. The DHT
+  addresses given directly. NET-S-11 starts iroh-relay in the test. The DHT
   switch is tested only as "off sends nothing"; a test of the DHT itself is
   `#[ignore]`.
 - `tests/support::MemHoldings` is a holder in memory, filled with entries

@@ -585,7 +585,7 @@ Ivy's index, as `tests/it/find.rs` does.
 | `consent::tests` | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
 | `words::tests` | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
 | `tests/it/gui_shell.rs` | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |
-| `tests/it/manage.rs` | S43 to S48 | below |
+| `tests/it/manage.rs` | APP-S-43 to APP-S-48 | below |
 | `tests/it/j10.rs` | J10 on the real app: the steps of spec/FUNCTIONAL.md J10 with the fixtures above | the window labels the driver reports; the consent DOM text; `<home>/generations/<active-id>/mods/` and `<home>/app/main` read with `std::fs`; Desk's page DOM text |
 
 Scenarios of `tests/it/manage.rs`:
@@ -597,42 +597,42 @@ Scenarios of `tests/it/manage.rs`:
   after give-back the old request reads `denied` and a new request can be
   decided. Notes remains installed throughout the cancellation.
 
-- **S43 Grant words** (APP-F-70). The plan of Desk shows the line
+- **APP-S-43 Grant words** (APP-F-70). The plan of Desk shows the line
   `Manage your mods: ...` of 17.2 with `new`; its details after install
   show it with a switch.
-- **S44 Turn off** (APP-F-74). With `mod-reading-list` open, Desk's page calls
+- **APP-S-44 Turn off** (APP-F-74). With `mod-reading-list` open, Desk's page calls
   `api.disable` with `reading-list`: the window `mod-reading-list` closes and
   Weather's details show `Turned off by Desk (local)`. After a restart the
   notice is gone and Weather is still off.
-- **S45 Install asked** (APP-F-71, 72, 75). Desk asks to install Book
+- **APP-S-45 Install asked** (APP-F-71, 72, 75). Desk asks to install Book
   club's release with Ivy's link: the consent view's first line is `Asked
   by Desk (local), which manages your mods`; a deny leaves `<home>/generations/<active-id>/mods/`
   unchanged and Desk's page shows `denied`; a second ask and an approve
   install it, and Desk's page shows `approved`. A link to a channel this
-  home does not read first asks to read it (S82 Read asked).
-- **S46 Update asked** (APP-F-72). With an update of Book club offered that
+  home does not read first asks to read it (APP-S-73 Read asked).
+- **APP-S-46 Update asked** (APP-F-72). With an update of Book club offered that
   adds no grant, Desk's `request-update` shows the consent view with the
   `Update ... to ...` title and the asked-by line.
-- **S47 Remove with data** (APP-F-73). Desk asks to remove Notes with its
+- **APP-S-47 Remove with data** (APP-F-73). Desk asks to remove Notes with its
   data: the title is `Desk asks to remove Notes and delete its data`, with
   no `Used by` line, because no mod uses Notes; after approve, `<home>/generations/<active-id>/mods/recommendations/` is gone and its state does not
   come back on a reinstall. Desk asks to remove Weather, which Notes uses:
   the `Used by: Notes` line shows; a deny keeps Weather.
-- **S82 Read asked** (host Q30). Desk asks to install a release with the
+- **APP-S-73 Read asked** (host Q30). Desk asks to install a release with the
   link of a channel this home does not read, served by a loopback
   listener: the first consent reads `Desk asks to read <link>`; a deny
   ends `denied` and the listener gets no connection; a second ask, approved
   twice (read, then the install's own consent with the asked-by line),
   installs it, and the channel is then followed.
-- **S82 Stop asks** (host Q32). Desk asks to enable Weather; `Deny and stop
+- **APP-S-74 Stop asks** (host Q32). Desk asks to enable Weather; `Deny and stop
   asks from Desk` ends it `denied`, Desk's `manage` grant reads withdrawn
   in its details, and Desk's next request shows `not_granted`. Withdrawal
   notifies Desk as the details switch does; after give-back, querying
   the original request shows `denied`, and a new request can be approved.
-- **S82 Open page** (host Q31). Desk's `api.open-page` with `reading-list`
+- **APP-S-75 Open page** (host Q31). Desk's `api.open-page` with `reading-list`
   opens the window `mod-reading-list`; with a consent request open it opens
   no window; for a mod with no page it shows `bad_request`.
-- **S48 Enable and grant** (APP-F-71). With Weather off, Desk's
+- **APP-S-48 Enable and grant** (APP-F-71). With Weather off, Desk's
   `request-enable` shows `Desk asks to turn on Weather`; approve enables it.
   With Notes's call grant withdrawn, `request-grant` shows the grant line;
   approve gives it back.
@@ -641,11 +641,11 @@ Scenarios of `tests/it/manage.rs`:
 
 | Property | Enforced by | Test |
 |---|---|---|
-| A manager adds nothing without the participant | every `Ask` goes through the broker; a changed install with `Requester::Mod` asks (host 12.1); a `Manage` or `Read` request takes only `Approve` or `Deny` | S45 to S48, `consent::tests` |
-| The participant sees who asks | `asked_by` and `Manage.asked_by`, from the host's `by`, never from the manager's arguments | S45, `gui_shell` |
-| A manager's install reads no new host without the participant | a `link` of a channel dist does not read waits for an approved `Read` request (17.4); otherwise dist fetches through known bases only | S45, S82 Read asked |
-| A manager cannot open a window over a consent | `OpenPage` opens nothing while `Broker::current` is some | S82 Open page |
-| A manager has no app command | it has no window of its own beyond `mod-<local>`; section 14 holds for it as for any mod | S6 |
+| A manager adds nothing without the participant | every `Ask` goes through the broker; a changed install with `Requester::Mod` asks (host 12.1); a `Manage` or `Read` request takes only `Approve` or `Deny` | APP-S-45 to APP-S-48, `consent::tests` |
+| The participant sees who asks | `asked_by` and `Manage.asked_by`, from the host's `by`, never from the manager's arguments | APP-S-45, `gui_shell` |
+| A manager's install reads no new host without the participant | a `link` of a channel dist does not read waits for an approved `Read` request (17.4); otherwise dist fetches through known bases only | APP-S-45, APP-S-73 Read asked |
+| A manager cannot open a window over a consent | `OpenPage` opens nothing while `Broker::current` is some | APP-S-75 Open page |
+| A manager has no app command | it has no window of its own beyond `mod-<local>`; section 14 holds for it as for any mod | APP-S-6 |
 
 ## Not designed yet
 

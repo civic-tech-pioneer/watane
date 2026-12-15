@@ -51,7 +51,7 @@ url = "2.5"                          # the program: a relay URL, as net's option
 [dev-dependencies]
 tempfile = "3.27"
 serde_json = "1.0"                   # tests read the files of a home (book.json, follows.json)
-tiny_http = "0.12"                   # a web host for S2 and S5, as dist's tests use it
+tiny_http = "0.12"                   # a web host for NODE-S-2 and NODE-S-5, as dist's tests use it
 watane-pkg = { path = "../pkg" }     # tests only: pack Alice's fixture mod, as her own tools would
 ```
 
@@ -506,13 +506,13 @@ Realises: – (the properties node holds; V5)
 
 | Property | Enforced by | Test |
 |---|---|---|
-| A node home cannot sign | `Dist::open_keyless` over `Log::open_keyless`: no key file, every signing path `NoIdentity` (dist 5.12, log 5.5) | S1 |
-| A replica of the app holds no key | the open of 5.6 chooses keyless from the device list; `join` drops the unused key first (5.5) | S8 |
-| Nothing unverified is stored | `net` checks before the holder (NET-F-23); `dist.ingest` and `store_package` verify again (dist 5.12) | S3 |
-| A remote hit is shown only when verified here | 5.4 step 4: its entry is stored by dist | S6 |
-| No net question waits on a web host | the holder methods never take the read lock (dist 5.12) | S5 |
-| No network with net off | `net` makes no socket; node has none (NET-F-3) | S2 |
-| The DHT and relays only on the participant's choice | the consent texts of section 7; the program asks or needs `--yes` | S12 |
+| A node home cannot sign | `Dist::open_keyless` over `Log::open_keyless`: no key file, every signing path `NoIdentity` (dist 5.12, log 5.5) | NODE-S-1 |
+| A replica of the app holds no key | the open of 5.6 chooses keyless from the device list; `join` drops the unused key first (5.5) | NODE-S-8 |
+| Nothing unverified is stored | `net` checks before the holder (NET-F-23); `dist.ingest` and `store_package` verify again (dist 5.12) | NODE-S-3 |
+| A remote hit is shown only when verified here | 5.4 step 4: its entry is stored by dist | NODE-S-6 |
+| No net question waits on a web host | the holder methods never take the read lock (dist 5.12) | NODE-S-5 |
+| No network with net off | `net` makes no socket; node has none (NET-F-3) | NODE-S-2 |
+| The DHT and relays only on the participant's choice | the consent texts of section 7; the program asks or needs `--yes` | NODE-S-12 |
 
 Not protected: another program of the user can read `<home>/net/node.key`
 of a node home and act as that machine (spec T 6). It still cannot sign
@@ -528,8 +528,8 @@ Realises: – (how each scenario is tested)
 - Channels are signed in the test by a keyed `Dist` of another home,
   with an approving `Confirm`; the expected heads, entries and package
   bytes come from that home, not from `watane_node`.
-- S3 calls the `Holdings` methods directly, with no network.
-- S5 uses a `tiny_http` host that answers after a delay longer than the test needs (it uses 4 s, with dist's `entry_timeout` at 3 s, to keep the test short), and times the
+- NODE-S-3 calls the `Holdings` methods directly, with no network.
+- NODE-S-5 uses a `tiny_http` host that answers after a delay longer than the test needs (it uses 4 s, with dist's `entry_timeout` at 3 s, to keep the test short), and times the
   server's `heads` answer.
 - `program.rs` runs `env!("CARGO_BIN_EXE_watane-node")` and reads its
   stdout and exit code; the anchor is a `Node` in the test process, which

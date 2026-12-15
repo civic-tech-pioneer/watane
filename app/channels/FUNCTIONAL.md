@@ -53,31 +53,31 @@ Publishes, follows, finds and fetches releases for the commands and the local AP
 
 Each scenario is a test (TECHNICAL 11 names the test).
 
-**S12 Identity** (APP-F-28, APP-F-30, APP-F-31). Given a new home with the
+**APP-S-12 Identity** (APP-F-28, APP-F-30, APP-F-31). Given a new home with the
 network disabled, when the app starts, then an identity exists. When the
 participant saves a backup and restores it on a second new home, and states
 that the identity never published, then both homes show the same
 fingerprint. When the second home has published, then a restore is refused
 with the cause.
 
-**S13 Publish** (APP-F-32, APP-F-33). Given a packed mod, when a local
+**APP-S-13 Publish** (APP-F-32, APP-F-33). Given a packed mod, when a local
 program sends its bytes in `POST /api/publish`, then the consent view shows
 "release", the slug, the version and the package id; after approve, the
 answer is 200 with the release, the site folder and the link; after deny,
 the answer is 403 with code `refused` and the site folder is unchanged.
 
-**S14 Install from a link** (APP-F-34, APP-F-35, J3). Given Alice's site
+**APP-S-14 Install from a link** (APP-F-34, APP-F-35, J3). Given Alice's site
 folder on a local static server and her link, when Bob enters the link,
 then his consent view shows Alice's profile name, her fingerprint and
 "signature verified"; after approve, the mod runs in Bob's app.
 
-**S15 Tampered file** (APP-F-37, J3). Given Alice's site folder on a local
+**APP-S-15 Tampered file** (APP-F-37, J3). Given Alice's site folder on a local
 static server, when a byte of the package file changes before Bob enters
 the link, then Bob's app shows a cause that names the hash mismatch and
 installs nothing.
 
 
-**S16 Stay up to date without an index** (APP-F-33, APP-F-36, APP-F-37,
+**APP-S-16 Stay up to date without an index** (APP-F-33, APP-F-36, APP-F-37,
 APP-F-39, APP-F-40). Given Carol installed Alice's reading list from a link,
 a refresh installs 0.2.0 with unchanged grants without opening consent and
 keeps her books. A 0.3.0 update requesting network access shows the new
@@ -88,34 +88,34 @@ lists`, signing in consent. Carol's next refresh shows that reason and an
 A different signed statement at an already read position marks both the
 channel and the installed mod as compromised.
 
-**S17 Add an index** (APP-F-38, J4). Given Ivy's site folder, which lists
+**APP-S-17 Add an index** (APP-F-38, J4). Given Ivy's site folder, which lists
 Alice's `reading-list`, and Alice's site folder, each on a local static
 server, when the participant adds Ivy's link as an index, then the find
 view lists Ivy with her name and "1 mod", and no consent view opened.
 
-**S18 Search and install** (APP-F-43, APP-F-45, J4). Given S17, when the
+**APP-S-18 Search and install** (APP-F-43, APP-F-45, J4). Given APP-S-17, when the
 participant searches `reading`, then one result shows `reading-list`, its
 version, Alice's name and fingerprint with "signature verified", and
 "listed by Ivy" with Ivy's note; when the participant installs it and
 approves, then the mod runs and Alice is a followed channel.
 
-**S19 Stale mark** (APP-F-44). Given S17, when Alice's server stops and the
+**APP-S-19 Stale mark** (APP-F-44). Given APP-S-17, when Alice's server stops and the
 participant refreshes, then the result still shows, with "could not check
 since" and the time of the last read that succeeded.
 
-**S20 Compromised result** (APP-F-44). Given S17, when Alice's channel forks,
+**APP-S-20 Compromised result** (APP-F-44). Given APP-S-17, when Alice's channel forks,
 then the result shows "compromised" and has no install button.
 
-**S21 List in my index** (APP-F-46). Given the participant follows Alice,
+**APP-S-21 List in my index** (APP-F-46). Given the participant follows Alice,
 when they list `reading-list` with the note `good for books`, then the
 consent view shows "list", the mod `<Alice key>/reading-list`, Alice's
 location and the note; after approve, the own site folder has the new
 entry; after a later "unlist", another entry.
 
-**S22 No index at first** (APP-F-38, W23). Given a new home, the find view
+**APP-S-22 No index at first** (APP-F-38, W23). Given a new home, the find view
 lists no index and says to add one from a link.
 
-**S23 Pick a provider** (APP-F-41, J5). Given Eve follows Dave, whose
+**APP-S-23 Pick a provider** (APP-F-41, J5). Given Eve follows Dave, whose
 `stats` needs Carol's `ratings`, Carol's site is down, and Eve's index
 lists Frank's `ratings` (same WIT), when Eve installs `stats`, then a pick
 view names Carol's `ratings`, the cause, and one candidate, Frank's; after
@@ -125,17 +125,17 @@ she picks it, the install consent shows `stats` with the line
 Frank (in place of ratings by Carol)`, and Frank is a followed channel. A `Deny` in the
 pick view installs nothing.
 
-**S24 No fit** (APP-F-41). Given S23 with Frank's `ratings` lacking an
+**APP-S-24 No fit** (APP-F-41). Given APP-S-23 with Frank's `ratings` lacking an
 interface that `stats` calls, when Eve installs `stats`, then no pick view
 opens and the error names Carol's `ratings` and says that no mod fits.
 
-**S25 Made from** (APP-F-42). Given Carol's `ratings` names Alice's
+**APP-S-25 Made from** (APP-F-42). Given Carol's `ratings` names Alice's
 `reading-list@0.1.0` as its origin, when Eve installs it, then the consent
 view and the details show `made from` Alice's mod with Alice's name and
 `(the publisher says so)`; Alice's `reading-list` details list `ratings`
 under the mods made from it.
 
-**S26 Publish lists the provider** (APP-F-47). Given `stats` depends on
+**APP-S-26 Publish lists the provider** (APP-F-47). Given `stats` depends on
 Carol's `ratings`, when Dave publishes `stats` with Carol's link in
 `Watane-Provider-Links`, then the consent view asks to sign the release,
 then to list `<Carol>/ratings` with the note `used by stats`; after both
@@ -143,12 +143,12 @@ approves the answer has `providers: [{provider: "<Carol>/ratings", listed:
 true}]`. A `Deny` of the listing keeps the release and gives `listed:
 false`.
 
-**S27 Fetch route** (APP-F-48). Given Carol's site, when `POST /api/fetch`
+**APP-S-27 Fetch route** (APP-F-48). Given Carol's site, when `POST /api/fetch`
 names her `ratings` link, then the answer is the package bytes with the
 headers of `Watane-Release` and `Watane-Package`, no consent view opened,
 and Carol is not a followed channel. A link with no slug is 400; with an
 `Origin` header, 403.
 
-**S71 Saved and replayed** (APP-F-89). Given a configuration saved after a Broker consent, an exact new-home import installs only its approved grants. Importing the same file into a continuing home after a withdrawal asks again. A missing provider pin is shown with a cancel or verified replacement choice; a missing top-level pin is shown with its cause and a cancel choice. Replacing a withdrawn top-level release is not done yet (watane#477).
+**APP-S-71 Saved and replayed** (APP-F-89). Given a configuration saved after a Broker consent, an exact new-home import installs only its approved grants. Importing the same file into a continuing home after a withdrawal asks again. A missing provider pin is shown with a cancel or verified replacement choice; a missing top-level pin is shown with its cause and a cancel choice. Replacing a withdrawn top-level release is not done yet (watane#477).
 
-**S72 Startup offer** (APP-F-89). Given a home started from a pinned release, when its followed channel has a newer release, the app offers it under F-INST-7, and the saved configuration file remains byte-identical.
+**APP-S-72 Startup offer** (APP-F-89). Given a home started from a pinned release, when its followed channel has a newer release, the app offers it under F-INST-7, and the saved configuration file remains byte-identical.

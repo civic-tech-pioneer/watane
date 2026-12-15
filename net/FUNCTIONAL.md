@@ -117,19 +117,19 @@ Each scenario is the test of the requirements it names.
 
 | # | Scenario | Requirements |
 |---|---|---|
-| S1 | Alice opens a new home with net off; a node key exists and no packet leaves the machine. A second open keeps the same key. | 1, 2, 3 |
-| S2 | Alice's laptop (the anchor) gives a code for a full machine. Her server joins with it; the laptop shows the server's short key; Alice confirms. Both hold a list with both machines. | 6, 7, 9 |
-| S3 | A second use of the code, a wrong secret, an expired code, and a "no" are each refused; the list does not change. | 8 |
-| S4 | An unknown node connects to the server. Its `hello` answer holds no participant key; its `heads` is refused with the cause. A request that claims another key in a field changes nothing. | 4, 5, 13, 14 |
-| S5 | Alice publishes on the laptop. The server has the entry and its package within seconds, with the same bytes. A forged hint changes nothing. | 15, 19, 20, 21 |
-| S6 | The server is offline while Alice publishes twice. When it comes back, it catches up. | 18 |
-| S7 | A machine sends an entry with a changed byte, an entry of another author, and a package whose hash does not match. Each is refused, the machine is named and dropped for the session. | 23, 24, 32 |
-| S8 | Alice pairs a second laptop as light. It searches; the hits come from the server, and each is verified. It installs one; the package comes from the server. | 21, 25, 26 |
-| S9 | A node sends entries that nobody asked for; nothing is stored. A request over its byte limit is refused before any work. A light machine's query reaches the server and no third node. | 16, 17, 22 |
-| S10 | Alice removes the second laptop. The server stops serving it. With an expiry of 1 day, a machine that has not reached the anchor for 2 days stops trusting the others. | 10, 11, 12 |
-| S11 | Two machines on different networks with no relay and no DHT fail to connect, and the failure says a relay or the DHT is needed. With the server's relay chosen, they connect. | 27, 28, 29 |
-| S12 | Alice restores her identity on a new laptop, which pairs the server with `replace`. It learns the own head from the server as a hint; nothing is signed until Alice confirms. | 9, 30 |
-| S13 | With net off, J3, J4 and J5 pass unchanged. | 31 |
+| NET-S-1 | Alice opens a new home with net off; a node key exists and no packet leaves the machine. A second open keeps the same key. | 1, 2, 3 |
+| NET-S-2 | Alice's laptop (the anchor) gives a code for a full machine. Her server joins with it; the laptop shows the server's short key; Alice confirms. Both hold a list with both machines. | 6, 7, 9 |
+| NET-S-3 | A second use of the code, a wrong secret, an expired code, and a "no" are each refused; the list does not change. | 8 |
+| NET-S-4 | An unknown node connects to the server. Its `hello` answer holds no participant key; its `heads` is refused with the cause. A request that claims another key in a field changes nothing. | 4, 5, 13, 14 |
+| NET-S-5 | Alice publishes on the laptop. The server has the entry and its package within seconds, with the same bytes. A forged hint changes nothing. | 15, 19, 20, 21 |
+| NET-S-6 | The server is offline while Alice publishes twice. When it comes back, it catches up. | 18 |
+| NET-S-7 | A machine sends an entry with a changed byte, an entry of another author, and a package whose hash does not match. Each is refused, the machine is named and dropped for the session. | 23, 24, 32 |
+| NET-S-8 | Alice pairs a second laptop as light. It searches; the hits come from the server, and each is verified. It installs one; the package comes from the server. | 21, 25, 26 |
+| NET-S-9 | A node sends entries that nobody asked for; nothing is stored. A request over its byte limit is refused before any work. A light machine's query reaches the server and no third node. | 16, 17, 22 |
+| NET-S-10 | Alice removes the second laptop. The server stops serving it. With an expiry of 1 day, a machine that has not reached the anchor for 2 days stops trusting the others. | 10, 11, 12 |
+| NET-S-11 | Two machines on different networks with no relay and no DHT fail to connect, and the failure says a relay or the DHT is needed. With the server's relay chosen, they connect. | 27, 28, 29 |
+| NET-S-12 | Alice restores her identity on a new laptop, which pairs the server with `replace`. It learns the own head from the server as a hint; nothing is signed until Alice confirms. | 9, 30 |
+| NET-S-13 | With net off, J3, J4 and J5 pass unchanged. | 31 |
 
 ## 4. Later
 

@@ -394,7 +394,7 @@ The view is a column of at most 920 px, centred, padding 36 × 24, gap 22:
    chip `You · <n> mods` when APP-F-38 shows it. Then `Add an index`
    (pill button) which shows `#index-link` with `Add` (`#add-index`).
    Under the chips, each failed read in full (`Could not read <index>:
-   <cause>`, APP-F-37) and the skipped rows (S29), in `--muted`.
+   <cause>`, APP-F-37) and the skipped rows (APP-S-29), in `--muted`.
    `#no-index` stays as the hint when no index is chosen.
 3. The count: `<n> mods found`, `1 mod found`, or `No mods found`
    (APP-F-43).
