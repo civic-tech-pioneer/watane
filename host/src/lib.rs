@@ -1126,6 +1126,8 @@ impl Host {
     fn interrupt_calls(&self, identity: &str) {
         self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
+        // Wake a spinning guest before the actor join waits for it to exit.
+        self.engine.increment_epoch();
         self.async_instances.stop(identity);
         let lock = self
             .call_locks
@@ -1136,9 +1138,8 @@ impl Host {
         if let Some(lock) = lock {
             lock.wake();
         }
-        // There is no ticker: an epoch advances only for a person's disable or remove.
-        // Stores of other mods continue from their deadline callback.
-        self.engine.increment_epoch();
+        // There is no ticker: stores of other mods continue from their
+        // deadline callback after this disable or remove epoch advance.
     }
     fn set_grant(
         &self,

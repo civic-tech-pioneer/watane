@@ -346,6 +346,7 @@ pub struct PlanEntry {
     pub package: PackageId, pub release: Option<ReleaseRef>, // None: local
     pub origin: Option<ReleaseRef>,                          // mod.toml [origin] release
     pub change: Change, pub grants: Vec<Grant>, pub new_grants: Vec<Grant>,
+    pub object_methods_without_gone: Vec<String>, // pkg 4.7; consent warning for makers and holders
     pub request_scopes: BTreeMap<String, String>, // proposed signed release or local checked package
     pub installed_request_scopes: BTreeMap<String, String>, // Update: installed release/package; else empty
     pub providers: Vec<LocalName>,
@@ -378,6 +379,8 @@ pub struct MissingProvider {      // also Deserialize
 pub struct InstalledMod {         // also Deserialize; fields as in PlanEntry
     pub local: LocalName, pub identity: String, pub slug: Slug, pub name: String,
     pub summary: String, pub version: Version, pub publisher: Option<PublisherKey>,
+    #[serde(default)]
+    pub object_methods_without_gone: Vec<String>, // pkg 4.7, retained for binds-only plans
     pub package: PackageId, pub release: Option<ReleaseRef>, pub origin: Option<ReleaseRef>,
     pub enabled: bool, pub has_logic: bool, pub page: Option<String>, // URL once served and has ui/
     pub grants: Vec<GrantState>, pub links: Vec<LinkView>, pub error: Option<String>,
@@ -675,6 +678,12 @@ verified pkg 4.2 mark keys, default `[]` for old rows. A change only to marks
 does not add authority and follows F-INST-7's existing update rule; a new
 consent view uses the new verified marks.
 
+`object_methods_without_gone` is the checked pkg 4.7 list kept with each
+installed mod. A binds-only plan uses this saved list instead of re-reading the
+mod. A catalog written before S524 lacks the field and reads it as `[]`, so a
+binds-only plan for such a row shows no object-method warning (R5). No released
+catalog before S524 contained mod-defined objects.
+
 The active catalog file is `generations/<id>/installed.json`; legacy
 `<home>/installed.json` is read only during the one-time 3.1 migration.
 The existing catalog revision is the new-home guard even when the mods array
@@ -728,6 +737,9 @@ identity: the second is an update of the first.
    new catalog generation reads the state that remains. It changes no grant:
    `Storage` stays in `new_grants`, and the app says that the data is kept
    (app 6.3).
+   `PlanEntry.object_methods_without_gone` takes the checked pkg 4.7 list for
+   each supplied maker or holder. For an installed mod included only because
+   its binds change, the entry uses its saved `InstalledMod` list (3.3).
 7. Links, computed over the catalog as it would be after the install
    (installed mods, with plan entries replacing their identities). A grant
    `Call { interface, provider }` or `Subscribe { interface, provider }`
@@ -1245,6 +1257,13 @@ The linker of a mod is built once per registry and kept as an
 | in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
+For a 0.2.0 mod-defined resource in a linked interface, the linker registers
+a run-time host stand-in type for each defining interface and resource name.
+It compares the resource's methods by name and exact signature at the maker's
+link; a mismatch is `no_function`. Resource identity includes the exact
+versioned interface, so a semver-compatible export under another version does
+not bind to the old import (R4).
+
 For 0.2.0, the linker returns a real WIT error from every host-owned import
 that refuses, including a stub, rather than fabricating a success value. The
 `refusal.code` of 19.1 carries the same code the host reports to the task's
@@ -1420,7 +1439,14 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    refused at admission because its end cannot move into the provider's store.
    The link type check compares host resources by their defining host interface and resource
    name, including resources nested in records, variants and lists. A differing resource
-   type is `no_function` at link time. A guest-defined resource still cannot cross a link.
+   type is `no_function` at link time. A resource defined by a mod stays in its maker's store:
+   the host gives another mod a dynamic stand-in, forwards each method to the maker's actor,
+   and returns the answer. An `own` handle moves, and a `borrow` lasts one call. The wire
+   walks records, variants, lists, options and results. The maker's defining interface,
+   resource name and method signatures must match the holder's direct link, else
+   `no_function`. A third mod that receives an object through another interface has no
+   separate comparison of its view of the maker's methods; Wasmtime's dynamic resource
+   checks still apply (R3).
    A4 admits a host resource only as the owned Ok of a provider export's
    top-level `result<session,E>` (with no host resource in E). The host and pkg
    refuse every other resource shape at link admission; the allowed hand-off
@@ -1439,8 +1465,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    Inside one mod's store any payload is fine.
    A pipe carries no host resource: pkg and the host refuse such a linked
    signature at admission (step 4, 19.1). A `session` can move once only as
-   a provider's top-level `result<session,E>` Ok. A `toolset` and a resource
-   defined by a mod never cross a link.
+   a provider's top-level `result<session,E>` Ok. A `toolset` never crosses a
+   link. A linked function that carries a mod-defined object cannot also carry
+   a future, stream or error context: pkg and the host refuse it at admission.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
@@ -1453,6 +1480,20 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    call ends as a cancellation (step 7). A3 builds this generation check and the per-item fence check; A4 builds the fences of host resources. A disable, update or removal of an origin client ends the call of
    every task that carries it and signals each such task (step 7). A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
    consumer after its consent is withdrawn.
+   An object created through a granted nested call remembers that Call grant
+   and the maker's store generation. Withdrawing that grant or disabling, updating or removing
+   the maker rejects new object and object-creating calls and waits for admitted
+   calls to end. Revocation has no time bound while an admitted maker method
+   does not return (R1); it does not disable that maker. Disable, update and
+   removal interrupt the maker and advance its Wasmtime epoch before joining
+   its actor, so a spinning guest can end. A refused method returns `gone` only
+   for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
+   `gone` case. Otherwise it traps the holder's store; its next call starts a
+   new store. A maker's own `not_granted` is an ordinary call error, not an
+   object fence refusal. Dropping the last stand-in outside store teardown
+   waits for the maker's destructor. When a holder's store ends, the host
+   releases its remaining hands and posts those drops to the maker's actor in
+   FIFO order without waiting on the maker's guest code.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
    wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store
@@ -2714,6 +2755,7 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | A logic part has no device access | empty `WasiCtx` (6.5); import check (5.3) | S9, S17 |
 | Call resources stay bounded | memory limiter; depth; state limits (6.2) | S7, runtime |
 | An ungranted import never reaches a provider | link and grant read from the current catalog at each nested call (6.6); stub otherwise | S25 |
+| A holder cannot call a withdrawn object or keep the maker running through its teardown | the relay checks each holder hand and maker generation, fences admitted calls on grant or maker loss, and posts store-teardown drops without waiting for another mod's guest code (6.6 steps 4 to 6) | `tests/it/s524.rs`, `s524_review_fence.rs`, `s524_review_lifetime.rs`, `s524_r2_spin.rs`, `s524_r2_drop.rs` |
 | The caller comes from the transport | `Caller` set by the entry point; `mod:` only by the linker; `/call` refuses unknown fields | S10, hostile |
 | Only the host calls a subscription | `/call` and tools exclude subscription exports (6.6 step 2) | hostile |
 | A page reaches only its own mod | one origin per mod; exact `Origin` on `/call`; CSP; COOP and CORP (8.2, 8.3) | S11, S12 |
@@ -4133,8 +4175,8 @@ of that same identity and end that new session. This availability race gains
 no authority and is accepted (S449 review r2, R2.2). Install already ends
 that mod's hub entries on update (S448 review r3, accepted limit).
 
-Only host resources cross links. A resource a mod defines stays refused in a linked
-interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
+Host resources cross only in the session shape below. A resource a mod defines
+crosses as a dynamic stand-in under 6.6 steps 4 to 6. `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
 forbidden header) are the immediate `result` of the start, as today.
 The host and pkg refuse a linked function with a host resource at any shape

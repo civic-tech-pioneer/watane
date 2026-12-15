@@ -1,0 +1,5 @@
+package mods:adv-s524-spin@0.1.0;
+interface api {
+  spin: async func() -> u32;
+}
+world adv-s524-spin { export api; }

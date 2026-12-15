@@ -439,6 +439,25 @@ impl AsyncInstances {
         }
     }
 
+    /// Store teardown must not wait for guest code in another mod. The maker's
+    /// actor processes this drop in FIFO order with its later commands.
+    fn post_drop_object(&self, maker: &str, epoch: u64, handle: wasmtime::component::ResourceAny) {
+        let sender = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(maker)
+            .map(|actor| actor.sender.clone());
+        if let Some(sender) = sender {
+            let (reply, _completed) = std::sync::mpsc::sync_channel(0);
+            let _ = sender.send(Command::DropObject {
+                epoch,
+                handle,
+                reply,
+            });
+        }
+    }
+
     /// Only a caller that has already built a fenced nested CallFrame may use
     /// this entry. Resource arguments are lowered by the maker actor.
     #[expect(
@@ -1150,10 +1169,6 @@ fn drive(
             }
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
-        // A trapped caller can start a replacement store once its reply
-        // arrives. Complete this store's cleanup before publishing errors.
-        close_relay_hands(&host, &identity, store_epoch);
-        close_owned_v2(&host, &identity);
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
         }
@@ -1164,6 +1179,10 @@ fn drive(
         {
             let _ = reply.send(Err(error.clone()));
         }
+        // Hands are scoped to this store epoch, so a caller that retries after
+        // the trap cannot have its new store's hands removed here.
+        close_relay_hands(&host, &identity, store_epoch);
+        close_owned_v2(&host, &identity);
         // The poisoned store is gone. The next command starts a new instance.
     }
 }
@@ -1192,7 +1211,7 @@ fn close_relay_hands(host: &std::sync::Weak<Host>, identity: &str, epoch: u64) {
         .expect("relay lock poisoned")
         .release_holder(identity, epoch);
     for (maker, epoch, handle) in drops {
-        host.async_instances.drop_object(&maker, epoch, handle);
+        host.async_instances.post_drop_object(&maker, epoch, handle);
     }
 }
 
