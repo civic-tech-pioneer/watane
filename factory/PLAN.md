@@ -62,12 +62,12 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S521: host guard (#763) and its delivery flake (#767)
-Guard slice, allowed while the main line waits on watane#742 ("guards still go in", 2026-12-05). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (fixes the code to the spec it already states).
-1. watane#763 holds: a mod that calls a provider's emit and then never returns (ignoring on-cancel) no longer stalls that provider's other emitting calls or starves its other subscribers, as spec/TECHNICAL.md states for delivery; the adversary's red test from S502 r2 (PR #761) passes, named for the issue.
-2. watane#767 is fixed at its cause or diagnosed: `s466::regress_s502_two_detached_loops_of_one_emitter_deliver_every_event` passes repeated runs on Linux, macOS and Windows CI; the cause is stated in the PR.
-- Touches: `host/src/runtime/call.rs` (Deliveries drain/finish) and the host tests that pin it; no WIT or API change.
-- Protects: *guard*. PR body: `Fixes #763`, `Fixes #767` (or `Refs` with what is open). No other upkeep items join it.
+### S532: watane flakes outside the host (#754 #741 #739 #672 #585 #583 #552 #524)
+Upkeep lane (exempt from the size rule), beside S524. Builder Codex, reviewer Claude. Sketched 2026-12-15 by Deputy Paper, without its own spec-check (fixes tests and code to the spec as written). The host flakes (#767 #730 #727 #721 #645 #427) wait: S524 edits host/.
+1. Each flaky test below passes repeated runs on Linux, macOS and Windows CI, fixed at its cause (in the test or in the code it covers), and the PR states each cause; a test that cannot be fixed in the slice is diagnosed on its issue (`Refs`): #754 dev `pins::ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent`, #741 dev `s446::dev_f_58_s464_harness_runs_page_owned_workflow_offline`, #739 dist `holder::ac6_holder_returns_while_refresh_waits_on_host_dist_f_58`, #672 net `reach::ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine`, #585 app `manage::adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent`, #583 app `gui_shell::ac2_real_catalog_opens_one_window_and_no_page_is_not_found`, #552 and #524 dist `controller_read::tests` (guard first: none is a guard; order as listed).
+2. No test is weakened to pass: a changed timeout or retry says in the PR why the behaviour it checks still holds.
+- Touches: `dev/tests/it/pins.rs`, `dev/tests/it/s446.rs`, `dist/tests/it/holder.rs`, `dist/src/controller_read.rs`, `net/tests/it/reach.rs`, `app/tests/it/manage.rs`, `app/tests/it/gui_shell.rs`, and the code each covers. Must not edit S524's files (`app/src/configuration.rs`, `confirm.rs`, `consent.rs`, `app/ui/consent.js`, `dev/src/bin/fake-watane.rs`, `host/`, `pkg/`); if a cause lies there, diagnose it on the issue instead.
+- Protects: *core* (flakes). PR body: `Fixes #<n>` for each issue fixed, `Refs #<n>` for each only diagnosed.
 
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 done (#525), S432 done (#547): done (2026-12-09).
@@ -109,6 +109,7 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
+- (2026-12-14, Deputy Scissors; needed by S524's merge) S524 r1 R2: an object a maker passes as a parameter into another mod's call has no grant origin, so withdrawing a grant never fences it; only disabling, updating or removing the maker does. Spec 4 does not say which grant such an object was made under. Options: (a) accept and record it in spec/TECHNICAL 4 "Objects across links"; (b) fence it by the grant of the link it crossed (a design change in S524 or a follow-up slice). Recommendation: (b) as a follow-up slice, merging S524 with (a) recorded meanwhile; objects only began crossing links in this slice, so nothing released depends on it. PR #775.
 
 - **Merge spec PR watane#742 (objects cross between mods; V5 V6 approved, F-RUN-5 17 18, F-INST-17, F-MAKE-7 8, TECHNICAL 4 and 6).** Prepared by the sync session; carries no open question. On its merge the deputy numbers the two sketches of `spec/design/objects/SLICES.md` (objects that mods define cross between mods; wasi:http requests and responses move between mods) and copies them here. The agent norm check (F-MAKE-8) and the design guide wait until packaging and distribution work well (the human).
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.

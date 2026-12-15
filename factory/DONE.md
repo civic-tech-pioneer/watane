@@ -958,3 +958,11 @@ Sketched 2026-12-13 by Deputy Scissors. Upkeep lane, *core*: two host runtime bu
 - Constraints: implementation only; no WIT, API or `watane:host@0.2.0` change. Deliberation must not work around #751 by awaiting `run` in `fired()`. A release candidate after rc.9 carrying both fixes follows the merge (Deputy cuts RCs, Q16). PR body: `Fixes #751 #755`.
 - spec-check: not run; the fix brings code to host TECHNICAL as written.
 - Done 2026-12-14 (3cc2ca16, #761): an async export's detached task commits a cross-mod write and later event delivery stays live, including subscribers that emit; a dropped async nested call signals the callee. Builder Codex, reviewer Claude, 4 rounds (1/4, 1/4, 1/2, 0/1); cut at r3 to the one-line drainer fix (option a). Accepted R2.2 R2.3 R3.1 R4.1; R2.1 -> #763; polish -> #764. In flight ~1 day.
+
+### S521: host guard (#763) and its delivery flake (#767)
+Guard slice, allowed while the main line waits on watane#742 ("guards still go in", 2026-12-05). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (fixes the code to the spec it already states).
+1. watane#763 holds: a mod that calls a provider's emit and then never returns (ignoring on-cancel) no longer stalls that provider's other emitting calls or starves its other subscribers, as spec/TECHNICAL.md states for delivery; the adversary's red test from S502 r2 (PR #761) passes, named for the issue.
+2. watane#767 is fixed at its cause or diagnosed: `s466::regress_s502_two_detached_loops_of_one_emitter_deliver_every_event` passes repeated runs on Linux, macOS and Windows CI; the cause is stated in the PR.
+- Touches: `host/src/runtime/call.rs` (Deliveries drain/finish) and the host tests that pin it; no WIT or API change.
+- Protects: *guard*. PR body: `Fixes #763`, `Fixes #767` (or `Refs` with what is open). No other upkeep items join it.
+Done 2026-12-14 (PR #771, auto-merge on r4 approve). Digest: guard: CUT at r3 (stalled: blocking 2,2,1 in the drain scheduling); main's synchronous delivery kept, #763 recorded under spec/TECHNICAL.md 6 Not protected (a held nested emit chain holds its provider's delivery queue); #767 test passes 200/200 at 16 in parallel (Refs, still open). Builder Codex, reviewer Claude; r1 2/8, r2 2/5, r3 1/4, r4 0/1 (user-sim ACCEPTED). Polish P4.1 to #787.

@@ -8,6 +8,65 @@ use watane_host::{Caller, Harness, Host, Limits, LocalName, Mode};
 
 static DETACHED_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// S521 r3: concurrent page emits on a healthy subscriber. On main every emit
+// returned after its subscriber heard it and no event was lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn regress_s521_concurrent_page_emits_are_heard_and_not_dropped() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
+        .unwrap();
+    let source = LocalName::parse("s466-source").unwrap();
+    let listener = LocalName::parse("s466-listener").unwrap();
+    let mut tasks = Vec::new();
+    for worker in 0..16u32 {
+        let host = std::sync::Arc::clone(&host);
+        let (source, listener) = (source.clone(), listener.clone());
+        tasks.push(tokio::spawn(async move {
+            let mut early = 0;
+            for i in 0..40u32 {
+                let value = 1000 + worker * 100 + i;
+                host.call_async(
+                    Caller::Page,
+                    source.clone(),
+                    "api.emit".into(),
+                    json!({"value": value}),
+                )
+                .await
+                .unwrap();
+                let heard = host
+                    .call_async(
+                        Caller::Page,
+                        listener.clone(),
+                        "api.heard".into(),
+                        json!(null),
+                    )
+                    .await
+                    .unwrap();
+                if !heard.as_array().unwrap().contains(&json!(value)) {
+                    early += 1;
+                }
+            }
+            early
+        }));
+    }
+    let mut early = 0;
+    for task in tasks {
+        early += task.await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let heard = host
+        .call_async(Caller::Page, listener, "api.heard".into(), json!(null))
+        .await
+        .unwrap();
+    let heard = heard.as_array().unwrap().len();
+    assert_eq!(
+        (early, heard),
+        (0, 640),
+        "(emits that returned before the subscriber heard them, events the subscriber ever heard)"
+    );
+}
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
