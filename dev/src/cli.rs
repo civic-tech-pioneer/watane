@@ -856,6 +856,11 @@ fn run_in_dir(
             if tested.ok {
                 let links = (|| {
                     let root = dir.canonicalize().map_err(Problem::internal)?;
+                    // Contract fakes may stand in for imports with no local
+                    // provider. Only an added local folder can be linked here.
+                    if deps::read_local(&root)?.is_empty() {
+                        return Ok(());
+                    }
                     let order = deps::local_order(&root)?;
                     for provider in order.iter().filter(|provider| *provider != &root) {
                         if !provider.join("logic.wasm").is_file() {
