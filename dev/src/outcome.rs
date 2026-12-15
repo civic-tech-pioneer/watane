@@ -488,7 +488,8 @@ mod tests {
             | Code::BuildImports
             | Code::Internal => Some(true),
             Code::TestUncovered => Some(false),
-            Code::NewPrebuiltRenamed
+            Code::ModProviderPreviewOnly
+            | Code::NewPrebuiltRenamed
             | Code::NewForkUnavailable
             | Code::NewForkDiffers
             | Code::PublishForkUnavailable
@@ -587,6 +588,7 @@ mod tests {
         TestContractFile,
         TestContract,
         TestUncovered,
+        ModProviderPreviewOnly,
         BuildResolve,
         BuildCompile,
         BuildReadsOutside,
