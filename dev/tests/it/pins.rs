@@ -879,12 +879,16 @@ fn ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent() {
     // The app's consent still decides both.
     fs::write(home.join("fake.json"), r#"{"answer":"decline"}"#).unwrap();
     for command in ["publish", "install"] {
-        let (status, v) = p.run(&[&[command, "--json"][..], &at_home].concat(), None);
+        let (status, v) = watane_dev::api::with_fake_host_status_timeout(|| {
+            p.run(&[&[command, "--json"][..], &at_home].concat(), None)
+        });
         assert_eq!((status, code(&v)), (4, "host.declined"), "{command}: {v}");
     }
     fs::remove_file(home.join("fake.json")).unwrap();
     // publish packs the stage: the generated deps.json and provider WIT, never the lock.
-    let (status, v) = p.run(&[&["publish", "--json"][..], &at_home].concat(), None);
+    let (status, v) = watane_dev::api::with_fake_host_status_timeout(|| {
+        p.run(&[&["publish", "--json"][..], &at_home].concat(), None)
+    });
     assert_eq!(status, 0, "{v}");
     assert_eq!(v["dir"], p.dir.to_str().unwrap());
     let sent = watane_pkg::Package::from_bytes(fs::read(home.join("requests/3-publish")).unwrap())
@@ -898,7 +902,9 @@ fn ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent() {
         "the maker's folder is unchanged"
     );
     // install sends the stage folder.
-    let (status, v) = p.run(&[&["install", "--json"][..], &at_home].concat(), None);
+    let (status, v) = watane_dev::api::with_fake_host_status_timeout(|| {
+        p.run(&[&["install", "--json"][..], &at_home].concat(), None)
+    });
     assert_eq!(status, 0, "{v}");
     let body: Value =
         serde_json::from_slice(&fs::read(home.join("requests/4-install")).unwrap()).unwrap();
