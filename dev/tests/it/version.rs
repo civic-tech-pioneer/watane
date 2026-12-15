@@ -1,4 +1,4 @@
-//! `watane-dev --version` prints `watane-dev <version>` (install TECHNICAL 11 stage 2).
+//! `watane-dev --version` prints `watane-dev <version>` (install TECHNICAL 8.1, INST-F-18).
 use std::process::Command;
 
 #[test]

@@ -24,7 +24,12 @@ foreman_model = "claude-opus-5-5"
 # app/ needs the Mac (window tests); so do sandbox-exec outcomes, which a sketch names itself.
 local_only = "app/"
 
-spec = ["spec/VISION.md", "spec/FUNCTIONAL.md", "spec/TECHNICAL.md"]
 
 # watane's foreman holds the boundary file table (foreman skill, section 3).
 boundaries = "spec/TECHNICAL.md section 6"
+
+# The spec system (plugin spec-adopt, spec-change; references/links.md). Keep each array on one line.
+[spec]
+levels = ["spec/VISION.md", "spec/FUNCTIONAL.md", "spec/TECHNICAL.md"]
+subsystems = ["pkg", "host", "dev", "app", "log", "dist", "net", "node", "install"]
+records = "S[0-9]{3}"

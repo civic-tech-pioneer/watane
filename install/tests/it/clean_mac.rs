@@ -1098,7 +1098,7 @@ fn ac6_two_machine_run_is_documented() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let technical = fs::read_to_string(root.join("TECHNICAL.md")).expect("technical");
     let section = technical
-        .split("### 12.6 Two machines (S55)")
+        .split("### 12.6 Two machines")
         .nth(1)
         .expect("12.6");
     for text in [
@@ -1249,7 +1249,7 @@ fn ac5_two_machine_recovery_and_deadlines_are_documented() {
     let technical = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md"))
         .expect("technical");
     let section = technical
-        .split("### 12.6 Two machines (S55)")
+        .split("### 12.6 Two machines")
         .nth(1)
         .expect("12.6")
         .split("## 13.")
