@@ -63,18 +63,6 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-
-### S541: watane-dev's link check and mismatch texts, cleaned up (upkeep)
-Sketched 2026-12-15 by Deputy Rock: the watane upkeep lane, in `dev` only, beside S524 (which touches `host`, `pkg`, `app` and only `dev/src/bin/fake-watane.rs` in `dev`). Upkeep, so no spec-check and no size rule. Builder Codex, reviewer Claude; no adversary (no boundary of spec/TECHNICAL 6 is touched), user-sim as a maker running `watane-dev test`, `add` and `serve`.
-
-1. #798: the link check of `watane-dev test` checks a provider's current `logic.wasm`, never a stale one, and its provider loop runs once per provider.
-2. #799: `cancel` on a finished run keeps its result; the mismatch fix names `--dir` and the contract steps as the issue says.
-3. #800: the link check names the provider the maker wrote and its fix texts read as the issue's P3.2 to P3.4 and P4.1 to P4.4 say.
-4. #690: a subscription mismatch reaches the maker in `watane-dev test` and `add` in words they can act on, and a conflict is printed on stderr.
-- Touches: `dev/src/` (not `dev/src/bin/fake-watane.rs`), `dev/durable/`, `dev/tests/`, `dev/TECHNICAL.md` and the dev capability specs that own these texts. Interfaces changed: none.
-- Constraints: each issue's own text is its check. An item already fixed on `main` is closed with the commit that fixed it. Behaviour outside these texts and checks stays as it is. The watane flakes stay out (they wait for a failing run with diagnostics).
-- Protects: *polish* (#798 #799 #800), *core* (#690). PR body: `Fixes` for each issue fully done, `Refs` for one done in part.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -193,6 +181,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-15 (Deputy Rock) S541 merged on r2 approve (r1 3/7, r2 0/4; no adversary; user-sim REJECTED once on r2 P2.1, graded polish: #800 P3.4 asked only "not internal"). Pre-existing dev findings #811-#814; r2 polish #815.
 - 2026-12-15 (Deputy Rock) S541 sketched as a dev upkeep slice without a spec-check (upkeep, texts and checks only). Undo: cheap.
 - 2026-12-14 (Deputy Rock, rung 1) S521: #763 is a bug against spec/TECHNICAL.md (events in each subscriber in commit order; a mod ignoring cancellation holds only its own instance), not a Not-protected limit: bounded per-subscriber delivery queues, bound and full-queue rule in host 9.2 (PR #771). Undo: revert the slice.
 - 2026-12-13 (Deputy Scissors) S502 sketched without spec-check: two host bugs against host TECHNICAL 6.6 and the delivery rules as written; no spec edit beyond naming the fix. Undo: spec-check host/ before round 1.
