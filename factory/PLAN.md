@@ -62,12 +62,14 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S521: host guard (#763) and its delivery flake (#767)
-Guard slice, allowed while the main line waits on watane#742 ("guards still go in", 2026-12-05). Builder Codex, reviewer Claude. Sketched 2026-12-14 by Deputy Rock, without its own spec-check (fixes the code to the spec it already states).
-1. watane#763 holds: a mod that calls a provider's emit and then never returns (ignoring on-cancel) no longer stalls that provider's other emitting calls or starves its other subscribers, as spec/TECHNICAL.md states for delivery; the adversary's red test from S502 r2 (PR #761) passes, named for the issue.
-2. watane#767 is fixed at its cause or diagnosed: `s466::regress_s502_two_detached_loops_of_one_emitter_deliver_every_event` passes repeated runs on Linux, macOS and Windows CI; the cause is stated in the PR.
-- Touches: `host/src/runtime/call.rs` (Deliveries drain/finish) and the host tests that pin it; no WIT or API change.
-- Protects: *guard*. PR body: `Fixes #763`, `Fixes #767` (or `Refs` with what is open). No other upkeep items join it.
+### S535: watane-dev answers makers plainly, and changed requirements are re-checked (#757 #784 #782 #690 #684 #756 #669)
+Upkeep lane (exempt from the size rule), beside S524. Builder Codex, reviewer Claude. Sketched 2026-12-15 by Deputy Scissors, without its own spec-check (fixes code and tests to the spec as written). The remaining flakes (#741 #739 #585 #583 #552 #524) are left: S532 found no in-scope fix for them; the host ones wait for S524. #759 (release lint scope) is a security question, not in this slice.
+1. #757: the `dev/durable` "origin ambiguous" path records a terminal result or wakes its waiters with an error, so a waiter that registers late is woken; a test shows it.
+2. #756 and #669: `watane-dev doctor` names each missing build target in its text with the `rustup target add` line for it, and names the target `watane-dev test` needs for the mod's world (`wasm32-wasip3` for a 0.2.0 mod).
+3. #690 and #684: a subscription's `err(conflict)` on the real host leaves a line a maker can read on stderr; `watane-dev add` of a 0.1.0 provider into a 0.2.0 mod does not answer a bare `ok: true` with no imports added; `watane-dev test` names the subscriber mismatch it found (each per the issue); a test names DEV-F-6's async-outlet clause.
+4. #784, #782: each listed id (DEV-F-12, DEV-F-13, DEV-F-21, DEV-F-25, F-RUN-7, F-RUN-10) is checked against its current FUNCTIONAL words, a test names it, and an id with no behaviour behind it is reported on its issue (`Refs`).
+- Touches: `dev/src/` (doctor, durable, add, test), `dev/tests/it/`, and tests elsewhere only to name an id. Must not edit S524's files (`app/src/configuration.rs`, `confirm.rs`, `consent.rs`, `app/ui/consent.js`, `dev/src/bin/fake-watane.rs`, `host/`, `pkg/`); a cause there is reported on the issue instead.
+- Protects: *core*. PR body: `Fixes #<n>` for each issue done, `Refs #<n>` for each done only in part.
 
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 done (#525), S432 done (#547): done (2026-12-09).
@@ -109,6 +111,7 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
+- (2026-12-14, Deputy Scissors; needed by S524's merge) S524 r1 R2: an object a maker passes as a parameter into another mod's call has no grant origin, so withdrawing a grant never fences it; only disabling, updating or removing the maker does. Spec 4 does not say which grant such an object was made under. Options: (a) accept and record it in spec/TECHNICAL 4 "Objects across links"; (b) fence it by the grant of the link it crossed (a design change in S524 or a follow-up slice). Recommendation: (b) as a follow-up slice, merging S524 with (a) recorded meanwhile; objects only began crossing links in this slice, so nothing released depends on it. PR #775.
 
 - **Merge spec PR watane#742 (objects cross between mods; V5 V6 approved, F-RUN-5 17 18, F-INST-17, F-MAKE-7 8, TECHNICAL 4 and 6).** Prepared by the sync session; carries no open question. On its merge the deputy numbers the two sketches of `spec/design/objects/SLICES.md` (objects that mods define cross between mods; wasi:http requests and responses move between mods) and copies them here. The agent norm check (F-MAKE-8) and the design guide wait until packaging and distribution work well (the human).
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.

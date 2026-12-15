@@ -381,6 +381,8 @@ keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 Warning codes (`new.fork_unavailable`,
 `new.fork_differs` and `publish.fork_unavailable` are those of 10.4.2): `new.prebuilt_renamed` (a renamed derivative
 keeps prebuilt logic without `logic/Cargo.toml`; message and fix in 10.2),
+`mod.provider_preview_only` (`add` placed a 0.1.0 provider beside a 0.2.0
+mod for preview; message says its interfaces cannot be imported),
 `publish.provider_unlisted` (the app's
 publish answer has `listed: false` for a provider; message `<key>/<slug> is
 not listed in your channel, so people who install <slug> need a channel or
@@ -502,6 +504,12 @@ so doctor can suggest serving the same mod.
 ```
 `test` runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
+When `.watane-dev.json` records local providers, `test` builds missing local
+provider components and uses the public host plan to check the built
+subscriber against those providers before answering ok. A changed subscriber
+outlet or imported interface that cannot link returns `mod.invalid` (exit 1)
+with a `watane-dev add <provider folder>` fix. A compatible new provider outlet
+still links. Contract fakes without local providers do not enter this check.
 A part that did not run is null. For a prebuilt mod (7.1), `build` and
 `unit` are null; `check` and `contract` run as usual. `build`, `unit` and
 `contract` are null for a mod with no logic part. `not_run` counts the tests after a test that
@@ -563,15 +571,19 @@ that is not an error. When `stopped` is true, `next` is
 
 **doctor**
 ```json
-{"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true},
+{"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true, "wasm32_wasip3": true, "test_target": "wasm32-wasip3"},
  "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.157", "wit-bindgen 0.63.0"], "crates": 34},
  "watane": "/abs/watane",
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
 ```
 A missing part is null and adds its error; a missing `fake_claude` is null and adds the warning `preview.fake_claude_missing`, never an error. A discovered toolchain without
-its Wasm target remains an object with `wasm32_wasip2: false` and adds
+its Wasm target remains an object with the relevant target field false and adds
 `env.no_wasm_target`; discovery still reads its version and never runs cargo.
+`wasm32_wasip2` and `wasm32_wasip3` report both installed targets. `test_target`
+names the guest target for this mod; outside a mod folder doctor assumes the
+0.2.0 world made by `new`. A missing wasip3 is an error only when that world
+needs it. Each missing required target gets its own `rustup target add` fix.
 `doctor` reports every gap, not only the first. A home host that does not
 run is no error. `running` requires a readable `run.json` and a status
 answer with `watane: 1` within 2 seconds; `app` is that answer's boolean.
@@ -624,6 +636,10 @@ the `add` text, plus ` Contract tests use a fake of it (see AGENTS.md).`
  "subscriptions": ["export mods:a/changes@0.1.0;"]}
 ```
 `next`: `Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir <canonical mod folder>`; `add --release` adds `; contract tests use a fake of it, see AGENTS.md` inside the parentheses.
+When a 0.1.0 provider is added beside a 0.2.0 mod, `wit_dir` is absent and
+`imports` and `subscriptions` are empty. The result has a
+`mod.provider_preview_only` warning: the provider runs beside the mod in
+preview but its interfaces cannot be imported. `next` explains that limit.
 
 **install**
 ```json
