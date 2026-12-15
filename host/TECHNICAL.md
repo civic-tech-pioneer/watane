@@ -1410,6 +1410,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    instead of the value, and nothing of the transaction is written. An async export may
    go on working after it returns; its later writes belong to a new transaction that
    commits only at `state.commit` (7). The events of a commit follow it (9).
+   S502: a commit made after the root call returned starts its own delivery
+   drain off the guest actor thread. The finished call's job remains the
+   ordering context, with the emitter's usual delivery order (9.2).
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
@@ -1474,13 +1477,18 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
+   S502's admitted nested-call regression observes both answers promptly when
+   its caller drops the import. A cancelled callee and its spawned tasks share
+   the cancelled group and cannot write state. The caller can arrange cleanup;
+   a later independent call of the callee can release its state (attitudes#137, S507).
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
    A callee that honours the signal ends its turn, so dropping a caller's call ends the
    turn for every mod that honours it. The agentic-harness kernel must honour it; A5's
    fakes and contract tests check that a mod's turn ends on the signal. A callee that
-   ignores it runs until it returns, holding only its own instance; the backstop is the
+   ignores it runs until it returns, holding its own instance and potentially a
+   nested emit chain's provider delivery queues (spec 6, Not protected); the backstop is the
    person's disable or removal, which drops the mod's store and every task of the mod
    (spec 6, Not protected). The host never traps or drops a store for a cancellation
    (6.7, rule 3). A3 builds the signal and proves it on 51.0.1.
@@ -1507,10 +1515,16 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
-   array of byte numbers. The `/channel` reply naming a future handle reaches the
-   page before any `future` message for that handle, including on a completed run's
+   array of byte numbers. The `/channel` reply naming a future or stream handle reaches the
+   page before any `future`, `stream` or `stream-end` message for that handle, including on a completed run's
    rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
+
+   Known limit (S487 review R1.1): a stream stopped between its call's return and
+   the reply can leave the page with a named handle but no `stream-end` until the
+   connection closes. Known limit (S487 review R1.3): if a later element of a
+   compound result fails, an earlier stream may run without a reply naming its
+   handle until the provider or page connection ends.
 
    For `reader-stream`, `attach` takes the live connection of the executing
    mod's own page from the transport. The page adapter accepts an attachment
@@ -1567,7 +1581,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    stays pending. The host fails the task's call for its caller with the exact
    refusal code, applies the rollback, signal, close, abort and later-import
    fence of rule 1, and propagates that code through each nested caller.
-   The pending task holds only its own instance (spec 6, Not protected).
+   The pending task holds its own instance and, for a nested emit chain, can
+   hold its providers' delivery queues (spec 6, Not protected).
 3. No refusal and no cancellation traps the task or drops its store, whatever
    another mod does. The host still runs that mod for its other calls; the
    same instance serves its other tasks and a later
@@ -1587,7 +1602,7 @@ mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `co
 
 > 0.2.0: `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4. `https-stream` remains for 0.1.0 compatibility only.
 
-For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks a live `Http` exact-host grant or separate `HttpAny` grant and HTTPS destination (19.4). The `HttpAny` path rejects local names and addresses using the full 6.14 predicate: resolve once, refuse all answers if any is local, and dial only a checked answer without another resolution. TLS and HTTP authority use the original URL host. A preview uses only a scoped fake and cannot take this path to a real transport. Named-host behavior is unchanged. The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
+For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks a live `Http` exact-host grant or separate `HttpAny` grant and HTTPS destination (19.4). A mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection` on either granted direct path; account-bound requests refuse them (19.4). The `HttpAny` path rejects local names and addresses using the full 6.14 predicate: resolve once, refuse all answers if any is local, and dial only a checked answer without another resolution. TLS and HTTP authority use the original URL host. A preview uses only a scoped fake and cannot take this path to a real transport. Named-host behavior is unchanged. The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -2308,7 +2323,15 @@ The host awaits the subscriber's task before a delivery or collect counts as
 done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
 this prevents a subscription that emits to the same emitter from forming a
-wait cycle (S434 2.2).
+wait cycle (S434 2.2). S502: a detached task's commit after its root call has
+finished is queued to a background drainer for its emitter. At most one such
+thread runs per emitter. A background drainer takes any ready queue head,
+regardless of emitter or job, and waits when no head is ready or a subscriber
+does not return. It preserves commit order and has no delivery timeout.
+The detached work shares its root job's 256-delivery cap (6.6 step 6). A drainer
+that fails to start leaves its queue waiting for a later detached commit; a host
+panic in a drainer can poison the pending lock or leave an emitter active, so
+that emitter's queue stays stuck until a restart (R2.3, R3.1).
 
 ### 9.3 Page bus
 
@@ -2787,7 +2810,7 @@ no script, and by design (19.9) a request without `account: "openai"` to
 `api.openai.com` still goes to the real host, with no token; the response
 headers `openai-organization`, `openai-project` and `set-cookie` of
 `api.openai.com` reach the mod (account identifiers, not credentials; a mod
-cannot send `Authorization` or `Cookie`; the fix, if ever: drop them in
+cannot send `Authorization` or `Cookie` on `https-stream`; the fix, if ever: drop them in
 `head_item`); extra request headers on `POST /v1/responses` pass (the host
 sends only the checked route; an allow list would close it); a request body can
 start OpenAI work that outlives the stream (plan usage); underscore header names
@@ -4155,7 +4178,7 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
 | Restart | streams are memory only; old ids are `unknown-stream` |
 | Byte budgets | queued items (in flight and kept by a deferral), and the close reserve and kept input of each open ask or check (19.3 step 5), count against the host's budget of 512 MiB in all, 128 MiB per origin client (the consumer's 32 streams × 4 MiB), and 16 MiB per page connection. A `push` that would pass the origin client's or the host's budget fails `full`, as the in-flight limit does; its `ready` then waits until the stream is below half and the budget that refused it has room for the refused push again (Q44). A page connection past its 16 MiB ends; its streams end `lagging` |
-| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`) |
+| Limits | 32 open streams per consumer (`streams.open` and a host start past it fail `full`); 4 MiB per item (`too-large`); 4 `claude` processes per origin client, 8 in all (a start past it ends `failed("too many claude processes")`). Not protected (S487 review R1.2): a descendant that escapes the process group with `setsid` and holds stdout can retain a reader thread after the leader exits; the quota counts `claude` processes. `setsid` and shells are on the launch deny list (19.3) |
 
 A deferral is how a consumer says "not now" without losing order: the
 consumer's call returns `defer`, the host holds the batch, the consumer calls
@@ -4713,9 +4736,9 @@ checks of the table above are made at the call.
 
 ### 19.4 HTTPS streams and accounts (H3)
 
-> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
+> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
 
-S481: `HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the forbidden headers and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
+S481: `HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
 
 For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
 
@@ -5029,6 +5052,19 @@ change can falsify stay, as the fences of 6.6 step 6, made where the effect land
 **Not protected:** a shared workflow owner checks `id-reused` before verifying
 the timer origin. A different origin through the same middle mod can test input
 guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
+
+**Not protected (S489 review R1.1, #645):** a nested provider trap during durable
+replay can leave the caller's refused import parked, so a later call to the same
+instance may wait without a bound: after `answer_or_park` parks the import,
+`AsyncInstances::answer_blocking` waits at `blocking_recv` with no deadline.
+The host keeps that instance and its other work under 6.7 and 19.8. A fix
+waits for Wasmtime per-task cancellation; dropping the store would also stop
+unrelated work on that instance.
+
+**Not protected (S489 review R1.2):** `watane-durable` assumes one live `run`
+future per key. A mod that starts two can drop one and clear the other's
+in-memory active marker. The host driver runs one firing per due row.
+
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller
@@ -5130,8 +5166,12 @@ firing in progress is never armed again (`enable` reloads the rows; one firing
 per row due), and a row that a reload skipped for that reason is armed when the
 firing ends. A firing that finds its mod disabled or updated while it waited
 keeps its row, and `enable`, an update or the next load arms it; it is no
-failure. The origin client of the rows a chain writes is checked again at the
-depth-0 commit, by identity and install generation, inside the write
+failure. An async firing consumes its starting row at its first committed
+segment. If that segment also commits an immediate replacement for the same
+id, the later success or trap of the export leaves the replacement row armed,
+even when its due millisecond equals the starting row's. The origin client of
+the rows a chain writes is checked again at the depth-0 commit, by identity
+and install generation, inside the write
 transaction of the rows (after `begin_write`, reading the catalog for a
 moment; the catalog lock is not held across the commit or its fsync).
 `remove` changes the catalog before it opens the write transaction of its

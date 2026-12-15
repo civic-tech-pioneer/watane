@@ -1,16 +1,15 @@
 # log: functional specification
 
 What `log` does, free of implementation. `TECHNICAL.md` says how. Ids in
-`Traces:` refer to `spec/FUNCTIONAL.md`.
+`Traces:` refer to `spec/FUNCTIONAL.md`. `log` uses the project's terms identity and
+channel (`spec/FUNCTIONAL.md`) as they are; a preview has no identity (W5).
 
 ## Terms
 
 | Term | Meaning |
 |---|---|
-| identity | The key pair of the participant. `log` holds one for each directory. |
 | entry | One signed statement: author, position, link to the previous entry, time, kind, body, signature. |
 | position | The sequence number of an entry in its channel. The first entry has position 0. |
-| channel | The entries of one author, in position order. Each entry links to the entry before it. |
 | own channel | The channel of the identity of the directory. |
 | head | The stored entry with the highest position of a channel. |
 | gap | A given entry that does not directly follow the head, so it cannot be checked yet. |
@@ -19,66 +18,58 @@ What `log` does, free of implementation. `TECHNICAL.md` says how. Ids in
 | backup | The secret key, encrypted with a key that comes from a passphrase. |
 | caller | The subsystem that uses `log`: `dist` (all functions) and `host` (reading entries). |
 
-## Steps 1 and 2
+## Requirements
 
-`log` has no function in steps 1 and 2. A preview has no identity (W5).
+### Identity (serves V4, V5)
 
-## Step 3: Publish
-
-### Identity
-
-- **LOG-F-1** When the caller opens a directory that holds no identity, `log` shall create a new identity on the device, with no network. Traces: F-APP-2, J3.
+- **LOG-F-1** When the caller opens a directory that holds no identity, `log` must create a new identity on the device, with no network. Traces: F-APP-2, J3.
 - **LOG-F-2** In an app home `log` keeps the seed in a file only the user can read. The log API exports the seed only in an encrypted backup. The participant can provision their own seed for the isolated release operation in LOG-F-28. That operation handles the supplied seed in memory and never exports it. Traces: F-APP-2, F-APP-6, F-PUB-10.
-- **LOG-F-3** If the key file or its directory is open to other users, or the key file is not a plain file of the right length, then `log` shall refuse to open, change nothing, and name the path and the cause. Traces: F-QUAL-3.
-- **LOG-F-4** `log` shall give each public key exactly one text form and one short form for display, and shall refuse every other text as a key. Traces: F-INST-1, F-APP-5, F-PUB-6.
+- **LOG-F-3** If the key file or its directory is open to other users, or the key file is not a plain file of the right length, then `log` must refuse to open, change nothing, and name the path and the cause. Traces: F-QUAL-3.
+- **LOG-F-4** `log` must give each public key exactly one text form and one short form for display, and must refuse every other text as a key. Traces: F-INST-1, F-APP-5, F-PUB-6.
 
-### Backup
+### Backup (serves V1, V4)
 
-- **LOG-F-5** When the caller asks for a backup with a passphrase, `log` shall give the backup of the identity, encrypted with a key that it derives from the passphrase. If the passphrase is empty, then `log` shall refuse. Traces: F-APP-6.
-- **LOG-F-6** When the caller restores a backup with its passphrase, `log` shall make the identity of the backup the identity of the directory. If the current identity has an entry in its own channel, then `log` shall refuse and keep the current identity. Traces: F-APP-6.
-- **LOG-F-7** If a backup is damaged, has an unknown format, or the passphrase is wrong, then `log` shall refuse the restore, name the cause, and change nothing. Traces: F-APP-6, F-QUAL-3.
-- **LOG-F-8** After a restore, `log` shall add no entry to the own channel until the caller confirms that `log` holds the newest entry of that channel. Traces: F-APP-6, F-PUB-7.
+- **LOG-F-5** When the caller asks for a backup with a passphrase, `log` must give the backup of the identity, encrypted with a key that it derives from the passphrase. If the passphrase is empty, then `log` must refuse. Traces: F-APP-6.
+- **LOG-F-6** When the caller restores a backup with its passphrase, `log` must make the identity of the backup the identity of the directory. If the current identity has an entry in its own channel, then `log` must refuse and keep the current identity. Traces: F-APP-6.
+- **LOG-F-7** If a backup is damaged, has an unknown format, or the passphrase is wrong, then `log` must refuse the restore, name the cause, and change nothing. Traces: F-APP-6, F-QUAL-3.
+- **LOG-F-8** After a restore, `log` must add no entry to the own channel until the caller confirms that `log` holds the newest entry of that channel. Traces: F-APP-6, F-PUB-7.
 
-### Entries
+### Entries (serves V2, V5)
 
-- **LOG-F-9** When the caller appends a kind and a body, `log` shall sign an entry with the identity, at the next position of the own channel, linked to the head, and store it. Traces: F-PUB-1, F-PUB-2, J3.
+- **LOG-F-9** When the caller appends a kind and a body, `log` must sign an entry with the identity, at the next position of the own channel, linked to the head, and store it. Traces: F-PUB-1, F-PUB-2, J3.
 - **LOG-F-10** The signing operations are appending an own-channel statement, the reserved release operation in LOG-F-28, and the fixed-domain app-confirmed signing operations for mod messages and saved configurations. Traces: F-AGENT-4, F-PUB-10, F-CONF-1.
 - **LOG-F-28** The isolated release operation signs only the exact reserved `release` entry at the next position of the verified own channel, using the enrolled identity. It refuses a mismatched identity or predecessor and gives the same canonical signed bytes on retry of the same reservation. Traces: F-PUB-2, F-PUB-7, F-PUB-10.
-- **LOG-F-11** `log` shall encode each entry in exactly one way, so that each entry has one byte form and one id. Traces: F-PUB-2, F-PUB-3.
-- **LOG-F-12** When the caller gives the bytes of an entry, `log` shall accept them only if the encoding, the limits and the signature pass one strict rule. Else it shall refuse them and name the first failed check. Traces: F-INST-6, F-PUB-6, F-QUAL-3, J3.
-- **LOG-F-13** `log` shall treat the body as opaque bytes and the kind as a short name. It shall not read their meaning. Traces: F-PUB-2.
+- **LOG-F-11** `log` must encode each entry in exactly one way, so that each entry has one byte form and one id. Traces: F-PUB-2, F-PUB-3.
+- **LOG-F-12** When the caller gives the bytes of an entry, `log` must accept them only if the encoding, the limits and the signature pass one strict rule. Else it must refuse them and name the first failed check. Traces: F-INST-6, F-PUB-6, F-QUAL-3, J3.
+- **LOG-F-13** `log` must treat the body as opaque bytes and the kind as a short name. It must not read their meaning. Traces: F-PUB-2.
 
-### Channels
+### Channels (serves V5, V6)
 
-- **LOG-F-14** When the caller gives entries of one author, `log` shall store, in position order, each entry that directly follows the stored head of that channel. Traces: F-PUB-6, J3.
-- **LOG-F-15** If a given entry does not directly follow the stored head, then `log` shall keep it out and report the lowest position that it kept out. Traces: F-PUB-6.
-- **LOG-F-16** If `log` holds or receives two validly signed entries of one author that cannot both be in one chain, then `log` shall mark the channel compromised, keep both entries as proof, and store no further entry of that channel. Traces: F-PUB-7, J4.
-- **LOG-F-17** While the own channel is compromised, `log` shall refuse each append. Traces: F-PUB-7.
-- **LOG-F-18** `log` shall never change or delete a stored entry or a fork proof. Traces: F-PUB-2.
-- **LOG-F-19** `log` shall give the entries of a channel from a position, in order and as their exact signed bytes, and the head and the status of a channel. Traces: F-PUB-3, F-PUB-6, F-FIND-4.
-- **LOG-F-20** If a stored entry fails the strict rule when `log` reads it, then `log` shall fail that read, change nothing, and name the cause. Traces: F-QUAL-3.
-- **LOG-F-21** `log` shall do every function with no network. Traces: F-QUAL-1.
+- **LOG-F-14** When the caller gives entries of one author, `log` must store, in position order, each entry that directly follows the stored head of that channel. Traces: F-PUB-6, J3.
+- **LOG-F-15** If a given entry does not directly follow the stored head, then `log` must keep it out and report the lowest position that it kept out. Traces: F-PUB-6.
+- **LOG-F-16** If `log` holds or receives two validly signed entries of one author that cannot both be in one chain, then `log` must mark the channel compromised, keep both entries as proof, and store no further entry of that channel. Traces: F-PUB-7, J4.
+- **LOG-F-17** While the own channel is compromised, `log` must refuse each append. Traces: F-PUB-7.
+- **LOG-F-18** `log` must never change or delete a stored entry or a fork proof. Traces: F-PUB-2.
+- **LOG-F-19** `log` must give the entries of a channel from a position, in order and as their exact signed bytes, and the head and the status of a channel. Traces: F-PUB-3, F-PUB-6, F-FIND-4.
+- **LOG-F-20** If a stored entry fails the strict rule when `log` reads it, then `log` must fail that read, change nothing, and name the cause. Traces: F-QUAL-3.
+- **LOG-F-21** `log` must do every function with no network. Traces: F-QUAL-1.
 
-## Step 4: Find
-
-No new function. `dist` reads the status of each channel that an index
-names (F-FIND-4) and reports a compromised one (J4) through LOG-F-16 and
-LOG-F-19. New statement kinds of an index (W15) need no change in `log`.
-
-## Step 8: Own machines
+### A home with no identity (serves V1, V4)
 
 A replica among the participant's own machines holds no identity (spec
 W33, F-OWN-3).
 
-- **LOG-F-22** When the caller opens a directory with no identity, `log` shall create no key, and shall read, verify and store channels as with an identity. Traces: F-OWN-3, J8.
-- **LOG-F-23** If a directory opened with no identity holds a key file, then `log` shall refuse the open, name the file, and leave it unchanged. Traces: F-OWN-3, F-QUAL-3.
-- **LOG-F-24** While `log` holds no identity, it shall refuse each signature, backup and restore, and name the cause. Traces: F-OWN-3, W33.
-- **LOG-F-25** When the caller deletes an identity that signed no entry, `log` shall remove its key, and hold no identity from then on. If the identity signed an entry, a P17 message or a configuration, then `log` shall refuse and keep it. Traces: F-OWN-3, F-PUB-7.
-- **LOG-F-26** `log` shall list the authors of every stored channel. Traces: F-OWN-4.
+- **LOG-F-22** When the caller opens a directory with no identity, `log` must create no key, and must read, verify and store channels as with an identity. Traces: F-OWN-3, J8.
+- **LOG-F-23** If a directory opened with no identity holds a key file, then `log` must refuse the open, name the file, and leave it unchanged. Traces: F-OWN-3, F-QUAL-3.
+- **LOG-F-24** While `log` holds no identity, it must refuse each signature, backup and restore, and name the cause. Traces: F-OWN-3, W33.
+- **LOG-F-25** When the caller deletes an identity that signed no entry, `log` must remove its key, and hold no identity from then on. If the identity signed an entry, a mod-signing message or a configuration, then `log` must refuse and keep it. Traces: F-OWN-3, F-PUB-7.
+- **LOG-F-26** `log` must list the authors of every stored channel. Traces: F-OWN-4.
 
-- **LOG-F-27** log shall sign and verify opaque configuration bytes in a domain distinct from statements and mod signatures, and remember that this identity signed. A changed signature or foreign expected identity is refused. Traces: F-CONF-1, F-CONF-3.
+### Configuration signatures (serves V1, V5)
 
-## Acceptance scenarios
+- **LOG-F-27** log must sign and verify opaque configuration bytes in a domain distinct from statements and mod signatures, and remember that this identity signed. A changed signature or foreign expected identity is refused. Traces: F-CONF-1, F-CONF-3.
+
+## Scenarios
 
 Each scenario is one test. "A fresh directory" is an empty temporary
 directory.
@@ -92,7 +83,7 @@ directory.
 - **S5** (LOG-F-4) Given the RFC 8032 test 1 secret key in the key file, when the caller opens, then the public key equals the RFC 8032 test 1 public key, and its text equals the z-base-32 form that the test's own encoder gives.
 - **S6** (LOG-F-4) Given a key text of 51 or 53 characters, with an upper-case letter, with a letter outside the alphabet, with non-zero unused bits, or of a small-order point, when the caller parses it, then the parse fails.
 
-### Backup
+### Backup (serves V1, V4)
 
 - **S7** (LOG-F-5, LOG-F-6) Given an identity with a backup made with passphrase "correct horse", when the caller opens a fresh directory and restores the backup there with that passphrase, then that directory has the same public key, also after a reopen.
 - **S8** (LOG-F-5) Given an identity, when the caller asks for a backup with the empty passphrase, then it fails with "empty passphrase".
@@ -123,7 +114,7 @@ directory.
 - **S27** (LOG-F-14) Given two handles on one directory in two threads that each append 50 entries, then the own channel has positions 0 to 99 with no gap and a valid chain.
 - **S28** (LOG-F-14 to LOG-F-16) Given random sequences of ingest calls of valid entries, gaps, duplicates and forks, then the head, the stored entries and the status equal those of the test's own model of a chain.
 
-### No identity (step 8)
+### No identity
 
 - **S29** (LOG-F-22) Given a fresh directory, when the caller opens it with no identity, then it has mode 0700, a store and no key file; entries 0 to 2 of another author ingest and read back with the same bytes.
 - **S30** (LOG-F-23) Given a directory with a key file, when the caller opens it with no identity, then the open fails and names the key file, whose bytes and mode are unchanged.
@@ -134,6 +125,6 @@ directory.
 - **S34** (LOG-F-27) Given the RFC 8032 seed, signing the 4.4 configuration vector gives its stated bytes; flipping one bit of body or signature refuses verification, and a foreign expected identity is named.
 - **S35** (LOG-F-27) Given an empty or over-1-MiB body or a keyless home, signing refuses. After a successful configuration signature, `drop_identity` and replacing that identity refuse `IdentityInUse` after reopen.
 
-### Reserved release (S425)
+### Reserved release
 
 - **S36** (LOG-F-28) Given a disposable seed, its expected public key and a verified predecessor, signing the same reserved `release` twice gives the same canonical bytes. The independent entry oracle verifies author, kind, sequence, predecessor, timestamp and body. A substituted key, sequence or predecessor is refused without signed bytes or a file change.

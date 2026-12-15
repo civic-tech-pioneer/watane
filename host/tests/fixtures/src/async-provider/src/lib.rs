@@ -21,6 +21,13 @@ impl exports::mods::async_provider::api::Guest for Provider {
     }
     async fn probe_return_refusal() -> u32 {
         PROBE_ENTERED.fetch_add(1, Ordering::SeqCst);
+        if watane::host::state::get("ok").expect("probe state get").is_some() {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                PROBE_CANCELLED.fetch_add(1, Ordering::SeqCst);
+            }
+            return 73;
+        }
         drop(spawn_local(async {
             watane::host::caller::on_cancel().await;
             if watane::host::caller::cancelled() {
@@ -61,9 +68,10 @@ impl exports::mods::async_provider::api::Guest for Provider {
     async fn bytes_hold() -> StreamReader<Vec<u8>> {
         let (mut writer, reader) = wit_stream::new();
         drop(spawn_local(async move {
-            if writer.write_one(b"first".to_vec()).await.is_some() {
-                return;
-            }
+            // Closing the page may drop this first write before the provider
+            // task reaches its cancellation wait. The stream still has to
+            // observe that cancellation for the close contract.
+            let _ = writer.write_one(b"first".to_vec()).await;
             watane::host::caller::on_cancel().await;
             if watane::host::caller::cancelled() {
                 CANCELLED.fetch_add(1, Ordering::Relaxed);

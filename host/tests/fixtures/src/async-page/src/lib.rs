@@ -2,6 +2,8 @@
 wit_bindgen::generate!({ path: "../../mods/async-page/wit", world: "async-page", generate_all });
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::future::Future;
+use std::task::Poll;
 use wit_bindgen::rt::async_support::{FutureReader, StreamReader, spawn_local};
 
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -87,6 +89,19 @@ impl exports::mods::async_page::api::Guest for Page {
             .len() as u32
     }
     async fn probe_nested() -> u32 {
+        if watane::host::state::get("ok").expect("probe state get").is_some() {
+            let mut pending = Box::pin(mods::async_provider::api::probe_return_refusal());
+            // Start the admitted nested import, then let its callee enter.
+            std::future::poll_fn(|cx| {
+                assert!(pending.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }).await;
+            while mods::async_provider::api::probe_flags().await & 1 == 0 {
+                // The next linked status call gives the provider a turn.
+            }
+            drop(pending);
+            return 0;
+        }
         drop(spawn_local(async {
             watane::host::caller::on_cancel().await;
             if watane::host::caller::cancelled() {
@@ -237,6 +252,33 @@ impl exports::mods::async_page::api::Guest for Page {
 
 impl exports::watane::host::timer_sink::Guest for Page {
     async fn fired(id: String) {
+        if id == "rearm-trap" {
+            let count = watane::host::state::get("rearm-trap-count")
+                .expect("rearm trap count get")
+                .and_then(|bytes| bytes.first().copied())
+                .unwrap_or(0);
+            watane::host::state::put("rearm-trap-count", &[count + 1])
+                .expect("rearm trap count put");
+            if count == 0 {
+                watane::host::timers::after("rearm-trap", 0).expect("immediate rearm");
+                watane::host::state::commit().expect("commit rearm before trap");
+                panic!("S489 timer trap after committed rearm");
+            }
+            return;
+        }
+        if id == "rearm" {
+            let count = watane::host::state::get("rearm-count")
+                .expect("rearm count get")
+                .and_then(|bytes| bytes.first().copied())
+                .unwrap_or(0);
+            watane::host::state::put("rearm-count", &[count + 1])
+                .expect("rearm count put");
+            if count == 0 {
+                watane::host::timers::after("rearm", 0).expect("immediate rearm");
+                watane::host::state::commit().expect("commit rearm before export return");
+            }
+            return;
+        }
         watane::host::state::put("fired", id.as_bytes()).expect("fired put");
         let identities = format!(
             "{}|{}|{}",

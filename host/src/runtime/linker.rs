@@ -2519,7 +2519,15 @@ fn link_agent_v2(
                                     use crate::agent::tools::Readiness;
                                     let mut reported = std::collections::HashSet::new();
                                     for _ in 0..60_000 {
-                                        match host.handle_readiness(&watch_id, &origin) {
+                                        let (readiness, pending) =
+                                            host.handle_readiness_with_history(&watch_id, &origin);
+                                        for what in pending {
+                                            if reported.insert(what.clone()) {
+                                                let _ = progress_tx
+                                                    .send(v2::Progress::ConsentPending(what));
+                                            }
+                                        }
+                                        match readiness {
                                             Readiness::Ready(_) => {
                                                 v2::deliver_toolset_ready(
                                                     progress_tx,
@@ -2793,6 +2801,7 @@ pub(super) fn store(
         manages: Vec::new(),
         timer_effects: Vec::new(),
         timer_requested: false,
+        firing_consumed: false,
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),
@@ -3095,7 +3104,7 @@ fn link_picked_folder(
         "watane:host/picked-folder@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, folder_import) else {
-            return Ok(());
+            continue;
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("picked-folder is not an interface".into()).into());

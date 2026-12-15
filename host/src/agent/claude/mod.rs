@@ -72,6 +72,7 @@ pub(crate) struct Out {
 struct Running {
     pgid: Option<i32>,
     stopped: bool,
+    exited: bool,
 }
 
 /// One `claude` run: its process group, and the queue of lines for its stdin.
@@ -144,6 +145,12 @@ impl Session {
     pub(crate) fn stopped(&self) -> bool {
         self.running().stopped
     }
+    /// Once the leader has exited, cleanup may still hold this session in the
+    /// table; it no longer occupies a process slot.
+    fn quota_free(&self) -> bool {
+        let state = self.running();
+        state.stopped && state.exited
+    }
     /// Kills the group and closes the queue. Safe to call again.
     pub(crate) fn stop(&self) {
         {
@@ -173,6 +180,7 @@ impl Session {
         let mut state = self.running();
         Self::kill_in(&state);
         state.pgid = None;
+        state.exited = true;
     }
     /// The process started: its group, and the queue of its stdin.
     pub(crate) fn started(&self, pgid: i32) -> Receiver<Out> {
@@ -233,8 +241,15 @@ impl Sessions {
             .live
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
-        let same_origin = live.values().filter(|s| s.origin == session.origin).count();
-        if same_origin >= PER_ORIGIN || live.len() >= IN_ALL {
+        // A stopped session still counts until its leader exits. Reaping and
+        // writer joins may continue after that, without occupying a process slot.
+        let mut active = 0;
+        let mut same_origin = 0;
+        for existing in live.values().filter(|s| !s.quota_free()) {
+            active += 1;
+            same_origin += usize::from(existing.origin == session.origin);
+        }
+        if same_origin >= PER_ORIGIN || active >= IN_ALL {
             return Err(());
         }
         live.insert(session.id.clone(), Arc::clone(session));
@@ -790,7 +805,66 @@ impl Host {
 
 #[cfg(all(test, unix))] // Exercises Unix process groups and PID records.
 mod tests {
+    use super::*;
     use crate::LocalName;
+
+    #[test]
+    fn s487_stopped_session_keeps_quota_until_its_process_exits() {
+        let sessions = Sessions::default();
+        let mut existing = Vec::new();
+        for i in 0..PER_ORIGIN {
+            let session = Arc::new(Session::new(format!("s{i}"), "same-origin".into(), None));
+            sessions.register(&session).unwrap();
+            existing.push(session);
+        }
+        let extra = Arc::new(Session::new("extra".into(), "same-origin".into(), None));
+        {
+            let mut state = existing[0].running();
+            state.stopped = true;
+            state.pgid = Some(42);
+        };
+        assert!(
+            sessions.register(&extra).is_err(),
+            "stopped process still counts"
+        );
+        {
+            let mut state = existing[0].running();
+            state.pgid = None;
+            state.exited = true;
+        };
+        assert!(
+            sessions.register(&extra).is_ok(),
+            "exited process frees its slot"
+        );
+    }
+
+    #[test]
+    fn s487_live_sessions_of_all_origins_count_toward_in_all() {
+        let sessions = Sessions::default();
+        let held: Vec<_> = (0..IN_ALL)
+            .map(|i| {
+                let session = Arc::new(Session::new(format!("s{i}"), format!("origin-{i}"), None));
+                sessions.register(&session).unwrap();
+                session
+            })
+            .collect();
+        let extra = Arc::new(Session::new("extra".into(), "origin-new".into(), None));
+        assert!(
+            sessions.register(&extra).is_err(),
+            "the ninth live process was admitted"
+        );
+        held[0].stop();
+        assert!(
+            sessions.register(&extra).is_err(),
+            "a stopped process was admitted before exit"
+        );
+        held[0].exited();
+        assert!(
+            sessions.register(&extra).is_ok(),
+            "an exited process still counted in all"
+        );
+    }
+
     #[test]
     fn s221_a_shell_start_is_a_session_for_say_in_the_same_call() {
         let launch = Launch::parse(
@@ -825,7 +899,6 @@ mod tests {
             format!("{new}\n")
         );
     }
-    use super::*;
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::time::Duration;
 

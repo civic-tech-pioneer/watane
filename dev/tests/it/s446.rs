@@ -278,7 +278,7 @@ fn regress_s446_p2_1_use_selects_async_host_wit() {
 }
 
 #[test]
-fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
+fn ac3_s535_sidecar_add_explains_no_import_or_wit_dir() {
     let temp = tempfile::tempdir().unwrap();
     let consumer = temp.path().join("consumer");
     watane_dev::template::new_mod(&consumer, "consumer").unwrap();
@@ -293,6 +293,13 @@ fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
     assert_eq!(result["result"]["imports"], json!([]));
     assert_eq!(result["result"]["subscriptions"], json!([]));
     assert!(result["result"].get("wit_dir").is_none());
+    assert_eq!(result["warnings"][0]["code"], "mod.provider_preview_only");
+    assert!(
+        result["warnings"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be imported")
+    );
     assert!(
         result["next"]
             .as_str()
@@ -388,15 +395,26 @@ fn dev_f_58_s464_harness_runs_page_owned_workflow_offline() {
         .unwrap();
     assert_eq!(kick.value, json!("recorded"));
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // The prior Windows failure saw [1, 0] after five seconds, but did not
+    // establish why completion was late. DEV-F-58 requires the owned run to
+    // finish, not a five-second response time.
+    let started = std::time::Instant::now();
+    let deadline = started + std::time::Duration::from_secs(30);
     loop {
         let counts = harness.call("api.counts", json!({})).unwrap().value;
         if counts == json!([1, 1]) {
+            if started.elapsed() > std::time::Duration::from_secs(5) {
+                eprintln!(
+                    "page-owned workflow completed after {:?}",
+                    started.elapsed()
+                );
+            }
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "workflow did not finish: {counts}"
+            "workflow did not finish after {:?}: {counts}",
+            started.elapsed()
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }

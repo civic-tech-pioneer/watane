@@ -152,11 +152,10 @@ pub(crate) fn start(
     };
     let host = Arc::clone(&inv.chain.host);
     let grants = host.named_http_grants(&inv.local);
-    if let Some(name) = request
-        .headers()
-        .keys()
-        .find(|name| *name != http::header::HOST && super::http::forbidden(name))
-    {
+    if let Some(name) = request.headers().keys().find(|name| {
+        *name != http::header::HOST
+            && (super::http::forbidden(name) || super::http::credential_header(name))
+    }) {
         return Ok(Err(Error::ForbiddenHeader(name.as_str().to_owned())));
     }
     if let Err(error) = super::http::checked_request(&request, &grants) {
@@ -511,6 +510,32 @@ impl Drop for ResponseFuture {
         }
     }
 }
+
+fn strip_account_response_credentials(response: Response<WasiBody>) -> Response<WasiBody> {
+    fn strip(headers: &mut http::HeaderMap) {
+        let names = headers
+            .keys()
+            .filter(|name| super::http::credential_header(name))
+            .cloned()
+            .collect::<Vec<_>>();
+        for name in names {
+            headers.remove(name);
+        }
+    }
+
+    let (mut parts, body) = response.into_parts();
+    strip(&mut parts.headers);
+    let body = body
+        .map_frame(|mut frame| {
+            if let Some(trailers) = frame.trailers_mut() {
+                strip(trailers);
+            }
+            frame
+        })
+        .boxed_unsync();
+    Response::from_parts(parts, body)
+}
+
 impl FutureProducer<Ctx> for ResponseFuture {
     type Item = Result<Resource<p3::Response>, Error>;
     fn poll_produce(
@@ -526,6 +551,7 @@ impl FutureProducer<Ctx> for ResponseFuture {
             Poll::Ready(Ok(Ok(response))) => {
                 self.delivered = true;
                 let view = wasmtime_wasi_http::WasiHttpView::http(store.data_mut());
+                let response = strip_account_response_credentials(response);
                 let (response, io) = p3::Response::from_http(view.hooks, response);
                 tokio::spawn(async move {
                     let _ = io.await;
@@ -672,6 +698,51 @@ async fn run(
 mod tests {
     use super::*;
     use http_body_util::{Empty, StreamBody};
+
+    #[tokio::test]
+    async fn s491_account_response_drops_credential_headers_and_trailers() {
+        let mut response = Response::builder()
+            .header("authorization", "Bearer echoed-secret")
+            .header("cookie", "session=echoed-secret")
+            .header("proxy-authorization", "Basic echoed-secret")
+            .header("proxy-connection", "keep-alive")
+            .header("x-safe", "visible")
+            .body(
+                StreamBody::new(futures_util::stream::iter([
+                    Ok::<_, wasmtime_wasi_http::Error>(http_body::Frame::data(
+                        bytes::Bytes::from_static(b"ok"),
+                    )),
+                    Ok(http_body::Frame::trailers({
+                        let mut trailers = http::HeaderMap::new();
+                        trailers.insert("authorization", "Bearer echoed-secret".parse().unwrap());
+                        trailers.insert("cookie", "session=echoed-secret".parse().unwrap());
+                        trailers.insert("proxy-test", "echoed-secret".parse().unwrap());
+                        trailers.insert("proxy-connection", "keep-alive".parse().unwrap());
+                        trailers.insert("x-safe", "visible".parse().unwrap());
+                        trailers
+                    })),
+                ]))
+                .boxed_unsync(),
+            )
+            .unwrap();
+        response = strip_account_response_credentials(response);
+        assert_eq!(response.headers().len(), 1);
+        assert_eq!(response.headers()["x-safe"], "visible");
+        let mut body = response.into_body();
+        assert_eq!(
+            body.frame().await.unwrap().unwrap().into_data().unwrap(),
+            "ok"
+        );
+        let trailers = body
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_trailers()
+            .unwrap();
+        assert_eq!(trailers.len(), 1);
+        assert_eq!(trailers["x-safe"], "visible");
+    }
 
     #[test]
     fn ac3_catalog_write_stops_an_origin_clients_live_account_request() {

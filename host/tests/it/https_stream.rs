@@ -507,6 +507,127 @@ fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
     assert_eq!(server.requests().len(), 1);
 }
 
+#[test]
+fn s491_direct_credential_headers_reach_named_grant_only_without_leaking_value() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let granted = rig.serve("api.openai.com", |mut conn| async move {
+        // A server may echo a credential in a response header. The fixture's caller
+        // response must still contain only the intended status and body.
+        conn.head(
+            "200 OK",
+            &[
+                ("content-length", "2"),
+                ("authorization", "Bearer s491-fake-key"),
+            ],
+        )
+        .await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let ungranted = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    for (name, value) in [
+        ("Authorization", "Bearer s491-fake-key"),
+        ("Cookie", "session=s491-fake-key"),
+        ("Proxy-Authorization", "Basic s491-fake-key"),
+        ("Proxy-Test", "s491-fake-key"),
+    ] {
+        let call = |url| {
+            rig.call(
+                Caller::Page,
+                "accounts-v2",
+                "api.direct-with-header",
+                json!({"url":url,"name":name,"value":value}),
+            )
+        };
+        assert_eq!(
+            call("https://api.openai.com/x"),
+            json!(r#"{"status":200,"body":"ok"}"#)
+        );
+        let refused = call("https://second.test/x");
+        assert!(
+            refused.as_str().unwrap().contains("HttpRequestDenied"),
+            "{refused}"
+        );
+        assert!(!refused.to_string().contains("s491-fake-key"));
+    }
+    let seen = granted.requests();
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[0].header("authorization"), ["Bearer s491-fake-key"]);
+    assert_eq!(seen[1].header("cookie"), ["session=s491-fake-key"]);
+    assert_eq!(
+        seen[2].header("proxy-authorization"),
+        ["Basic s491-fake-key"]
+    );
+    assert_eq!(seen[3].header("proxy-test"), ["s491-fake-key"]);
+    assert_eq!(ungranted.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn s491_account_requests_refuse_guest_credentials_and_other_forbidden_names() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    for name in [
+        "Authorization",
+        "Cookie",
+        "Proxy-Authorization",
+        "Proxy-Test",
+    ] {
+        let result = rig.call(Caller::Page, "accounts-v2", "api.send-with-header",
+            json!({"account":"openai","url":"https://api.openai.com/v1/responses","name":name,"value":"s491-fake-key"}));
+        assert!(
+            result.as_str().unwrap().contains("ForbiddenHeader"),
+            "{name}: {result}"
+        );
+        assert!(!result.to_string().contains("s491-fake-key"));
+    }
+    for name in [
+        "Host",
+        "Content-Length",
+        "Transfer-Encoding",
+        "Proxy-Connection",
+        "OpenAI-Organization",
+        "OpenAI-Project",
+        "OpenAI-Test",
+        "ChatGPT-Account-Id",
+        "Bad Name",
+    ] {
+        let result = rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct-with-header",
+            json!({"url":"https://api.openai.com/x","name":name,"value":"s491-fake-key"}),
+        );
+        assert!(
+            result.as_str().unwrap().contains("HeaderError"),
+            "{name}: {result}"
+        );
+        assert!(!result.to_string().contains("s491-fake-key"));
+    }
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
 fn copy_fixture_tree(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -527,6 +648,61 @@ fn any_host_fixture() -> TempDir {
     toml.push_str("any_host = true\n");
     std::fs::write(file, toml).unwrap();
     dir
+}
+
+#[test]
+fn s491_direct_credential_headers_reach_public_http_any_host_but_not_local_address() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    rig.allow_broad_test_server("second.test");
+    for (name, value) in [
+        ("Authorization", "Bearer s491-fake-key"),
+        ("Cookie", "session=s491-fake-key"),
+        ("Proxy-Authorization", "Basic s491-fake-key"),
+        ("Proxy-Test", "s491-fake-key"),
+    ] {
+        let result = rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct-with-header",
+            json!({"url":"https://second.test/x","name":name,"value":value}),
+        );
+        assert_eq!(result, json!(r#"{"status":200,"body":"ok"}"#));
+        assert!(!result.to_string().contains("s491-fake-key"));
+        let refused = rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct-with-header",
+            json!({"url":"https://127.0.0.1/x","name":name,"value":value}),
+        );
+        assert!(
+            refused.as_str().unwrap().contains("HttpRequestDenied"),
+            "{refused}"
+        );
+    }
+    let seen = server.requests();
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[0].header("authorization"), ["Bearer s491-fake-key"]);
+    assert_eq!(seen[1].header("cookie"), ["session=s491-fake-key"]);
+    assert_eq!(
+        seen[2].header("proxy-authorization"),
+        ["Basic s491-fake-key"]
+    );
+    assert_eq!(seen[3].header("proxy-test"), ["s491-fake-key"]);
 }
 
 #[test]

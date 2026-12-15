@@ -53,6 +53,7 @@ pub enum Code {
     TestContractFile,
     TestContract,
     TestUncovered,
+    ModProviderPreviewOnly,
     BuildResolve,
     BuildCompile,
     BuildReadsOutside,
@@ -123,6 +124,7 @@ impl Code {
             Self::TestContractFile => "test.contract_file",
             Self::TestContract => "test.contract",
             Self::TestUncovered => "test.uncovered",
+            Self::ModProviderPreviewOnly => "mod.provider_preview_only",
             Self::BuildResolve => "build.resolve",
             Self::BuildCompile => "build.compile",
             Self::BuildReadsOutside => "build.reads_outside",
@@ -156,7 +158,8 @@ impl Code {
             | Self::NewForkUnavailable
             | Self::NewForkDiffers
             | Self::PublishForkUnavailable
-            | Self::TestUncovered => Class::Warning,
+            | Self::TestUncovered
+            | Self::ModProviderPreviewOnly => Class::Warning,
             Self::UsageNoSource
             | Self::UsageArgs
             | Self::UsageNotAMod
@@ -485,7 +488,8 @@ mod tests {
             | Code::BuildImports
             | Code::Internal => Some(true),
             Code::TestUncovered => Some(false),
-            Code::NewPrebuiltRenamed
+            Code::ModProviderPreviewOnly
+            | Code::NewPrebuiltRenamed
             | Code::NewForkUnavailable
             | Code::NewForkDiffers
             | Code::PublishForkUnavailable
@@ -584,6 +588,7 @@ mod tests {
         TestContractFile,
         TestContract,
         TestUncovered,
+        ModProviderPreviewOnly,
         BuildResolve,
         BuildCompile,
         BuildReadsOutside,

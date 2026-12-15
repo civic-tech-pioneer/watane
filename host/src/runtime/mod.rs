@@ -43,6 +43,9 @@ pub(super) struct CallFrame {
     timer_effects: Vec<crate::agent::Effect>,
     /// Timer requests may have been committed before the export returns.
     timer_requested: bool,
+    /// The firing row is consumed by the first committed segment, even when
+    /// the guest rearms the same id and due millisecond before it returns.
+    firing_consumed: bool,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,
