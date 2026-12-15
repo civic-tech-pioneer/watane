@@ -547,8 +547,9 @@ The allowlist is the closed set of crates that a logic part may use.
   `host` or `agent:*`, still gets `failed("origin ambiguous")` before a step;
   the terminal failure spends that run id. The same input replays the failure;
   changed input gets `IdReused` until `forget_after` removes the journal.
-  later firing, rejoin and cancel compare the resolved origin with the journaled
-  one. A maker calling the public `Durable::start` method passes
+  Later firing, rejoin and cancel compare the resolved origin with the journaled
+  one. A matching cancel after a normally finished run answers `Ok(())` and
+  preserves its journaled result and `Done` status. A maker calling the public `Durable::start` method passes
   `caller::identity()` as its owner, as `export_workflows!` does; an owner
   built from call arguments would share another caller's run namespace.
   After a quit, a verified rejoin's check makes a pending recovery timer due

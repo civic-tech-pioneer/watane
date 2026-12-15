@@ -93,13 +93,25 @@ fn regress_s535_test_names_subscriber_mismatch_with_edited_provider_copy() {
     )).unwrap();
     let (code, tested) = in_process::dev(
         &dir,
-        &["test", "--json"],
+        &["test", "--json", "--dir", dir.to_str().unwrap()],
         &[
             ("WATANE_DEV_CACHE", Some(support::cache().as_os_str())),
             ("WATANE_DEV_UNIT_SECONDS", None),
         ],
     );
     assert_eq!(code, 1, "{tested}");
+    assert!(
+        tested["result"]["contract"]["passed"].as_u64().unwrap_or(0) > 0,
+        "{tested}"
+    );
+    assert_eq!(tested["result"]["contract"]["failed"], 0, "{tested}");
+    assert!(
+        tested["errors"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("--dir {}", dir.display())),
+        "{tested}"
+    );
     assert!(
         tested["errors"][0]["code"]
             .as_str()
@@ -205,18 +217,26 @@ fn regress_s535_test_names_mismatch_with_provider_slug_over_21_chars() {
         ),
     )
     .unwrap();
-    let copy = dir.join(format!("wit/deps/{slug}/world.wit"));
+    // Keep the subscriber's copied string interface, but edit the provider
+    // after its first build. test must replace the stale provider logic.wasm.
     fs::write(
-        &copy,
-        fs::read_to_string(&copy)
+        provider.join("wit/world.wit"),
+        fs::read_to_string(provider.join("wit/world.wit"))
             .unwrap()
             .replace("proposed: func(id: string)", "proposed: func(id: u32)"),
+    )
+    .unwrap();
+    fs::write(
+        provider.join("logic/src/lib.rs"),
+        fs::read_to_string(provider.join("logic/src/lib.rs"))
+            .unwrap()
+            .replace("offers::proposed(\"x\")", "offers::proposed(1)"),
     )
     .unwrap();
     let lib = dir.join("logic/src/lib.rs");
     fs::write(&lib, fs::read_to_string(&lib).unwrap().replace(
         "export!(Mod);",
-        "impl exports::mods::household_shopping_list_offers::offers::Guest for Mod {\n    fn proposed(_id: u32) -> Result<(), watane::host::refusal::Code> { Ok(()) }\n}\n\nexport!(Mod);",
+        "impl exports::mods::household_shopping_list_offers::offers::Guest for Mod {\n    fn proposed(_id: String) -> Result<(), watane::host::refusal::Code> { Ok(()) }\n}\n\nexport!(Mod);",
     )).unwrap();
     let (code, tested) = in_process::dev(&dir, &["test", "--json"], &env);
     assert_eq!(code, 1, "{tested}");
@@ -236,6 +256,13 @@ fn regress_s535_test_names_mismatch_with_provider_slug_over_21_chars() {
     );
     assert!(
         tested["errors"][0]["fix"].as_str().unwrap().contains(slug),
+        "{tested}"
+    );
+    assert!(
+        tested["errors"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .ends_with("then run: watane-dev test --json"),
         "{tested}"
     );
 }
