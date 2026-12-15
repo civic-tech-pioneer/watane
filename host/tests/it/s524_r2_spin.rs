@@ -13,7 +13,7 @@ enum Stop {
     Update,
 }
 
-async fn spinning_call_ends_on(stop: Stop) {
+async fn spinning_call_ends_on(stop: Stop, reenable: bool) {
     let home = tempfile::tempdir().expect("temporary home");
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).expect("open host");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/adv-s524-spin");
@@ -29,6 +29,9 @@ async fn spinning_call_ends_on(stop: Stop) {
     });
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!call.is_finished(), "spin returned before disable");
+    if reenable {
+        host.enable(&local).expect("re-enable an enabled mod");
+    }
     let (done, finished) = mpsc::channel();
     let disabling = Arc::clone(&host);
     std::thread::spawn(move || {
@@ -78,15 +81,22 @@ async fn spinning_call_ends_on(stop: Stop) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn adv_s524_disable_waits_for_spinning_call() {
-    spinning_call_ends_on(Stop::Disable).await;
+    spinning_call_ends_on(Stop::Disable, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn adv_s524_remove_waits_for_spinning_call() {
-    spinning_call_ends_on(Stop::Remove).await;
+    spinning_call_ends_on(Stop::Remove, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn adv_s524_update_waits_for_spinning_call() {
-    spinning_call_ends_on(Stop::Update).await;
+    spinning_call_ends_on(Stop::Update, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s524_reenable_then_disable_ends_spinning_call() {
+    for _ in 0..12 {
+        spinning_call_ends_on(Stop::Disable, true).await;
+    }
 }

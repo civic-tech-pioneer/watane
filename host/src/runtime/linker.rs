@@ -3108,6 +3108,11 @@ pub(super) fn async_store(
             .saturating_add(1 << 20),
     );
     store.set_epoch_deadline(1);
+    // The epoch may already have advanced while this replacement store was
+    // being made. Make its first guest instruction check the stopped token.
+    if interrupt.load() {
+        store.set_epoch_deadline(0);
+    }
     store.epoch_deadline_callback(move |_| {
         if interrupt.load() {
             Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during call").into())

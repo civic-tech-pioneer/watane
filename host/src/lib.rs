@@ -1126,6 +1126,8 @@ impl Host {
     fn interrupt_calls(&self, identity: &str) {
         self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
+        // An already-enabled mod can have a newer host token than its live actor.
+        self.async_instances.interrupt(identity);
         // Wake a spinning guest before the actor join waits for it to exit.
         self.engine.increment_epoch();
         self.async_instances.stop(identity);

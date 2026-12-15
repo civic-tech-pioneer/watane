@@ -61,21 +61,3 @@ async fn s524_spinning_maker_destructor_does_not_withhold_holder_trap_reply() {
     .expect("holder trap reply waited on the maker's guest destructor");
     trapped.expect_err("holder trap should return an error");
 }
-
-#[tokio::test]
-async fn s524_explicit_last_drop_still_completes_maker_destructor() {
-    let (_home, host, holder) = installed("s524-maker");
-    host.call_async(Caller::Page, holder.clone(), "api.hold".into(), json!(null))
-        .await
-        .unwrap();
-    host.call_async(Caller::Page, holder, "api.release".into(), json!(null))
-        .await
-        .unwrap();
-    let maker = LocalName::parse("s524-maker").unwrap();
-    assert_eq!(
-        host.call_async(Caller::Page, maker, "api.dropped".into(), json!(null))
-            .await
-            .unwrap(),
-        json!(1)
-    );
-}

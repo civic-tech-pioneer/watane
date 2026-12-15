@@ -825,6 +825,17 @@ impl AsyncInstances {
             actor.stop();
         }
     }
+    pub(crate) fn interrupt(&self, identity: &str) {
+        let interrupt = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(identity)
+            .map(|actor| Arc::clone(&actor.interrupt));
+        if let Some(interrupt) = interrupt {
+            interrupt.stop();
+        }
+    }
     pub(crate) fn stop_all(&self) {
         let actors: Vec<_> = self
             .actors

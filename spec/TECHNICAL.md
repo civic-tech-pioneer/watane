@@ -445,6 +445,8 @@ Not protected in the first version:
   check (F-MAKE-8) and people's own evaluations (V6) cover it.
 - A holder of an object whose methods leave no room for `gone` ends its instance when the
   maker is stopped or removed (section 4, objects); the plan warns of it (F-INST-17).
+- An explicit last-object drop waits for the maker's destructor; disabling the
+  holder during that wait also waits until the maker ends (S524 review R3.1).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.

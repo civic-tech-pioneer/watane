@@ -1484,16 +1484,22 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    and the maker's store generation. Withdrawing that grant or disabling, updating or removing
    the maker rejects new object and object-creating calls and waits for admitted
    calls to end. Revocation has no time bound while an admitted maker method
-   does not return (R1); it does not disable that maker. Disable, update and
+   does not return (R1); it does not disable that maker. An explicit last-stand-in
+   drop waits for the maker's destructor; disabling the holder during that wait
+   also waits until the maker ends (R3.1). Disable, update and
    removal interrupt the maker and advance its Wasmtime epoch before joining
    its actor, so a spinning guest can end. A refused method returns `gone` only
    for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
    `gone` case. Otherwise it traps the holder's store; its next call starts a
    new store. A maker's own `not_granted` is an ordinary call error, not an
-   object fence refusal. Dropping the last stand-in outside store teardown
-   waits for the maker's destructor. When a holder's store ends, the host
+   object fence refusal. When a holder's store ends, the host
    releases its remaining hands and posts those drops to the maker's actor in
-   FIFO order without waiting on the maker's guest code.
+   FIFO order without waiting on the maker's guest code. If an owned object
+   arrives in a nested `CallWire` result after its caller's store has ended,
+   the missing `discard_wire` leaves it in the maker until the maker's store restarts.
+   A posted teardown drop during a borrow method on the same object can fail
+   `resource_drop_concurrent`; its error is ignored, so that object may also
+   leak. The borrow-method race needs a probe in S525 (R3.3).
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
    wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store
