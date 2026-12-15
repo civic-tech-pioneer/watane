@@ -2,10 +2,11 @@
 
 A record, newest first: never cite it as a rule.
 
+<<<<<<< HEAD
 ## 2026-12-15: scenario ids carry their unit
 
 Merlijn chose ids that do not overlap over a narrower slice pattern (PR #803 closed): every scenario id is `<UNIT>-S-<n>`. Renamed here: host S1–S100 to HOST-S-n, log S1–S36 to LOG-S-n, pkg A1–A45 to PKG-S-n, dist A1–A50 to DIST-S-n (dev and install already had DEV-S and INST-S). README rule 7 states it. app, net and node follow in their rollout PR.
-
+=======
 ## 2026-12-14: project VISION in template form (proposal)
 
 Proposed for Merlijn's approval with the rollout PR; nothing here is decided until they answer.
