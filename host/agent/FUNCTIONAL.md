@@ -9,8 +9,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 | Term | Meaning here |
 |---|---|
 | stream | Numbered items from one producer to one consumer, in order, with backpressure. For a 0.2.0 mod: the component model's `stream<T>`. |
-| origin client | The mod whose authority a chain carries: the mod of the page, or the owner of the agent's handle. Consents are kept per origin client. |
-| consent | A participant's answer, kept with the grants: a workspace, the account `openai`, a toolset. |
+| consent | A participant's answer, kept with the grants per origin client: a workspace, the account `openai`, a toolset. |
 | host request | A call whose outside effect the host applies only after the call's chain has committed durably. 0.2.0: an outside effect happens when the call makes it. |
 
 ## 2. Requirements

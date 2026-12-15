@@ -8,7 +8,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 | Term | Meaning here |
 |---|---|
-| manager | A mod with the grant to manage mods. |
+| manager (a mod) | A mod with the grant to manage mods: one of the project's managers, played by a mod. |
 | request | An addition that a manager asks for: the app decides it, and the host acts only on the answer. |
 
 ## 2. Requirements

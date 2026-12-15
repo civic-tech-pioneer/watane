@@ -28,12 +28,13 @@ Each capability has a charter (`<capability>/VISION.md`) under `VISION.md`: what
 |---|---|
 | home | One data directory with one running host. A home is a participant home or a preview home, fixed at creation. |
 | local name | The name that a host gives an installed mod. It names the page origin and the tools. |
-| identity | `<publisher>/<slug>`, or `local/<slug>` for a local mod. An update keeps it. |
+| identity (of a mod) | `<publisher>/<slug>`, or `local/<slug>` for a local mod. An update keeps it. In host's documents a bare "identity" means this; the participant's key pair is the project's identity. |
 | call | One call of a function of an interface that a mod exports from its own package. |
 | top-level call | A call that a page, an agent or an event delivery starts. Its nested calls share its budget. |
 | link | The binding of an import or a subscription of a mod to one installed provider. |
 | plan | What an install would do: the mods, their grants, their providers, and what is missing. |
-| app | The in-process party that answers a confirmation. A host has no app, or one app. |
+
+A host has no app, or one app, in its own process: the app answers each confirmation.
 
 ## 2. Requirements
 
