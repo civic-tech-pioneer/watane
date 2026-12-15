@@ -15,7 +15,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ## 3. Scenarios
 
-- **S57 Launch** (HOST-F-66, 67). Given a mod with `claude-code` granted and a
+- **HOST-S-57 Launch** (HOST-F-66, 67). Given a mod with `claude-code` granted and a
   launch with `"mode":"auto"`, `start` fails `bad-launch {field: "mode"}`; the
   same launch with an `allow` of `Bash(python3:*)` fails `bad-launch {field:
   "allow"}`; without the grant the call fails `not_granted`. With `fake-claude`
@@ -33,7 +33,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
   `answer` `allow(none)` writes the `control_response` with `updatedInput` and the stream
   gets `{"type":"ask-resolved","id":"1","by":"answered","outcome":"allow"}`; a second
   `answer` fails `unknown-ask`; no written line holds `updatedPermissions`.
-- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/` and legacy `installed.json`, in both spellings of a linked home. A launch with `allow`
+- **HOST-S-63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/` and legacy `installed.json`, in both spellings of a linked home. A launch with `allow`
   `Read(//<home>/app/accounts/openai.json)`, `Read(~/.claude/**)` or
   `Read(../x)` fails `bad-launch {field: "allow"}`; `Read(src/**)` passes.
   The `--settings=` file that `fake-claude` records holds the deny rules
@@ -47,7 +47,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
   `<workspace>/link` where `link` is a symlink to a file outside the workspace, for a path
   through a symlinked folder, and for a path to a file that does not exist yet under such a
   folder; the ask stays open and is denied at its `expires-at`.
-- **S100 Asks that end** (HOST-F-67). With a test clock: an unanswered ask at its
+- **HOST-S-100 Asks that end** (HOST-F-67). With a test clock: an unanswered ask at its
   `expires-at` gets the deny written to `fake-claude`'s stdin and the item
   `{"type":"ask-resolved","id":"1","by":"expired"}`; an unanswered check at its
   `expires-at` gets the same item and nothing on stdin; an `answer` after either is
@@ -59,13 +59,13 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
   both in the order they were pushed; a later `say` is written and the stream is not
   ended. A `claude` line typed `ask`, `check` or `ask-resolved` is `wrapped` and opens or
   closes nothing.
-- **S64 Lookalike bytes** (HOST-F-67, 69). `say` of `"\u{FEFF}/skill"`,
+- **HOST-S-64 Lookalike bytes** (HOST-F-67, 69). `say` of `"\u{FEFF}/skill"`,
   `"\u{200B}/skill"` and `"\u{00A0}/skill"` each fail `slash-command`, and
   the recorded stdin holds no `user` line for them. An `https-stream.start`
   with the header `host`, `authorization`, `PROXY-AUTHORIZATION`, `:authority`, or one that
   the host's client sets itself (`Content-Length`, `Transfer-Encoding`, `Accept-Encoding`; 19.4)
   fails `forbidden-header`, and the scripted server counts no request.
-- **S67 Bare file-tool allow** (HOST-F-74). A launch with `allow` `Read`,
+- **HOST-S-67 Bare file-tool allow** (HOST-F-74). A launch with `allow` `Read`,
   `Write`, `Edit`, `Glob`, `Grep` or `NotebookEdit` (no parentheses) fails
   `bad-launch {field: "allow"}`; `Read(**)` passes. When `fake-claude` sends a
   `can_use_tool` for `Glob` with no `path` and `pattern` `../../.ssh/*`, or

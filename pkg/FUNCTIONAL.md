@@ -94,7 +94,7 @@ requirement states the rule for both unless it names one; both are current.
 ## Later
 
 - When watane drops `watane:host@0.1.0`, pkg refuses a mod that names it and says to build
-  against `watane:host@0.2.0` (scenario A39).
+  against `watane:host@0.2.0` (scenario PKG-S-39).
 
 ## Scenarios
 
@@ -103,49 +103,49 @@ Each scenario is one test. The expected values come from this file or from
 
 | # | Given | When | Then | Checks |
 |---|---|---|---|---|
-| A1 | the folder `reading-list` of `TECHNICAL.md` section 9 | it is read | slug `reading-list`, version `0.1.0`, a page and a logic part, offers `mods:reading-list/books@0.1.0`, events `mods:reading-list/events@0.1.0`, grants exactly `[storage]` | PKG-F-1, PKG-F-5 |
-| A2 | the folder `recommendations` of section 9, with a local provider | it is read | grants exactly `[storage, call mods:reading-list/books@0.1.0 from local/reading-list, subscribe mods:reading-list/events@0.1.0 from local/reading-list]`; one requirement: `local/reading-list` at `0.1.0` | PKG-F-5, PKG-F-7, PKG-F-16 |
-| A3 | a world that imports `watane:host/https-stream@0.1.0` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example` | PKG-F-6 |
-| A4 | the same `https-stream` world with no `[http]` hosts | it is read | refused with rule `http`, file `mod.toml` | PKG-F-2 |
-| A3b | a world that imports `wasi:http/outgoing-handler@0.2.0` | it is read | refused with rule `import` before instantiate | PKG-F-6 |
-| A5 | a world that imports `wasi:keyvalue/store@0.2.0` | it is read | refused with rule `import`, and the message names `wasi:keyvalue/store@0.2.0` | PKG-F-8 |
-| A6 | a world that imports `mods:tags/api@0.1.0` and `deps.json` without `mods:tags` | it is read | refused with rule `provider`, file `deps.json` | PKG-F-7 |
-| A7 | a folder with no `ui/index.html` and a world with no export | it is read | refused with rule `parts` | PKG-F-3 |
-| A8 | `mod.toml` with a field `slug` | it is read | refused with rule `mod-toml`; the message says that the slug comes from the package line of `wit/world.wit` | PKG-F-2, PKG-F-4 |
-| A9 | a component made from a world with one more import than `wit/world.wit` | the component is checked | refused with rule `component`, naming the extra import | PKG-F-9 |
-| A10 | a component that also imports `wasi:cli/environment@0.2.3` | the component is checked | accepted | PKG-F-9 |
-| A11 | the folder `hello` of `TECHNICAL.md` section 6.5 | it is packed without source | the bytes equal the hex of section 6.5 and the id is `0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b` | PKG-F-10, PKG-F-11 |
-| A12 | two copies of one folder, made in a different order, with different times and modes | both are packed | the bytes are equal | PKG-F-10 |
-| A13 | a folder with `.git/`, `logic/target/`, `.DS_Store`, `notes.md` and `logic/src/lib.rs` | it is packed without source, then with source | without: none of these; with: only `logic/src/lib.rs` is added | PKG-F-12 |
-| A14 | a file `ui/key` that is a link to a file outside the folder | it is packed | refused; the error names `ui/key` | PKG-F-12 |
-| A15 | a package with a path `ui/../../x`, `/x`, `ui//x`, `ui/.x`, or both `ui/A.js` and `ui/a.js` | it is decoded | refused with the path named, and nothing is written | PKG-F-13 |
-| A16 | a package of 64 MiB plus one byte, or a record whose size passes the end of the input | it is decoded | refused with no allocation larger than the input | PKG-F-13 |
-| A17 | a valid package and a folder path that exists | it is unpacked | refused; the existing folder is unchanged | PKG-F-14 |
-| A18 | a valid package whose `mod.toml` breaks a rule | it is unpacked | refused with rule `mod-toml`; the target folder does not exist afterwards | PKG-F-14 |
-| A19 | versions | `compatible` is asked | the table of `TECHNICAL.md` section 5.2 holds | PKG-F-17 |
-| A20 | the folders `reading-list` and an empty consumer | the provider is added as local | `wit/deps/reading-list/` holds the provider's top-level `.wit` files, `wit/deps/watane-host/` is copied, and `deps.json` is exactly `{\n  "mods:reading-list": null\n}\n` | PKG-F-18 |
-| A21 | the mod and package `hello` | the release body is made and encoded | the bytes equal the hex of `TECHNICAL.md` section 7.3 | PKG-F-20, PKG-F-22 |
-| A22 | the mod `recommendations` with a local provider | the release body is made | refused, naming `reading-list` | PKG-F-21 |
-| A23 | the release hex of section 7.3 with one change: a non-shortest integer, an indefinite array, an extra item, or trailing bytes | it is decoded | refused | PKG-F-22 |
-| A24 | a release body whose `summary` differs from the package's `mod.toml` | it is checked against the package | refused with field `summary` | PKG-F-23 |
-| A25 | the publisher key of 32 bytes `0x01` | it is written as text | `yryonyebyryonyebyryonyebyryonyebyryonyebyryonyebyryo` | PKG-F-15 |
-| A26 | a world that imports its own interface `menu` with `ask: func() -> list<string>` and `clicked: func(id: string)` | it is read | events `[mods:<slug>/menu@<version>]`, collects the same; grants unchanged | PKG-F-26 |
-| A27 | the same world with `ask: func() -> string` | it is read | refused with rule `import`, naming `menu.ask` | PKG-F-26 |
-| A28 | the folder `hello` with `main = true` in `mod.toml` | it is read | `main` is true; without the key it is false | PKG-F-27 |
-| A29 | a folder with `main = true` and no `ui/index.html`, or with `main = "yes"` | it is read | refused with rule `mod-toml` and the messages of `TECHNICAL.md` 4.2 | PKG-F-27 |
-| A30 | a world that imports `watane:host/state@0.1.0` and `watane:host/manage@0.1.0` (with a page and an export, so it has a logic part) | it is read | `World::manage` is true; grants exactly `[storage, manage]` | PKG-F-28 |
-| A31 | the mod of A30 | its release body is made and encoded | the grants array is the hex `828100 8104`; decode gives `[Storage, Manage]` back | PKG-F-28 |
-| A32 | a world that imports `watane:host/state@0.1.0`, `watane:host/claude-code@0.1.0` and `watane:host/claude-session@0.1.0`; one that imports `state`, `claude-code-shell` and `claude-types`; one that imports `state` and both starts; each with a page and an export of its own, so it has a logic part | each is read | grants `[storage, claude-code]`, `[storage, claude-code-shell]`, and both; the JSON `{"kind":"claude-code"}` and `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` read back | PKG-F-19, PKG-F-29 |
-| A33 | a world that imports `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and exports `stream-sink`, `stream-producer`, `timer-sink`; a world that imports `state` and `https-stream`, with and without `[http] hosts`; a world that exports `watane:host/state@0.1.0`; each also with a page and an export of its own, so it has a logic part | each is read | the first: grants exactly `[storage]`; the second: `http` hosts as listed, and without hosts rule `http`; the third: rule `export` | PKG-F-8, PKG-F-29 |
-| A34 | the mod of A32 with both starts | its release body is made and encoded | the grants array is the hex `83 8100 8105 8106`; decode gives `[Storage, ClaudeCode, ClaudeCodeShell]` back; the golden hex of `TECHNICAL.md` 7.3 is unchanged | PKG-F-22, PKG-F-29 |
-| A35 | a world that imports `watane:host/state@0.1.0` and `watane:host/streams@0.1.0`, exports `stream-sink` and `timer-sink`, has no page and no export of its own | it is read | no violation; `World::host_exports` lists both; the mod has a logic part; the same world with no export at all is refused with rule `parts` | PKG-F-29 |
-| A36 | an unmarked mod | its release is encoded | v1 bytes remain the section 7.3 golden | PKG-F-30 |
-| A37 | a call grant marked optional before `add_provider`, publish-with-providers and a provider version bump | each changed folder is read and published | the mark still names the grant; the release has v2 marks | PKG-F-30 |
-| A38 | duplicate or unknown mark keys; a release with a different mark set from its package | each is checked | the folder is refused with `mod-toml`, or release `Mismatch` names `optional_grants` | PKG-F-30 |
-| A39 | a world that imports `watane:host/state@0.1.0`, in a release that drops 0.1.0 (Later) | it is read | refused with rule `wit`, saying to build against `watane:host@0.2.0`; today it is accepted | PKG-F-31 |
-| A40 | a component whose exports come from two instances | `check_component` runs | refused with rule `component`, saying to build one component | PKG-F-31 |
-| A41 | an outlet function `ask: async func() -> list<string>` in a 0.1.0 world, one `watch: func() -> stream<u8>`, and a subscription function with a resource in its types | each is read | each refused (outlets with rule `import`, the subscription with rule `export`), naming the function | PKG-F-26, PKG-F-31 |
-| A42 | an exported function returning `stream<u8>`, one returning `future<list<u8>>`, one returning `stream<record { a: u32 }>` | each is read | the first two pass; the third is refused with rule `export`, naming the function | PKG-F-31 |
-| A43 | a world that imports `wasi:http@0.3` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example`; with no hosts it is refused with rule `http` | PKG-F-29 |
-| A44 | a world that imports `watane:workflow/workflow@0.1.0` and `deps.json` with `mods:review`, whose world exports it; a second world that exports it | each is read | the first has the grant `call watane:workflow/workflow@0.1.0 from local/review`; with no such member it is refused with rule `provider`; the second offers it and has no grant for it | PKG-F-31 |
-| A45 | a world imports `watane:host/reader-stream@0.2.0`, or the same interface under `0.1.0` or `0.3.0` | each is read | only `0.2.0` is admitted and adds no grant; `0.1.0` is refused with rule `import` and the unsupported package `0.3.0` with rule `wit` | PKG-F-31 |
+| PKG-S-1 | the folder `reading-list` of `TECHNICAL.md` section 9 | it is read | slug `reading-list`, version `0.1.0`, a page and a logic part, offers `mods:reading-list/books@0.1.0`, events `mods:reading-list/events@0.1.0`, grants exactly `[storage]` | PKG-F-1, PKG-F-5 |
+| PKG-S-2 | the folder `recommendations` of section 9, with a local provider | it is read | grants exactly `[storage, call mods:reading-list/books@0.1.0 from local/reading-list, subscribe mods:reading-list/events@0.1.0 from local/reading-list]`; one requirement: `local/reading-list` at `0.1.0` | PKG-F-5, PKG-F-7, PKG-F-16 |
+| PKG-S-3 | a world that imports `watane:host/https-stream@0.1.0` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example` | PKG-F-6 |
+| PKG-S-4 | the same `https-stream` world with no `[http]` hosts | it is read | refused with rule `http`, file `mod.toml` | PKG-F-2 |
+| PKG-S-3b | a world that imports `wasi:http/outgoing-handler@0.2.0` | it is read | refused with rule `import` before instantiate | PKG-F-6 |
+| PKG-S-5 | a world that imports `wasi:keyvalue/store@0.2.0` | it is read | refused with rule `import`, and the message names `wasi:keyvalue/store@0.2.0` | PKG-F-8 |
+| PKG-S-6 | a world that imports `mods:tags/api@0.1.0` and `deps.json` without `mods:tags` | it is read | refused with rule `provider`, file `deps.json` | PKG-F-7 |
+| PKG-S-7 | a folder with no `ui/index.html` and a world with no export | it is read | refused with rule `parts` | PKG-F-3 |
+| PKG-S-8 | `mod.toml` with a field `slug` | it is read | refused with rule `mod-toml`; the message says that the slug comes from the package line of `wit/world.wit` | PKG-F-2, PKG-F-4 |
+| PKG-S-9 | a component made from a world with one more import than `wit/world.wit` | the component is checked | refused with rule `component`, naming the extra import | PKG-F-9 |
+| PKG-S-10 | a component that also imports `wasi:cli/environment@0.2.3` | the component is checked | accepted | PKG-F-9 |
+| PKG-S-11 | the folder `hello` of `TECHNICAL.md` section 6.5 | it is packed without source | the bytes equal the hex of section 6.5 and the id is `0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b` | PKG-F-10, PKG-F-11 |
+| PKG-S-12 | two copies of one folder, made in a different order, with different times and modes | both are packed | the bytes are equal | PKG-F-10 |
+| PKG-S-13 | a folder with `.git/`, `logic/target/`, `.DS_Store`, `notes.md` and `logic/src/lib.rs` | it is packed without source, then with source | without: none of these; with: only `logic/src/lib.rs` is added | PKG-F-12 |
+| PKG-S-14 | a file `ui/key` that is a link to a file outside the folder | it is packed | refused; the error names `ui/key` | PKG-F-12 |
+| PKG-S-15 | a package with a path `ui/../../x`, `/x`, `ui//x`, `ui/.x`, or both `ui/A.js` and `ui/a.js` | it is decoded | refused with the path named, and nothing is written | PKG-F-13 |
+| PKG-S-16 | a package of 64 MiB plus one byte, or a record whose size passes the end of the input | it is decoded | refused with no allocation larger than the input | PKG-F-13 |
+| PKG-S-17 | a valid package and a folder path that exists | it is unpacked | refused; the existing folder is unchanged | PKG-F-14 |
+| PKG-S-18 | a valid package whose `mod.toml` breaks a rule | it is unpacked | refused with rule `mod-toml`; the target folder does not exist afterwards | PKG-F-14 |
+| PKG-S-19 | versions | `compatible` is asked | the table of `TECHNICAL.md` section 5.2 holds | PKG-F-17 |
+| PKG-S-20 | the folders `reading-list` and an empty consumer | the provider is added as local | `wit/deps/reading-list/` holds the provider's top-level `.wit` files, `wit/deps/watane-host/` is copied, and `deps.json` is exactly `{\n  "mods:reading-list": null\n}\n` | PKG-F-18 |
+| PKG-S-21 | the mod and package `hello` | the release body is made and encoded | the bytes equal the hex of `TECHNICAL.md` section 7.3 | PKG-F-20, PKG-F-22 |
+| PKG-S-22 | the mod `recommendations` with a local provider | the release body is made | refused, naming `reading-list` | PKG-F-21 |
+| PKG-S-23 | the release hex of section 7.3 with one change: a non-shortest integer, an indefinite array, an extra item, or trailing bytes | it is decoded | refused | PKG-F-22 |
+| PKG-S-24 | a release body whose `summary` differs from the package's `mod.toml` | it is checked against the package | refused with field `summary` | PKG-F-23 |
+| PKG-S-25 | the publisher key of 32 bytes `0x01` | it is written as text | `yryonyebyryonyebyryonyebyryonyebyryonyebyryonyebyryo` | PKG-F-15 |
+| PKG-S-26 | a world that imports its own interface `menu` with `ask: func() -> list<string>` and `clicked: func(id: string)` | it is read | events `[mods:<slug>/menu@<version>]`, collects the same; grants unchanged | PKG-F-26 |
+| PKG-S-27 | the same world with `ask: func() -> string` | it is read | refused with rule `import`, naming `menu.ask` | PKG-F-26 |
+| PKG-S-28 | the folder `hello` with `main = true` in `mod.toml` | it is read | `main` is true; without the key it is false | PKG-F-27 |
+| PKG-S-29 | a folder with `main = true` and no `ui/index.html`, or with `main = "yes"` | it is read | refused with rule `mod-toml` and the messages of `TECHNICAL.md` 4.2 | PKG-F-27 |
+| PKG-S-30 | a world that imports `watane:host/state@0.1.0` and `watane:host/manage@0.1.0` (with a page and an export, so it has a logic part) | it is read | `World::manage` is true; grants exactly `[storage, manage]` | PKG-F-28 |
+| PKG-S-31 | the mod of PKG-S-30 | its release body is made and encoded | the grants array is the hex `828100 8104`; decode gives `[Storage, Manage]` back | PKG-F-28 |
+| PKG-S-32 | a world that imports `watane:host/state@0.1.0`, `watane:host/claude-code@0.1.0` and `watane:host/claude-session@0.1.0`; one that imports `state`, `claude-code-shell` and `claude-types`; one that imports `state` and both starts; each with a page and an export of its own, so it has a logic part | each is read | grants `[storage, claude-code]`, `[storage, claude-code-shell]`, and both; the JSON `{"kind":"claude-code"}` and `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` read back | PKG-F-19, PKG-F-29 |
+| PKG-S-33 | a world that imports `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and exports `stream-sink`, `stream-producer`, `timer-sink`; a world that imports `state` and `https-stream`, with and without `[http] hosts`; a world that exports `watane:host/state@0.1.0`; each also with a page and an export of its own, so it has a logic part | each is read | the first: grants exactly `[storage]`; the second: `http` hosts as listed, and without hosts rule `http`; the third: rule `export` | PKG-F-8, PKG-F-29 |
+| PKG-S-34 | the mod of PKG-S-32 with both starts | its release body is made and encoded | the grants array is the hex `83 8100 8105 8106`; decode gives `[Storage, ClaudeCode, ClaudeCodeShell]` back; the golden hex of `TECHNICAL.md` 7.3 is unchanged | PKG-F-22, PKG-F-29 |
+| PKG-S-35 | a world that imports `watane:host/state@0.1.0` and `watane:host/streams@0.1.0`, exports `stream-sink` and `timer-sink`, has no page and no export of its own | it is read | no violation; `World::host_exports` lists both; the mod has a logic part; the same world with no export at all is refused with rule `parts` | PKG-F-29 |
+| PKG-S-36 | an unmarked mod | its release is encoded | v1 bytes remain the section 7.3 golden | PKG-F-30 |
+| PKG-S-37 | a call grant marked optional before `add_provider`, publish-with-providers and a provider version bump | each changed folder is read and published | the mark still names the grant; the release has v2 marks | PKG-F-30 |
+| PKG-S-38 | duplicate or unknown mark keys; a release with a different mark set from its package | each is checked | the folder is refused with `mod-toml`, or release `Mismatch` names `optional_grants` | PKG-F-30 |
+| PKG-S-39 | a world that imports `watane:host/state@0.1.0`, in a release that drops 0.1.0 (Later) | it is read | refused with rule `wit`, saying to build against `watane:host@0.2.0`; today it is accepted | PKG-F-31 |
+| PKG-S-40 | a component whose exports come from two instances | `check_component` runs | refused with rule `component`, saying to build one component | PKG-F-31 |
+| PKG-S-41 | an outlet function `ask: async func() -> list<string>` in a 0.1.0 world, one `watch: func() -> stream<u8>`, and a subscription function with a resource in its types | each is read | each refused (outlets with rule `import`, the subscription with rule `export`), naming the function | PKG-F-26, PKG-F-31 |
+| PKG-S-42 | an exported function returning `stream<u8>`, one returning `future<list<u8>>`, one returning `stream<record { a: u32 }>` | each is read | the first two pass; the third is refused with rule `export`, naming the function | PKG-F-31 |
+| PKG-S-43 | a world that imports `wasi:http@0.3` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example`; with no hosts it is refused with rule `http` | PKG-F-29 |
+| PKG-S-44 | a world that imports `watane:workflow/workflow@0.1.0` and `deps.json` with `mods:review`, whose world exports it; a second world that exports it | each is read | the first has the grant `call watane:workflow/workflow@0.1.0 from local/review`; with no such member it is refused with rule `provider`; the second offers it and has no grant for it | PKG-F-31 |
+| PKG-S-45 | a world imports `watane:host/reader-stream@0.2.0`, or the same interface under `0.1.0` or `0.3.0` | each is read | only `0.2.0` is admitted and adds no grant; `0.1.0` is refused with rule `import` and the unsupported package `0.3.0` with rule `wit` | PKG-F-31 |

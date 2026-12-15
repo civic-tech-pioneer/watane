@@ -2,6 +2,10 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-15: scenario ids carry their unit
+
+Scenario ids renamed to `LOG-S-<n>` in this unit's contracts (spec README rule 7), so they never read as slice ids. Records (`NOTES.md`, this log) keep the old ids.
+
 ## 2026-12-14: log VISION in charter form (proposal)
 
 Proposed for Merlijn's approval with the rollout PR.

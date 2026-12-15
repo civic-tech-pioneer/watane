@@ -2,6 +2,10 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-15: scenario ids carry their unit
+
+Scenario ids renamed to `DIST-S-<n>` in this unit's contracts (spec README rule 7), so they never read as slice ids. Records (`NOTES.md`, this log) keep the old ids.
+
 ## 2026-12-14: VISION in charter form (proposal)
 
 Proposed for Merlijn's approval: the statement, role, nine responsibilities, secrets, Never lines dist:VB1 to VB7 with their owners, collaborators by role, and success outcomes without step ids. Goals served keeps V2, V4, V5, V6 and recasts V1 as verifying what own machines hand over. The old boundary "never a second format owner" became dist:VB6 and VB7.

@@ -64,58 +64,58 @@ host streams: a test source, a held consumer that takes nothing, a clock the
 test moves, and the list of `items` calls per stream. Unless a scenario says
 otherwise `relay` holds no grant beyond storage and its call of `latch`.
 
-- **S48 Failed batch** (HOST-F-57, 58). Given a host stream from the test
+- **HOST-S-48 Failed batch** (HOST-F-57, 58). Given a host stream from the test
   source to `relay` in mode `trap-once`. When the source pushes `"a"` and
   `"b"`, then the stream's deliveries are `[1,2]` failed, then `[1,2]` taken;
   `received` lists `["a","b"]` once. In mode `trap`, the deliveries are
   `[1,2]` failed twice and `relay`'s `ended` line is `<s> consumer-failed`.
-- **S49 Defer** (HOST-F-59). Given `relay` in mode `defer`. When the source
+- **HOST-S-49 Defer** (HOST-F-59). Given `relay` in mode `defer`. When the source
   pushes `"a"`, the deliveries are `[1]` deferred, `received` is `[]` and the
   source is `paused`; the source pushes `"b"` and no delivery follows. When
   `relay`'s `mode("taken")` and `resume(s)` run, the next delivery is `[1,2]`
   taken, `received` is `["a","b"]`, and the stream is not ended. Two defers
   in a row do not end it. A stream left deferred for 5 minutes (the test
   clock advanced) ends `consumer-failed`.
-- **S50 Full and lag** (HOST-F-60). Given a host stream to the held consumer
+- **HOST-S-50 Full and lag** (HOST-F-60). Given a host stream to the held consumer
   (it never takes a batch and does not defer), the source's 257th push of 1
   byte gets `full`; when the test clock passes 10 s after that push, the
   source's `ended()` is `lagging`. With `relay` in mode `defer` as consumer,
   no `lagging` comes, whatever the clock (until the 5-minute backstop).
-- **S51 Budgets** (HOST-F-61). Given 33 held streams of one origin client
+- **HOST-S-51 Budgets** (HOST-F-61). Given 33 held streams of one origin client
   `o1`, the first 32 holding 4 MiB less 1 byte each, a push of 64 bytes to
   the 33rd gets `full` (the origin client's 128 MiB, not the stream's 4 MiB);
   given 4 origin clients each holding 128 MiB less 64 bytes, a push of 4 KiB
   for a fifth origin client gets `full` (the host's 512 MiB). A page connection
   that stops reading past 16 MiB ends, and each of its streams ends `lagging`.
-- **S52 Page connection** (HOST-F-62). Given `relay` served with a page. When
+- **HOST-S-52 Page connection** (HOST-F-62). Given `relay` served with a page. When
   `/channel` opens, then its first message is `{"type":"connection","id":"<32 hex>"}`;
   a call of `api.open` on that socket, then `api.push(s, "x")`, gives the page
   `{"type":"stream","stream":"<s>","items":[{"seq":1,"body":"x"}]}`; an ordinary `/call`
   gets `not-yours` from `open`, and a supplied connection field is refused;
   when the channel closes, `relay`'s
   `ended` line for the stream is `gone`.
-- **S53 Rollback** (HOST-F-63). When `api.after-then-fail("t", 10)` runs, then
+- **HOST-S-53 Rollback** (HOST-F-63). When `api.after-then-fail("t", 10)` runs, then
   it fails with `trap`, the `timers` table has no `t`, and `fired` stays `[]`
   after 100 ms. When `relay-front`'s `after-then-fail("t", 10)` runs (its
   nested `relay.after` succeeds, then `relay-front` traps), the same holds;
   when its `push-then-fail(s, "x")` runs on a stream of `relay`, the consumer
   gets no item. In a harness, the same call records no request; `api.after`
   records `timers.after {"id":"t","delay-ms":10}`.
-- **S54 Timers** (HOST-F-64). When `api.after("t", 50)` runs, `fired` is `["t"]`
+- **HOST-S-54 Timers** (HOST-F-64). When `api.after("t", 50)` runs, `fired` is `["t"]`
   after 100 ms, once. `api.after("t", 5000)` then `api.after("t", 50)` fires
   once, at 50 ms. `api.after("t", 5000)` then `api.cancel-timer("t")` fires
   never. After `after("t", 5000)`, closing the host, waiting past the due time
   and opening it again, `fired` is `["t"]` soon after open.
-- **S55 Timer limits** (HOST-F-64). The 257th live id fails `too-many`; an id
+- **HOST-S-55 Timer limits** (HOST-F-64). The 257th live id fails `too-many`; an id
   of 129 bytes fails `bad-id`; a delay of 2 592 000 001 ms fails `bad-delay`
   and 2 592 000 000 ms succeeds.
-- **S56 Identity** (HOST-F-65). `api.who` of `relay`, called by a page, reports
+- **HOST-S-56 Identity** (HOST-F-65). `api.who` of `relay`, called by a page, reports
   the identity `page`; through `relay-front`'s `who`, published by K,
   `<K>/relay-front`; by a local `relay-front`, `local/relay-front`; by an agent of handle `h1`,
   `agent:h1`; in an item call of a host stream, `host` (the state key `who/<s>` of
   `relay`, read from `state/state.redb` after `drop(host)`). A `/call` body with a field `caller` is
-  400 (S12 unchanged).
-- **S58 Consent** (HOST-F-68). Given a launch with `"profile":"coder"` and a
+  400 (HOST-S-12 unchanged).
+- **HOST-S-58 Consent** (HOST-F-68). Given a launch with `"profile":"coder"` and a
   workspace new for the origin client, and a fake app that holds the answer,
   the fake app's `ConsentRequest` names the origin client, `via` the provider,
   the folder and `profile` `"coder"`; the stream's first item is
@@ -127,7 +127,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   in `extra-workspaces`) ends `gone` within 1 s, also mid-turn, and a stream in another
   folder goes on. `Refused`, a dropped answer or 600 s end the stream
   `consent-refused("workspace:<via>:<folder>")` and the next start asks again.
-- **S59 Accounts** (HOST-F-69, 71, 72). A request with `account: "judge"` ends
+- **HOST-S-59 Accounts** (HOST-F-69, 71, 72). A request with `account: "judge"` ends
   `no-account` without a key for the executing mod's exact identity or in a
   preview. A bound request by `GET`, to another origin, or to an origin not
   in `[http]` fails `destination`, as does an `account` of `"other"`. The
@@ -138,14 +138,14 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   `"https://judge.example"`, and with `/v1` or `?q` it fails `bad_request`. In
   a preview with `--fake-claude`, a `claude-code` start runs that program; with
   none it ends `no-binary`; `account: "openai"` ends `no-account`.
-- **S60 Tools** (HOST-F-70). Two `agent-tools.call` of one handle with key
+- **HOST-S-60 Tools** (HOST-F-70). Two `agent-tools.call` of one handle with key
   `k1` while the job lives return one stream id; `describe` lists
   `parallel: true` for a tool whose WIT doc comment holds `@parallel`; the one
   item of a job's stream is `{"ok": <json>}` or `{"err": {"code", "message"}}`, and the
   tool's mod sees `caller.identity()` `agent:h<30 hex>`, not the handle; a
   handle of a toolset that names a `manage` function lists it only when the
   consent named it.
-- **S61 Subscriber is its own origin** (HOST-F-73). Given `notes` holding a
+- **HOST-S-61 Subscriber is its own origin** (HOST-F-73). Given `notes` holding a
   workspace consent for folder `F` and the account consent `openai`, and a
   mod `z` with `claude-code` granted, `Http` `api.openai.com` granted, and a
   granted subscription to an event of `notes` whose export calls
@@ -155,7 +155,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   started before `Granted`, and with `Refused` both streams end
   `consent-refused("workspace:<z identity>:F")` and `consent-refused("account:<z identity>:openai")`.
   The same holds when `notes` collects from `z` (9.4).
-- **S62 Origin gone** (HOST-F-73). Given `z`, called by `notes`, that sets
+- **HOST-S-62 Origin gone** (HOST-F-73). Given `z`, called by `notes`, that sets
   `timers.after("t", 50)` and opens a `claude-code` start in `notes`'s
   consented folder `F`. When the participant disables `notes`, then the
   start's stream ends `gone` and `fake-claude` is not running; when `t`
@@ -164,7 +164,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   under the firing reads `none`. When `notes` is
   removed and a local mod is installed under the local name `notes` and given
   a consent for `F`, then `z`'s fired timer still asks with `origin` `z`.
-- **S65 Toolset grows** (HOST-F-75). Given `notes` with a granted consent
+- **HOST-S-65 Toolset grows** (HOST-F-75). Given `notes` with a granted consent
   for toolset `t` = `["tool:api"]` while `api` has `a`, and a handle of `t`.
   When `tool` is updated so `api` also has `b`, then `describe` lists only
   `tool_api_a`, `call(.., "tool_api_b", ..)` fails `unknown-tool`, and
@@ -172,7 +172,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   `{"kind":"toolset","toolset":"t","functions":["tool_api_a"]}`. A new
   `open(["t"])` asks with `functions` `["tool_api_a","tool_api_b"]`; after
   `Granted` both are listed.
-- **S66 Origin gone, same identity** (HOST-F-73). Given a local mod `notes`
+- **HOST-S-66 Origin gone, same identity** (HOST-F-73). Given a local mod `notes`
   (slug `notes`, identity `local/notes`) holding a workspace consent for
   folder `F`, and a local mod `z`, called by `notes`, that sets `timers.after("t",
   60000)` whose firing starts `claude-code` in `F`. When `notes` is removed,
@@ -182,7 +182,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   consent for `F`, and `t` fires, then the fake app's `ConsentRequest` names
   `origin` `z`, and with `Refused` the start ends `consent-refused("workspace:local/z:F")`.
   The firing reads `some("local/z")` from `timers.firing-origin()`.
-- **S68 Toolset name reused** (HOST-F-75). Given `notes` with a granted
+- **HOST-S-68 Toolset name reused** (HOST-F-75). Given `notes` with a granted
   consent for toolset `t` = `["tool:api"]` storing `["tool_api_a"]`. When
   `tool` is removed and another mod (another slug, local name `tool`, export
   `api` with `a`) is installed, then `installed.json` holds
@@ -191,7 +191,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   new `open(["t"])` asks with `functions` `["tool_api_a"]`. Likewise, with the
   first `tool` installed, when the participant grants it `Manage` (no update), the stored list
   becomes `[]` and `tool_api_a` is `unknown-tool` until a new consent.
-- **S69 A stream ends while deferred** (HOST-F-59; agentic-harness S32, R7). Given `relay` in
+- **HOST-S-69 A stream ends while deferred** (HOST-F-59; agentic-harness HOST-S-32, R7). Given `relay` in
   mode `defer` and a host stream from the test source, with `"a"` held as
   deferred batch `[1]` and `"b"` queued behind it. When the producer ends the
   stream (its `close`, its `cancel`, or the source ending with an outcome such
@@ -201,9 +201,9 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   `["a","b"]`, and only then `relay`'s `ended` line is `<s> <outcome>`. When
   instead the consumer's own `cancel`, a disable of either side, a withdrawn
   consent or a closed page connection ends it (`gone`), or a page connection
-  past its 16 MiB ends it (`lagging`, S51), the held items are
+  past its 16 MiB ends it (`lagging`, HOST-S-51), the held items are
   dropped and `ended` comes at once (no item reaches a consumer after its
-  consent is withdrawn, S58). A consumer that never calls `resume` gets its
-  held items dropped and `ended` `consumer-failed` after the 5 minutes of S49
+  consent is withdrawn, HOST-S-58). A consumer that never calls `resume` gets its
+  held items dropped and `ended` `consumer-failed` after the 5 minutes of HOST-S-49
   (the test clock advanced), also when a producer end is pending; the items
-  count against the budgets of S51 until delivered or dropped.
+  count against the budgets of HOST-S-51 until delivered or dropped.
