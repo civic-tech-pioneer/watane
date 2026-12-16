@@ -10,7 +10,6 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
-pub(crate) const TIMER_SINK: &str = "watane:host/timer-sink@0.1.0";
 pub(crate) const ASYNC_TIMER_SINK: &str = "watane:host/timer-sink@0.2.0";
 
 /// The timers waiting for their due time, the firings queued per mod, and the firings that are
@@ -188,8 +187,6 @@ fn sink_name(catalog: &crate::catalog::Catalog, local: &crate::LocalName) -> Opt
     catalog.components.get(local).and_then(|c| {
         if c.host_exports().iter().any(|e| e == ASYNC_TIMER_SINK) {
             Some(ASYNC_TIMER_SINK)
-        } else if c.host_exports().iter().any(|e| e == TIMER_SINK) {
-            Some(TIMER_SINK)
         } else {
             None
         }

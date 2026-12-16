@@ -27,7 +27,7 @@ pub(crate) struct Ctx {
     interrupt: Arc<crate::CallInterrupt>,
     /// Wakes moved HTTP bodies when this store ends, including after a trap.
     body_stop: tokio::sync::watch::Sender<bool>,
-    /// Old 0.1.0 calls still have a private store and one frame.
+    /// Synchronous calls without a host import still use a private store and one frame.
     legacy: Option<CallFrame>,
     /// Async calls share the store, but not their authority or transaction.
     pub(super) groups: HashMap<TaskGroupId, CallFrame>,
@@ -137,8 +137,7 @@ pub(crate) struct Compiled {
     host_exports: Vec<String>,
     /// Mod-defined resource types exported by this component, before any store is entered.
     resource_exports: Vec<(wasmtime::component::ResourceType, String)>,
-    /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
-    /// per-call store until the clean-break release.
+    /// Async guests run in one concurrent instance; synchronous guests use a per-call store.
     async_model: bool,
 }
 
@@ -645,7 +644,7 @@ fn has_refusal_code(ty: &Type) -> bool {
 
 /// Dynamic linker callbacks accept the component's declared result type.
 /// Reject a local 0.2.0 WIT copy that cannot encode every host refusal before
-/// any call reaches a callback. The 0.1.0 ABI is unaffected.
+/// any call reaches a callback.
 fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), String> {
     for (interface_name, import) in component.component_type().imports(engine) {
         if !interface_name.starts_with("watane:host/")
