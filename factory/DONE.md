@@ -1078,3 +1078,24 @@ Why: `host/src/runtime/async_instance.rs:972` panics with `call frame exists unt
 - Protects: core (a mod's ordinary concurrent use).
 - PR body: `Fixes #822`.
 - Done 2026-12-16 (PR #829, rebase 66be6e2b; builder Codex, reviewer Claude; 2 rounds: r1 2/4 (+F1.ci Windows), r2 0/3; adversary HELD r2 (r1 BREACHED: a call committed another call's frame), user-sim ACCEPTED (24,000 plain + 3,600 channel calls, no trap; 567 failures before); about 3.5 h in flight). Digest: concurrent page and plain calls to one async mod no longer end its instance: each call keeps its own frame from start to commit, though Wasmtime reuses task-group slots (fixes #822). Accepted R2.1, R2.2 (predate the slice; to be written by #837). Polish #836.
+
+### S525: web requests and responses move between mods (main line, builds on S524)
+Placed 2026-12-14 by Deputy Rock from `spec/design/objects/SLICES.md` slice 2. S524 merged (#775): ready to hand out. The adversary runs (spec 6, network grant).
+Unblocks a gateway that takes and returns standard `wasi:http` requests (gateway, option (a) was
+chosen for now; this slice lets it move to whole requests later). Builder Codex, reviewer Claude;
+the adversary runs (spec 6, network grant).
+
+1. Mod A builds a `wasi:http` request with a streamed body and passes it to B; B adds a header and
+   sends it; the send is checked against B's network grant, not A's (http probe, O5).
+2. B returns the response to A; A reads the streamed body; 2 MiB arrive complete and in order.
+3. A cannot use a request after passing it on.
+4. If A or B stops while a body flows, the other gets an error, not a hang (not run by the probe).
+5. The forbidden-header filter of the receiving store applies at the hand-over.
+- Probe first (from S524 r3 R3.3): a teardown drop posted while the maker still runs a borrow method on the same object; `resource_drop_concurrent`'s error is ignored today. Show it only leaks, or fix it if Wasmtime traps the maker's store.
+- Touches: the relay of slice 1 (it recognises `wasi:http` request and response types),
+  `host/src/agent/http.rs` where it converts, `host/TECHNICAL.md` 6.6 and 19.4.
+- Open for the slice's build team to decide and record: which store's size limits and timeouts
+  govern a moved request (spec 9).
+- Reference: `probes/objects/http/`.
+- Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
+- Done 2026-12-16 (PR #824, squash 1242a7a4; builder Codex, reviewer Claude + adversary; 3 rounds: r1 2/7, r2 0/7 (adversary BREACHED 2: P2.1 fixed, R2.2 accepted), r3 0/1 focused on two main merges (S564, S568), adversary HELD; user-sim ACCEPTED r2; about 2 days in flight). Digest: a mod can pass a whole `wasi:http` request or response with a streamed body to another mod; the send is checked against the receiver's grant, a passed request is no longer usable by its sender, and a stop on either side ends the body with an error, not a hang. Accepted R3.1 (body_stop dropped by a host panic). Polish #839; flake #840.
