@@ -1,10 +1,8 @@
 package mods:advo@0.1.0;
-interface api { open: func() -> result<string, string>; done: func() -> bool; after: func(id: string, ms: u64); cancel-slowly: func(id: string); fired: func() -> list<string>; try-after: func(id: string, ms: u64) -> string; after-many: func(n: u32, ms: u64); push: func(s: string, bytes: u32) -> string; ended: func() -> list<string>; close: func(s: string); set-spin: func(ms: u64); set-slow: func(ms: u64); }
+interface api { done: func() -> bool; after: func(id: string, ms: u64); cancel-slowly: func(id: string); fired: func() -> list<string>; try-after: func(id: string, ms: u64) -> string; sleep-then-after: func(id: string, ms: u64, sleep: u64) -> string; after-many: func(n: u32, ms: u64); set-slow: func(ms: u64); }
 world advo {
-  import watane:host/state@0.1.0;
-  import watane:host/streams@0.1.0;
-  import watane:host/timers@0.1.0;
+  import watane:host/state@0.2.0;
+  import watane:host/timers@0.2.0;
   export api;
-  export watane:host/stream-producer@0.1.0;
-  export watane:host/timer-sink@0.1.0;
+  export watane:host/timer-sink@0.2.0;
 }
