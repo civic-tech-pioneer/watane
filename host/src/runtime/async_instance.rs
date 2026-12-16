@@ -3,7 +3,7 @@
 use super::relay::{Relay, Wire};
 use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -857,8 +857,76 @@ impl AsyncInstances {
 
 struct Hook {
     current: Arc<Mutex<Option<TaskGroupId>>>,
-    finished: Arc<Mutex<Vec<TaskGroupId>>>,
+    frames: FrameTracker,
 }
+
+#[derive(Clone)]
+struct FrameTracker {
+    book: Arc<Mutex<FrameBook>>,
+}
+
+#[derive(Default)]
+struct FrameBook {
+    next: u64,
+    owners: HashMap<TaskGroupId, u64>,
+    active: HashSet<u64>,
+    parked: HashMap<u64, CallFrame>,
+    finished: Vec<(TaskGroupId, u64)>,
+}
+
+fn retire_finished<K: Eq + std::hash::Hash + Copy, V>(
+    groups: &mut HashMap<K, V>,
+    finished: &mut Vec<(K, u64)>,
+    owners: &mut HashMap<K, u64>,
+    active: &HashSet<u64>,
+) {
+    finished.retain(|(group, owner)| {
+        if active.contains(owner) {
+            true
+        } else {
+            if owners.get(group) == Some(owner) {
+                groups.remove(group);
+                owners.remove(group);
+            }
+            false
+        }
+    });
+}
+
+struct ActiveCall {
+    id: u64,
+    frames: FrameTracker,
+}
+
+impl ActiveCall {
+    fn new(id: u64, frames: FrameTracker) -> Self {
+        Self { id, frames }
+    }
+}
+
+impl Drop for ActiveCall {
+    fn drop(&mut self) {
+        let mut book = self.frames.book.lock().expect("frame book lock poisoned");
+        book.active.remove(&self.id);
+        book.parked.remove(&self.id);
+    }
+}
+
+fn with_call_frame<R>(
+    store: &mut wasmtime::component::Access<'_, super::Ctx>,
+    frames: &FrameTracker,
+    group: TaskGroupId,
+    id: u64,
+    f: impl FnOnce(&mut CallFrame) -> R,
+) -> Option<R> {
+    let mut book = frames.book.lock().expect("frame book lock poisoned");
+    if book.owners.get(&group) == Some(&id) {
+        store.data_mut().groups.get_mut(&group).map(f)
+    } else {
+        book.parked.get_mut(&id).map(f)
+    }
+}
+
 impl TaskGroupHook for Hook {
     fn handle_start(&mut self, _: TaskGroupId) -> wasmtime::Result<()> {
         Ok(())
@@ -872,10 +940,10 @@ impl TaskGroupHook for Hook {
         Ok(())
     }
     fn handle_finish(&mut self, id: TaskGroupId) -> wasmtime::Result<()> {
-        self.finished
-            .lock()
-            .expect("task group lock poisoned")
-            .push(id);
+        let mut book = self.frames.book.lock().expect("frame book lock poisoned");
+        if let Some(owner) = book.owners.get(&id).copied() {
+            book.finished.push((id, owner));
+        }
         Ok(())
     }
 }
@@ -908,7 +976,9 @@ fn drive(
             .expect("relay lock poisoned")
             .advance_maker_epoch(&identity);
         drop(owner);
-        let finished = Arc::new(Mutex::new(Vec::new()));
+        let frames = FrameTracker {
+            book: Arc::new(Mutex::new(FrameBook::default())),
+        };
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
@@ -917,7 +987,7 @@ fn drive(
         let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
-            finished: Arc::clone(&finished),
+            frames: frames.clone(),
         });
         let instance = match runtime.block_on(compiled.pre.instantiate_async(&mut store)) {
             Ok(instance) => instance,
@@ -956,7 +1026,7 @@ fn drive(
                             .insert(call_id, reply);
                         let pending_call = Arc::clone(&pending_wire);
                         let gate = Arc::clone(&sync_gate);
-                        let finished = Arc::clone(&finished);
+                        let frames = frames.clone();
                         let host = host
                             .upgrade()
                             .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
@@ -1016,7 +1086,7 @@ fn drive(
                             let outcome = match outcome {
                                 Ok(params) => {
                                     call_one(
-                                        accessor, instance, function, params, *frame, finished,
+                                        accessor, instance, function, params, *frame, frames,
                                         commit,
                                     )
                                     .await
@@ -1087,7 +1157,7 @@ fn drive(
                             .insert(call_id, reply);
                         let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
-                        let finished = Arc::clone(&finished);
+                        let frames = frames.clone();
                         accessor.spawn(async move |accessor| {
                             // A sync export owns the instance from start through its commit.
                             // Async exports can overlap it until their own commit point.
@@ -1097,7 +1167,7 @@ fn drive(
                                 Some(gate.lock().await)
                             };
                             let outcome = call_one(
-                                accessor, instance, function, params, *frame, finished, commit,
+                                accessor, instance, function, params, *frame, frames, commit,
                             )
                             .await;
                             let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
@@ -1235,7 +1305,7 @@ async fn call_one(
     function: Function,
     params: Vec<Val>,
     frame: CallFrame,
-    finished: Arc<Mutex<Vec<TaskGroupId>>>,
+    frames: FrameTracker,
     commit: Commit,
 ) -> Result<AsyncReturn, (CallError, bool)> {
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
@@ -1243,9 +1313,12 @@ async fn call_one(
         .with(|mut store| -> Result<_, CallError> {
             // A finished task's frame is kept until the next call begins: its guest
             // subtasks may outlive task.return and still need that same context.
-            for id in finished.lock().expect("task group lock poisoned").drain(..) {
-                store.data_mut().groups.remove(&id);
-            }
+            let mut book = frames.book.lock().expect("frame book lock poisoned");
+            let mut finished = std::mem::take(&mut book.finished);
+            let active = book.active.clone();
+            let FrameBook { owners, .. } = &mut *book;
+            retire_finished(&mut store.data_mut().groups, &mut finished, owners, &active);
+            book.finished = finished;
             let (_, interface) = instance
                 .get_export(&mut store, None, &function.interface)
                 .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
@@ -1268,34 +1341,45 @@ async fn call_one(
     let group = call.group();
     let refusal = Arc::clone(&frame.refusal);
     let cancel = Arc::clone(&frame.cancel);
-    accessor.with(|mut store| {
-        store.data_mut().groups.insert(group, frame);
+    let id = accessor.with(|mut store| {
+        let mut book = frames.book.lock().expect("frame book lock poisoned");
+        let id = book.next;
+        book.next = book.next.checked_add(1).expect("frame call id overflow");
+        book.active.insert(id);
+        let previous_owner = book.owners.insert(group, id);
+        if let Some(previous) = store.data_mut().groups.insert(group, frame)
+            && let Some(previous_owner) = previous_owner.filter(|owner| book.active.contains(owner))
+        {
+            book.parked.insert(previous_owner, previous);
+        }
+        id
     });
+    let _active_call = ActiveCall::new(id, frames.clone());
     let outcome = tokio::select! {
         biased;
         error = refusal.wait() => {
             accessor.with(|mut store| {
-                if let Some(frame) = store.data_mut().groups.get_mut(&group) {
-                    super::call::abort_refused_frame(frame);
-                }
+                with_call_frame(&mut store, &frames, group, id, super::call::abort_refused_frame);
             });
             return Err((error, false));
         },
         outcome = func.finish_call_concurrent(accessor, call) => outcome,
         () = cancel.cancelled() => {
             accessor.with(|mut store| {
-                if let Some(frame) = store.data_mut().groups.get_mut(&group) {
-                    super::call::abort_refused_frame(frame);
-                }
+                with_call_frame(&mut store, &frames, group, id, super::call::abort_refused_frame);
             });
             return Err((CallError::new(CallCode::Cancelled, "caller cancelled the call"), false));
         },
     };
     if let Some(error) = refusal.current() {
         accessor.with(|mut store| {
-            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
-                super::call::abort_refused_frame(frame);
-            }
+            with_call_frame(
+                &mut store,
+                &frames,
+                group,
+                id,
+                super::call::abort_refused_frame,
+            );
         });
         return Err((error, false));
     }
@@ -1307,9 +1391,13 @@ async fn call_one(
     }
     if function.subscription && matches!(results.first(), Some(Val::Result(Err(_)))) {
         accessor.with(|mut store| {
-            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
-                super::call::abort_refused_frame(frame);
-            }
+            with_call_frame(
+                &mut store,
+                &frames,
+                group,
+                id,
+                super::call::abort_refused_frame,
+            );
         });
         let code = match results.first() {
             Some(Val::Result(Err(Some(value)))) => match value.as_ref() {
@@ -1324,20 +1412,19 @@ async fn call_one(
             false,
         ));
     }
-    // The value remains in the actor until the commit succeeds. `task.return`
-    // does not imply the guest's later subtasks have finished, so the frame
-    // itself stays installed under the group for `state.commit` and cancellation.
+    // The value remains in the actor until the commit succeeds. If the guest
+    // group still exists, its frame stays in Ctx.groups for later state.commit
+    // and cancellation. A finished group's slot may be reused before this
+    // commit; the old call's frame is then parked under its host call ID.
     let timer_requested = accessor
         .with(|mut store| {
-            let frame = store
-                .data_mut()
-                .groups
-                .get_mut(&group)
-                .expect("call frame exists until its commit");
-            frame._inbound = None;
-            let timer_requested = frame.timer_requested;
-            commit(frame)?;
-            Ok::<_, CallError>(timer_requested)
+            with_call_frame(&mut store, &frames, group, id, |frame| {
+                frame._inbound = None;
+                let timer_requested = frame.timer_requested;
+                commit(frame)?;
+                Ok::<_, CallError>(timer_requested)
+            })
+            .ok_or_else(|| CallError::new(CallCode::Internal, "call frame ended before commit"))?
         })
         .map_err(|error| (error, false))?;
     Ok(AsyncReturn {
@@ -1531,5 +1618,38 @@ impl<T: ByteItems> StreamConsumer<super::Ctx> for ByteSink<T> {
         }
         permit.send(T::into_bytes(items));
         Poll::Ready(Ok(StreamResult::Completed))
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn finished_group_keeps_frame_until_return_commit() {
+        let mut groups = HashMap::from([(1u64, ())]);
+        let mut owners = HashMap::from([(1u64, 10u64)]);
+        let active = HashSet::from([10u64]);
+        let mut finished = vec![(1u64, 10u64)];
+        retire_finished(&mut groups, &mut finished, &mut owners, &active);
+        assert!(
+            groups.contains_key(&1),
+            "return commit still needs the frame"
+        );
+        assert_eq!(finished, [(1, 10)]);
+        retire_finished(&mut groups, &mut finished, &mut owners, &HashSet::new());
+        assert!(!groups.contains_key(&1));
+        assert!(finished.is_empty());
+    }
+
+    #[test]
+    fn finished_old_owner_cannot_retire_reused_group_slot() {
+        let mut groups = HashMap::from([(1u64, "new frame")]);
+        let mut owners = HashMap::from([(1u64, 20u64)]);
+        let mut finished = vec![(1u64, 10u64)];
+        retire_finished(&mut groups, &mut finished, &mut owners, &HashSet::new());
+        assert_eq!(groups.get(&1), Some(&"new frame"));
+        assert_eq!(owners.get(&1), Some(&20));
+        assert!(finished.is_empty());
     }
 }
