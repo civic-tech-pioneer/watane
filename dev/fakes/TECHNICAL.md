@@ -22,14 +22,7 @@ the rules of host 19, which owns the real behaviour (the agentic-harness
 project's technical specification, sections 4.4, 4.5, 5, 12, 15 and 16); this section says only what each fake
 speaks and records.
 
-> For a 0.2.0 mod, both programs stay; what they feed changes. The
-> stream hub (`stream-sink`, `stream-producer`) and `https-stream` are
-> 0.1.0 only (`spec/design/S434.md` 1.1); a 0.2.0 mod reaches `scripted-responses`
-> through `accounts.send` or `wasi:http@0.3` and reads the answer as a body
-> in parts. `scripted-responses` already sends each event as its own write
-> (18.3), so the fake needs no change. The Harness fakes (15.5, 8.1) cover
-> futures, streams, a body in parts and a failed read. References to
-> `https-stream` below describe 0.1.0 compatibility.
+Both programs feed current 0.2.0 mods. A mod reaches `scripted-responses` through `accounts.send` or `wasi:http@0.3` and reads the answer as a body in parts. The Harness fakes (15.5, 8.1) cover futures, streams, a body in parts and a failed read.
 
 ### 18.1 Build
 
@@ -270,15 +263,6 @@ It checks `expect_key` as the Responses origin checks its token, answers a
 wrong or missing key 401, and records the request, so a test sees that the
 key was added by the host and that the request holds no key of its own.
 
-**Use with a host** (the example is `tests/it/scripted_host.rs`, host 19.9). `Host::open` of a
-temp home with `Mode::Home { app: Some(<a Confirm whose accounts() is a fake AccountSource>) }`,
-`Host::set_test_net(TestNet { routes: [("api.openai.com", responses_addr), ("judge.test",
-judge_addr)], root_pem: ca_pem })`, `expect_token` set to the fake's token, and host's fixture
-`https` installed. A mod's `https-stream.start` of `POST https://api.openai.com/v1/responses` with
-`account: "openai"` then reaches the fake with `Authorization: Bearer <token>`; every refused
-request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-dependencies]` enable
-`watane-host` in a debug profile and `tokio` (`rt`, for the async `Host::install`).
-
 ### 18.4 In a preview (W5, F-MAKE-4)
 
 Dev records the three profile answers beside the preview. Reuse requires an
@@ -393,12 +377,9 @@ lines and bytes written in the test.
 | `scripted::ac1_two_origins_and_one_authority_dev_f_51`, `scripted::ac7_dropping_the_server_closes_both_listeners` | certificate trust and loopback binding on both origins, and both listeners close after drop | HTTPS client and TCP connections |
 | `scripted::ac5_judge_plays_dev_f_51`, `scripted::ac5_judge_key_and_repeat` | `noul` scores, slow and failed plays, redirect, raw reply, key authorization and request counts | HTTPS client and literal JSON values |
 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
-| `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |
 
-**0.2.0 fakes for futures and streams** (the host Harness, host 2.6, and the
-contract file, 8.1). For a 0.2.0 mod they replace the fakes of the
-host-stream hub and of `https-stream` that the rows above and 18.3 test
-through `scripted_host::*`:
+**Fakes for futures and streams** (the host Harness, host 2.6, and the
+contract file, 8.1):
 - a fake function may return a future or a stream, written
   `{"future": ...}` or `{"stream": [...]}`; both are finite, so a test never
   waits for an item that nothing will send;
@@ -413,7 +394,6 @@ item fails it). A contract test proves the HTTP fake: a contract test of a mod w
 `wasi:http/client` fake has body `["ab", "cd"]` and `"read-error":true`:
 the exact bytes, then the fake's error.
 
-The `scripted_host::*` tests cover current mods.
 
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.

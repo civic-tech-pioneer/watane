@@ -121,7 +121,7 @@ tempfile = "3"
 # the https client of the tests of 18.3; the system roots of DEV-S-61
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-manual-roots"] }
 rustls-native-certs = "0.8"
-watane-host = { path = "../host" }   # scripted_host.rs: debug-only test routing to ScriptedResponses (host 19.9)
+watane-host = { path = "../host" }   # real host preview and Harness tests
 tokio = { version = "1", default-features = false, features = ["rt"] }   # a runtime for Host::install, which is async
 # the oracle of fake-claude's tests: the kernel's own types read every line it writes (18.1)
 claude-codes = { version = "=2.1.330", default-features = false, features = ["types"] }
@@ -1327,9 +1327,9 @@ rules belong to 15.1.
 | DEV-S-55 | `fake_claude::ac3_missing_and_forbidden_arguments_exit_64_dev_f_50` | child process |
 | DEV-S-56 | `fake_claude::ac5_lines_no_step_awaits_exit_70`, `fake_claude::ac5_expect_user_contains_mismatch_exits_70` | child process |
 | DEV-S-57 | `fake_claude::ac6_ask_check_cancel_and_answers_dev_f_50`, `fake_claude::ac6_sleep_exit_and_crash_dev_f_50`, `fake_claude::ac6_hang_ignores_stdin_until_killed` | child process |
-| DEV-S-58 | `scripted::ac3_sse_events_each_one_write_dev_f_51`, `scripted::ac4_token_and_whole_requests_dev_f_51`; `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token` | https client |
-| DEV-S-59 | `scripted::ac2_script_in_order_last_repeats`, `scripted::ac3_status_usage_limit_redirect_raw_dev_f_51`, `scripted::ac3_cut_has_no_completed`, `scripted::ac3_reset_and_stall`; `scripted_host::ac2_case_19_a_redirect_is_an_item_and_is_not_followed`, `ac2_case_19_a_usage_limit_and_a_server_error_arrive_as_items_and_the_stream_closes`, `ac2_case_19_stall_ends_idle_timeout_cut_ends_closed_and_reset_ends_failed` | https client |
-| DEV-S-60 | `scripted::ac2_default_script_models_and_404_dev_f_51`; `scripted_host::ac2_case_19_models_with_the_account_streams_the_models_answer` | https client |
+| DEV-S-58 | `scripted::ac3_sse_events_each_one_write_dev_f_51`, `scripted::ac4_token_and_whole_requests_dev_f_51` | HTTPS client |
+| DEV-S-59 | `scripted::ac2_script_in_order_last_repeats`, `scripted::ac3_status_usage_limit_redirect_raw_dev_f_51`, `scripted::ac3_cut_has_no_completed`, `scripted::ac3_reset_and_stall` | HTTPS client and literal responses |
+| DEV-S-60 | `scripted::ac2_default_script_models_and_404_dev_f_51` | HTTPS client |
 | DEV-S-61 | `scripted::ac1_two_origins_and_one_authority_dev_f_51` | https client |
 | DEV-S-62 | `scripted::ac5_judge_plays_dev_f_51` | https client |
 | DEV-S-63 | `scripted::ac5_judge_key_and_repeat` | https client |

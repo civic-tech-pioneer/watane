@@ -1518,7 +1518,7 @@ mod tests {
         // After a trailing comment, a multi-line record, and in a one-line interface.
         for name in [
             "interface reader-stream",
-            "reader-stream.write",
+            "reader-stream.open",
             "manage.record mod-info",
             "manage.mods",
             "picked-folder.list",

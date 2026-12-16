@@ -1053,8 +1053,14 @@ fn update_ac3_a_verified_old_host_wit_gives_a_declaration_diff() {
     assert_eq!(d["added"], json!([]));
     assert_eq!(d["removed"], json!(["gone.old", "interface gone"]));
     assert_eq!(d["changed"][0]["name"], "state.delete");
-    assert_eq!(d["changed"][0]["old"], "delete: func(key: u8);");
-    assert_eq!(d["changed"][0]["new"], "delete: func(key: string);");
+    assert_eq!(
+        d["changed"][0]["old"],
+        "delete: func(key: u8) -> result<_, state-error>;"
+    );
+    assert_eq!(
+        d["changed"][0]["new"],
+        "delete: func(key: string) -> result<_, state-error>;"
+    );
     assert_eq!(d["changed"].as_array().unwrap().len(), 1);
     // A file whose hash differs is ignored as absent.
     let p = simple();
