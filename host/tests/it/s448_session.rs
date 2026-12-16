@@ -184,6 +184,61 @@ async fn s574_claude_start_rejects_invalid_launch_fields_before_a_process() {
 }
 
 #[tokio::test]
+async fn s574_claude_settings_protect_workspace_files_on_a_0_2_session() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let result = host
+        .call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.begin".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        result.as_str().is_some_and(|s| s.contains("initialized")),
+        "{result}"
+    );
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    let settings = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("ARG --settings="))
+        .next()
+        .expect("settings argument");
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+    assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
+    let deny = settings["permissions"]["deny"].as_array().unwrap();
+    for rule in [
+        "Read(**/.aws/**)",
+        "Edit(.git/**)",
+        "Write(.claude/**)",
+        "NotebookEdit(**/AGENTS.md)",
+    ] {
+        assert!(deny.iter().any(|entry| entry == rule), "missing {rule}");
+    }
+}
+
+#[tokio::test]
 async fn s448_linked_session_moves_once_and_reads_events() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
