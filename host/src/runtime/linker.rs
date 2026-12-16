@@ -222,7 +222,6 @@ fn link_host_fn(
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        eprintln!("S574 refusal import ptr={:p} group={:?} code={:?}", Arc::as_ptr(&refusal), *cx.data().current_group.lock().expect("task group lock"), cause.code);
                         refusal.reject(cause.clone());
                         super::call::abort_refused_frame(cx.data_mut().frame_mut());
                         result_types
