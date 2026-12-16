@@ -560,6 +560,61 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s574_relay_question_names_front_origin_and_toolbox_via() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::default());
+    let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
+    let host = Host::open(
+        dir.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["toolbox", "toolbox-front", "tool"]
+                .iter()
+                .map(|name| watane_host::Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        host.install(plan, watane_host::Requester::App),
+    )
+    .await
+    .expect("install relay fixtures")
+    .unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let caller = Arc::clone(&host);
+    let pending = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox-front"),
+                "api.probe".into(),
+                json!({"toolsets": ["t"]}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while app.asked.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("relay toolset question");
+    let request = app.asked.lock().unwrap()[0].clone();
+    assert_eq!(request.origin, local("toolbox-front"));
+    assert_eq!(request.via, local("toolbox"));
+    assert_eq!(request.functions, TOOL_NAMES.map(str::to_owned));
+    assert!(host.get(&local("toolbox")).unwrap().consents.is_empty());
+    host.disable(&local("toolbox-front")).unwrap();
+    pending.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s574_refusal_stores_no_consent_and_a_later_open_asks_again() {
     let dir = tempfile::tempdir().unwrap();
     let app = Arc::new(App::default());
