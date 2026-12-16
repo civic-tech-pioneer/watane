@@ -25,6 +25,8 @@ pub(crate) struct Ctx {
     limiter: limits::Limiter,
     stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     interrupt: Arc<crate::CallInterrupt>,
+    /// Wakes moved HTTP bodies when this store ends, including after a trap.
+    body_stop: tokio::sync::watch::Sender<bool>,
     /// Old 0.1.0 calls still have a private store and one frame.
     legacy: Option<CallFrame>,
     /// Async calls share the store, but not their authority or transaction.
@@ -1719,6 +1721,61 @@ mod tests {
         assert!(super::linked_type_matches(&a_request, &b_request, &a, &b));
         assert!(super::linked_type_matches(&a_response, &b_response, &a, &b));
         assert!(!super::linked_type_matches(&a_request, &b_response, &a, &b));
+    }
+
+    #[test]
+    fn s525_host_refuses_borrowed_http_and_owned_fields() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (import "wasi:http/types@0.3.0"
+                    (instance $http
+                        (export "request" (type $request (sub resource)))
+                        (export "response" (type $response (sub resource)))
+                        (export "fields" (type $fields (sub resource)))))
+                (alias export $http "request" (type $request))
+                (alias export $http "response" (type $response))
+                (alias export $http "fields" (type $fields))
+                (import "mods:gateway/api@0.1.0"
+                    (instance $api
+                        (export "borrow-request" (func (param "value" (borrow $request))))
+                        (export "borrow-response" (func (param "value" (borrow $response))))
+                        (export "own-fields" (func (param "value" (own $fields))))
+                        (export "own-request" (func (param "value" (own $request)))))))"#,
+        )
+        .unwrap();
+        let Some(ComponentItem::ComponentInstance(api)) = component
+            .component_type()
+            .get_import(&engine, "mods:gateway/api@0.1.0")
+            .map(|item| item.ty)
+        else {
+            panic!("gateway interface")
+        };
+        for (name, refused) in [
+            ("borrow-request", true),
+            ("borrow-response", true),
+            ("own-fields", true),
+            ("own-request", false),
+        ] {
+            let Some(ComponentItem::ComponentFunc(func)) =
+                api.get_export(&engine, name).map(|item| item.ty)
+            else {
+                panic!("{name} function")
+            };
+            let ty = func.params().next().unwrap().1;
+            assert_eq!(
+                super::contains_host_resource(&ty, &component),
+                refused,
+                "{name}"
+            );
+            assert_eq!(
+                super::linked_resource_shape_is_valid(&func, &func, &component, &component),
+                !refused,
+                "{name} admission"
+            );
+        }
     }
 
     #[test]

@@ -503,7 +503,7 @@ whose enum or variant `E` has a payload-free `gone` case are listed by
 `Mod::object_methods_without_gone() -> &[String]` as `<interface>.<resource>.<method>` in sorted order.
 This list includes imported and exported linked interfaces. A linked function that carries a
 mod-defined object anywhere in its signature carries no future or stream; pkg refuses it with
-`<interface>.<function>: an object link holds no future or stream`.
+`<interface>.<function>: a resource link holds no future or stream`.
 The host excludes functions that
 carry resources from its page-callable list (host 6.9). An owned `wasi:http/types@0.3` `request`
 or `response` may cross a mod link in a parameter or result, including a wrapper; a borrowed

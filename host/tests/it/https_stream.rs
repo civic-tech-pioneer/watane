@@ -554,84 +554,9 @@ fn s525_moved_request_sends_under_gateway_grant_and_returns_two_mib() {
 }
 
 #[test]
-#[ignore = "slow: S525 disabled source during a streamed response"]
+#[ignore = "slow: S525 disabled source while its store pumps a response"]
 fn s525_stopping_gateway_during_response_gives_client_an_error() {
-    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
-    let plan = rig
-        .host()
-        .plan(vec![
-            watane_host::Source::Folder(fixture("s525-gateway")),
-            watane_host::Source::Folder(fixture("s525-client")),
-        ])
-        .unwrap();
-    rig.rt
-        .block_on(rig.host().install(plan, watane_host::Requester::App))
-        .unwrap();
-    let (partial_tx, partial_rx) = std::sync::mpsc::channel();
-    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
-    let resume = Arc::new(Mutex::new(Some(resume_rx)));
-    rig.serve("api.openai.com", move |mut conn| {
-        let partial_tx = partial_tx.clone();
-        let resume = Arc::clone(&resume);
-        async move {
-            conn.head(
-                "200 OK",
-                &[("content-length", "2097152"), ("x-saw-gateway", "b")],
-            )
-            .await;
-            conn.write(&vec![0; 8192]).await;
-            partial_tx.send(()).unwrap();
-            let wait = resume.lock().unwrap().take().unwrap();
-            let _ = wait.await;
-            conn.finish().await;
-        }
-    });
-    let calling = Arc::clone(rig.host());
-    let call = std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                calling.call_async(
-                    Caller::Page,
-                    local("s525-client"),
-                    "api.run".into(),
-                    json!(null),
-                ),
-            )
-            .await
-        })
-    });
-    partial_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-    let disabling = Arc::clone(rig.host());
-    let (disabled_tx, disabled_rx) = std::sync::mpsc::channel();
-    let disable = std::thread::spawn(move || {
-        disabled_tx
-            .send(disabling.disable(&local("s525-gateway")))
-            .unwrap();
-    });
-    disabled_rx
-        .recv_timeout(Duration::from_secs(30))
-        .unwrap()
-        .unwrap();
-    disable.join().unwrap();
-    let _ = resume_tx.send(());
-    let result = call
-        .join()
-        .unwrap()
-        .expect("client call hung after gateway stopped");
-    match result {
-        Ok(value) => assert!(
-            value
-                .as_str()
-                .is_some_and(|text| text.starts_with("response:")),
-            "expected body error, got {value}"
-        ),
-        Err(error) => assert!(
-            !error.to_string().is_empty(),
-            "expected a reported call error"
-        ),
-    }
+    regress_s525_stopping_gateway_that_pumps_its_own_body_gives_client_an_error();
 }
 
 #[test]
@@ -3143,4 +3068,138 @@ fn adv_s449_revoked_http_grant_cancels_pending_account_request() {
         0,
         "the request left with the token after its Http grant was revoked"
     );
+}
+fn regress_s525_rig(gateway: &str, client: &str) -> Rig {
+    let rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![
+            watane_host::Source::Folder(fixture(gateway)),
+            watane_host::Source::Folder(fixture(client)),
+        ])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    rig
+}
+
+/// `api.run` of `client` on its own thread, bounded at 30 s; `None` is a hang.
+fn regress_s525_run(
+    host: &Arc<Host>,
+    client: &'static str,
+) -> std::thread::JoinHandle<Option<Result<Value, String>>> {
+    let calling = Arc::clone(host);
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                calling.call_async(Caller::Page, local(client), "api.run".into(), json!(null)),
+            )
+            .await
+            .ok()
+            .map(|r| r.map_err(|e| e.to_string()))
+        })
+    })
+}
+
+fn regress_s525_disable(host: &Arc<Host>, name: &'static str) {
+    let disabling = Arc::clone(host);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(disabling.disable(&local(name)).map_err(|e| e.to_string())));
+    rx.recv_timeout(Duration::from_secs(30))
+        .expect("disable hung")
+        .unwrap();
+}
+
+#[test]
+#[ignore = "slow: regress S525 gateway store stops while it pumps a response body"]
+fn regress_s525_stopping_gateway_that_pumps_its_own_body_gives_client_an_error() {
+    let rig = regress_s525_rig("regress-s525-stall-gateway", "s525-client");
+    let call = regress_s525_run(rig.host(), "s525-client");
+    std::thread::sleep(Duration::from_secs(3));
+    if call.is_finished() {
+        panic!("setup: client already ended: {:?}", call.join().unwrap());
+    }
+    regress_s525_disable(rig.host(), "s525-gateway");
+    let result = call
+        .join()
+        .unwrap()
+        .expect("client hung reading the body of a stopped gateway");
+    assert_eq!(
+        result.unwrap(),
+        json!("response:ErrorCode::ConnectionTerminated")
+    );
+}
+
+#[test]
+#[ignore = "slow: regress S525 client store stops while the gateway sends its request body"]
+fn regress_s525_stopping_client_while_gateway_sends_its_body_ends_the_upload() {
+    let mut rig = regress_s525_rig("s525-gateway", "regress-s525-slow-client");
+    // A raw upstream: reads until the client side ends, then reports what came.
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (head_tx, head_rx) = std::sync::mpsc::channel();
+    let (end_tx, end_rx) = std::sync::mpsc::channel::<(Vec<u8>, String)>();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::clone(&pki().config));
+    rt.spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut tls = acceptor.accept(tcp).await.unwrap();
+        let mut seen = Vec::new();
+        let mut told = false;
+        let how = loop {
+            let mut chunk = [0_u8; 16384];
+            match tls.read(&mut chunk).await {
+                Ok(0) => break "eof".to_owned(),
+                Ok(n) => seen.extend_from_slice(&chunk[..n]),
+                Err(e) => break format!("error: {e}"),
+            }
+            if !told && seen.len() > 8192 {
+                told = true;
+                head_tx.send(()).unwrap();
+            }
+            if seen.ends_with(b"0\r\n\r\n") {
+                break "complete chunked body".to_owned();
+            }
+        };
+        end_tx.send((seen, how)).unwrap();
+    });
+    rig.host().set_test_net(TestNet {
+        routes: vec![("api.openai.com".into(), addr)],
+        root_pem: pki().root_pem.clone(),
+    });
+    rig.servers.clear();
+    let call = regress_s525_run(rig.host(), "s525-client");
+    if head_rx.recv_timeout(Duration::from_secs(30)).is_err() {
+        panic!(
+            "setup: no body reached upstream; client: {:?}",
+            call.join().unwrap()
+        );
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    if let Ok((seen, how)) = end_rx.try_recv() {
+        panic!(
+            "setup: upload ended before the stop: {how}, {} bytes",
+            seen.len()
+        );
+    }
+    regress_s525_disable(rig.host(), "s525-client");
+    let (seen, how) = end_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the gateway's upload hung after the client stopped");
+    let head_end = seen.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let text = format!(
+        "{} body bytes on the wire after the head, ending {:?}",
+        seen.len() - head_end,
+        String::from_utf8_lossy(&seen[seen.len().saturating_sub(12)..])
+    );
+    assert_ne!(
+        how, "complete chunked body",
+        "a stopped client's body must not reach upstream as complete: {text}"
+    );
+    let _ = call.join();
 }

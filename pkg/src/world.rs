@@ -670,7 +670,7 @@ fn validate_mod_interface(
                 violations,
                 rule,
                 "wit/world.wit",
-                format!("{label}: an object link holds no future or stream"),
+                format!("{label}: a resource link holds no future or stream"),
             );
             continue;
         }

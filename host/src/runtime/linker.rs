@@ -1107,43 +1107,43 @@ pub(super) fn linker(
                 && super::host_resource_name(component, resource).is_none()
             {
                 let resource_name = super::linked_resource_name(component, resource);
-                if resource_name.as_deref().is_some_and(|name| {
-                    name.starts_with("wasi:http/types@0.3.") && name.ends_with(".request")
-                }) {
-                    interface.resource(
-                        name,
-                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Request>(
-                        ),
-                        |mut cx, rep| {
+                let http_kind = resource_name.as_deref().and_then(|linked| {
+                    if !linked.starts_with("wasi:http/types@0.3.") {
+                        None
+                    } else if linked.ends_with(".request") {
+                        Some(true)
+                    } else if linked.ends_with(".response") {
+                        Some(false)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(request) = http_kind {
+                    let ty = if request {
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Request>()
+                    } else {
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Response>(
+                        )
+                    };
+                    interface.resource(name, ty, move |mut cx, rep| {
+                        if request {
                             cx.data_mut().table.delete(wasmtime::component::Resource::<
                                 wasmtime_wasi_http::p3::Request,
                             >::new_own(
                                 rep
                             ))?;
-                            Ok(())
-                        },
-                    )?;
-                    continue;
-                }
-                if resource_name.as_deref().is_some_and(|name| {
-                    name.starts_with("wasi:http/types@0.3.") && name.ends_with(".response")
-                }) {
-                    interface.resource(
-                        name,
-                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Response>(
-                        ),
-                        |mut cx, rep| {
+                        } else {
                             cx.data_mut().table.delete(wasmtime::component::Resource::<
                                 wasmtime_wasi_http::p3::Response,
                             >::new_own(
                                 rep
                             ))?;
-                            Ok(())
-                        },
-                    )?;
+                        }
+                        Ok(())
+                    })?;
                     continue;
                 }
-                let defining = super::linked_resource_name(component, resource)
+                let defining = resource_name
                     .and_then(|identity| {
                         identity
                             .rsplit_once('.')
@@ -3085,6 +3085,7 @@ pub(super) fn store(
         limiter: Limiter::new(limits.memory),
         stderr,
         interrupt: Arc::clone(&interrupt),
+        body_stop: tokio::sync::watch::channel(false).0,
         legacy: Some(frame),
         groups: std::collections::HashMap::new(),
         current_group: Arc::new(std::sync::Mutex::new(None)),
@@ -3128,6 +3129,7 @@ pub(super) fn async_store(
             limiter: Limiter::new(limits.memory),
             stderr,
             interrupt: Arc::clone(&interrupt),
+            body_stop: tokio::sync::watch::channel(false).0,
             legacy: None,
             groups: std::collections::HashMap::new(),
             current_group: Arc::new(std::sync::Mutex::new(None)),

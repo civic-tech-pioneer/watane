@@ -1,0 +1,5 @@
+name = "S525 client"
+summary = "Hands a streamed request to a gateway."
+
+[http]
+hosts = ["a-only.test"]

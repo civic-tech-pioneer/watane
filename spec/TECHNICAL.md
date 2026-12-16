@@ -458,6 +458,7 @@ component is used (`V27`). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected:
+- Host-side header bytes of a moved wasi:http resource are not charged to the inbound allowance (the sender holds them under its own handle budget).
 - Where authority goes once an object is handed out: the plan shows the grants between mods,
   not which objects will pass between them at run time. The design guide (F-MAKE-7), the agent
   check (F-MAKE-8) and people's own evaluations (V6) cover it.

@@ -4,8 +4,12 @@
 //! actor boundary; this module only converts values while that store is entered.
 
 use super::Ctx;
+use http_body::Body;
+use http_body_util::BodyExt;
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::task::{Context, Poll};
 use wasmtime::AsContextMut;
 use wasmtime::component::{ResourceAny, ResourceDynamic, ResourceType, Val};
 use wasmtime_wasi_http::{Error as HttpError, WasiBody, p3};
@@ -17,6 +21,69 @@ async fn completed(rx: tokio::sync::oneshot::Receiver<HttpCompletion>) -> Result
         Ok(done) => Box::into_pin(done).await,
         Err(_) => Err(HttpError::HttpProtocolError),
     }
+}
+
+/// A guest stream may close cleanly when its store is torn down. Keep the
+/// source lifetime attached to the HTTP body even if trailers resolved first.
+struct SourceBody {
+    inner: Pin<Box<WasiBody>>,
+    interrupt: tokio::sync::watch::Receiver<bool>,
+    store: tokio::sync::watch::Receiver<bool>,
+    ended: bool,
+}
+
+impl Body for SourceBody {
+    type Data = bytes::Bytes;
+    type Error = HttpError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        if self.ended {
+            return Poll::Ready(None);
+        }
+        if *self.interrupt.borrow() || *self.store.borrow() {
+            self.ended = true;
+            return Poll::Ready(Some(Err(HttpError::ConnectionTerminated)));
+        }
+        // Register both wakers before polling the stream, so teardown wins
+        // even if dropping a guest writer would otherwise look like EOF.
+        {
+            let mut changed = Box::pin(self.interrupt.changed());
+            let _ = changed.as_mut().poll(cx);
+        }
+        {
+            let mut changed = Box::pin(self.store.changed());
+            let _ = changed.as_mut().poll(cx);
+        }
+        if *self.interrupt.borrow() || *self.store.borrow() {
+            self.ended = true;
+            return Poll::Ready(Some(Err(HttpError::ConnectionTerminated)));
+        }
+        let frame = self.inner.as_mut().poll_frame(cx);
+        if matches!(frame, Poll::Ready(None)) {
+            self.ended = true;
+        }
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.ended
+    }
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+fn source_body(body: WasiBody, store: &Ctx) -> WasiBody {
+    SourceBody {
+        inner: Box::pin(body),
+        interrupt: store.interrupt.signal.subscribe(),
+        store: store.body_stop.subscribe(),
+        ended: false,
+    }
+    .boxed_unsync()
 }
 
 /// A value that can cross stores. ResourceAny itself is never sent as a value.
@@ -339,8 +406,8 @@ impl Relay {
             let request = resource.try_into_resource::<p3::Request>(&mut store)?;
             let request = store.as_context_mut().data_mut().table.delete(request)?;
             let (done, receiver) = tokio::sync::oneshot::channel();
-            let (mut request, _) = request.into_http(&mut store, completed(receiver))?;
-            request.headers_mut().remove(http::header::HOST);
+            let (request, _) = request.into_http(&mut store, completed(receiver))?;
+            let request = request.map(|body| source_body(body, store.as_context_mut().data()));
             return Ok(Wire::HttpRequest(request, done));
         }
         if resource.ty() == ResourceType::host::<p3::Response>() {
@@ -348,6 +415,7 @@ impl Relay {
             let response = store.as_context_mut().data_mut().table.delete(response)?;
             let (done, receiver) = tokio::sync::oneshot::channel();
             let response = response.into_http(&mut store, completed(receiver))?;
+            let response = response.map(|body| source_body(body, store.as_context_mut().data()));
             return Ok(Wire::HttpResponse(response, done));
         }
         if let Some((_, payload)) = exports.iter().find(|(ty, _)| *ty == resource.ty()) {
@@ -585,7 +653,7 @@ mod tests {
     use bytes::Bytes;
     use futures_util::stream;
     use http_body::Frame;
-    use http_body_util::{BodyExt, StreamBody};
+    use http_body_util::StreamBody;
 
     fn store() -> wasmtime::Store<Ctx> {
         super::super::linker::async_store(
@@ -658,6 +726,63 @@ mod tests {
         for (i, chunk) in bytes.chunks(8192).enumerate() {
             assert!(chunk.iter().all(|byte| *byte == i as u8));
         }
+    }
+
+    #[tokio::test]
+    async fn s525_moved_bodies_enforce_receiving_store_limit() {
+        let body = || {
+            StreamBody::new(stream::iter(
+                (0..257).map(|_| Ok::<_, HttpError>(Frame::data(Bytes::from(vec![0u8; 8192])))),
+            ))
+            .boxed_unsync()
+        };
+        let mut relay = Relay::default();
+        let mut source = store();
+        let mut receiver = store();
+        let request = http::Request::builder()
+            .uri("https://upstream.test/echo")
+            .body(body())
+            .unwrap();
+        let (request, _) = p3::Request::from_http(&mut source.data_mut().http_hooks, request);
+        let request = source.data_mut().table.push(request).unwrap();
+        let request = ResourceAny::try_from_resource(request, &mut source).unwrap();
+        let wire = relay
+            .lift_value(&mut source, "source", Val::Resource(request), &[])
+            .unwrap();
+        let Val::Resource(request) = relay.lower_value(&mut receiver, "receiver", wire).unwrap()
+        else {
+            panic!("request resource")
+        };
+        let request = request
+            .try_into_resource::<p3::Request>(&mut receiver)
+            .unwrap();
+        let request = receiver.data_mut().table.delete(request).unwrap();
+        let (request, _) = request.into_http(&mut receiver, async { Ok(()) }).unwrap();
+        assert!(matches!(
+            request.into_body().collect().await,
+            Err(HttpError::HttpRequestBodySize(Some(2_105_344)))
+        ));
+
+        let response = http::Response::new(body());
+        let (response, _) = p3::Response::from_http(&mut source.data_mut().http_hooks, response);
+        let response = source.data_mut().table.push(response).unwrap();
+        let response = ResourceAny::try_from_resource(response, &mut source).unwrap();
+        let wire = relay
+            .lift_value(&mut source, "source", Val::Resource(response), &[])
+            .unwrap();
+        let Val::Resource(response) = relay.lower_value(&mut receiver, "receiver", wire).unwrap()
+        else {
+            panic!("response resource")
+        };
+        let response = response
+            .try_into_resource::<p3::Response>(&mut receiver)
+            .unwrap();
+        let response = receiver.data_mut().table.delete(response).unwrap();
+        let response = response.into_http(&mut receiver, async { Ok(()) }).unwrap();
+        assert!(matches!(
+            response.into_body().collect().await,
+            Err(HttpError::HttpResponseBodySize(Some(2_105_344)))
+        ));
     }
 
     #[test]
