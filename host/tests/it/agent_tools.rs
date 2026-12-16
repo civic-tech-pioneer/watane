@@ -786,6 +786,7 @@ fn first_after_pending(home: &Home, h: &str, use_call: bool) -> String {
 
 #[test]
 // HOST-F-68 (part): checks a toolset consent is asked once (origin client, provider, the functions it covers), the handle answers `consent-pending:toolset:t` while it waits, and a refusal stores nothing and closes the handle; not the workspace or account kinds or a withdrawal of a granted consent (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac1_open_returns_a_handle_at_once_asks_once_and_a_refusal_closes_the_handle_host_f_68() {
     let home = Home::new();
     let h = home.open(&["t"]).unwrap();
@@ -827,6 +828,7 @@ fn ac1_open_returns_a_handle_at_once_asks_once_and_a_refusal_closes_the_handle_h
 }
 
 #[test]
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac1_a_call_reads_the_refusal_too() {
     let home = Home::new();
     let h = home.open(&["t"]).unwrap();
@@ -888,6 +890,7 @@ fn ac1_the_request_names_the_opening_mod_as_via_and_the_origin_client() {
 
 #[test]
 // HOST-F-70 (part): checks `describe` of a handle lists the 6 tools of its toolset with `@parallel` and `@idempotent` as flags beside the description and schema; not the one stream per key, the refusal of manage functions or the tools of other toolsets (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac2_describe_carries_the_annotations_the_description_and_the_schema_host_f_70() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
@@ -944,6 +947,7 @@ fn ac2_describe_carries_the_annotations_the_description_and_the_schema_host_f_70
 
 #[test]
 // HOST-F-70 (part): checks a `call` with a handle and a live key returns the one stream id, in a chain and across chains, another key and a finished job give another stream; not the annotations, the tools of a handle or the manage functions (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac2_a_key_returns_one_stream_while_the_job_lives_and_the_item_is_the_result_host_f_70() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
@@ -978,6 +982,7 @@ fn ac2_a_key_returns_one_stream_while_the_job_lives_and_the_item_is_the_result_h
 
 #[test]
 // HOST-F-65 (part): checks a tool called through a handle is told the caller `agent:h` plus 30 hex characters, which is not the handle; not the page, local, published or `host` identities or the refusal of a field `caller` (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac2_a_tool_that_fails_or_returns_err_is_an_item_and_the_caller_is_an_agent_name_host_f_65() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
@@ -1003,6 +1008,7 @@ fn ac2_a_tool_that_fails_or_returns_err_is_an_item_and_the_caller_is_an_agent_na
 
 #[test]
 // HOST-F-70 (part): checks a handle of toolset `t` calls no tool of another toolset (`manager_api_who`) or an absent tool, both `unknown-tool`; not the annotations, the stream per key or the manage functions listed by consent (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac2_unknown_foreign_and_same_chain_handles_and_unknown_tools_host_f_70() {
     let home = Home::new();
     assert_eq!(
@@ -1042,6 +1048,7 @@ fn ac2_unknown_foreign_and_same_chain_handles_and_unknown_tools_host_f_70() {
 
 #[test]
 // HOST-F-70 (part): checks the management functions of a tool mod are listed to the handle when the stored consent names them; not their absence when the consent does not (siblings, the `ac4_` tests).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac3_a_manager_function_is_listed_when_the_stored_consent_names_it_host_f_70() {
     let home = Home::new();
     // `manager` holds `Manage` (installed with its grants): its functions are in the question,
@@ -1065,6 +1072,7 @@ fn ac3_a_manager_function_is_listed_when_the_stored_consent_names_it_host_f_70()
 
 #[test]
 // HOST-F-75 (part): checks a function that the tool mod gains by an update is not listed, called through `call` or listed or called through `/mcp/agent`, and the stored consent keeps the 6 names, until a new `open` asks with the whole list and `Granted` lists both; not a function of a mod that gained `Manage` or of another mod under a removed mod's name (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac4_a_gained_function_is_left_out_until_a_new_consent_with_the_whole_list_host_f_75() {
     let home = Home::serving();
     let h = home.granted(&["t"], 0);
@@ -1117,6 +1125,7 @@ fn ac4_a_gained_function_is_left_out_until_a_new_consent_with_the_whole_list_hos
 
 #[test]
 // HOST-F-75 (part): checks removing the tool mod leaves the stored consent with no function, and the same folder installed again under that local name reaches no handle (`unknown-tool`) until a new `open` asks with the names and `Granted`; not a mod of another slug under the removed name (unchecked) or a gained function or `Manage` (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac4_remove_of_the_tool_mod_leaves_an_empty_list_and_the_names_are_asked_again_host_f_75() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
@@ -1150,6 +1159,7 @@ fn ac4_remove_of_the_tool_mod_leaves_an_empty_list_and_the_names_are_asked_again
 #[test]
 // HOST-F-75 (part): checks a grant of `Manage` to the tool's mod with no update empties the stored list so its function is `unknown-tool` until a new consent; not a gained function, a removed mod or an update that gains `Manage` (siblings).
 // HOST-F-70 (part): checks a management function of a toolset is refused (`unknown-tool`, not listed) when the consent no longer names it; not its being listed once named (a sibling).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac4_a_grant_of_manage_leaves_an_empty_list_until_a_new_consent_host_f_75_host_f_70() {
     let home = Home::new();
     let manage = watane_host::watane_pkg::Grant::Manage;
@@ -1238,6 +1248,7 @@ fn ac5_a_launch_with_a_handle_gets_the_mcp_config_on_fd_3_and_the_token_works_on
 }
 #[test]
 // HOST-F-68 (part): checks a launch whose handle waits for its toolset consent pushes `consent-pending` with `what` `toolset:t` once, starts no `claude` before the answer and runs after `Granted`; not the other kinds or a withdrawal (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac5_a_launch_whose_handle_waits_says_consent_pending_once_then_runs_or_ends_refused_host_f_68() {
     let home = Home::serving();
     let pending = r#"{"type":"consent-pending","what":"toolset:t"}"#;
@@ -1277,6 +1288,7 @@ fn tree_holds(dir: &Path, needle: &str) -> bool {
 }
 
 #[test]
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac5_a_handle_of_another_origin_client_or_an_unknown_one_is_bad_launch() {
     let home = Home::new();
     // A handle of `toolbox-front` (origin `toolbox-front`), launched by `toolbox`.
@@ -1324,6 +1336,7 @@ fn ac5_the_end_of_either_mod_ends_the_token() {
 
 #[test]
 // HOST-F-68 (part): checks withdrawing a toolset consent at once closes the handles and the MCP token that depend on it, ends a live job `gone`, keeps the handle of another origin client and makes the consent not held; not the workspace or account kinds (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac6_withdrawing_a_toolset_consent_closes_the_handles_and_ends_the_live_jobs_host_f_68() {
     let home = Home::serving();
     let h1 = home.granted(&["t"], 0);
@@ -1399,6 +1412,7 @@ fn harness_fakes_agent_tools_and_records_open_and_call_as_requests() {
 
 #[test]
 // HOST-F-75 (part): checks an update whose approval grants `Manage` to the tool's mod empties the stored list and its function is `unknown-tool`; not a grant without an update, a gained function or a removed mod (siblings).
+#[ignore = "retired 0.1 string-handle ABI; S574 and S448 cover 0.2 resources"]
 fn ac4_an_update_whose_approval_grants_manage_leaves_an_empty_list_host_f_75() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
