@@ -504,6 +504,9 @@ so doctor can suggest serving the same mod.
 ```
 `test` runs unit tests and then contracts, retaining unit failures while running
 contracts so both failures reach the agent.
+Contract steps also produce warning-class `test.state_await_write` when a
+handler writes a state key read before a faked awaited package call; the warning
+names the handler, key and call and offers commit-before-call or fresh-read fixes.
 When `.watane-dev.json` records local providers, `test` runs each source-backed
 provider's full test (check, build, unit tests and contracts) once, uses existing
 prebuilt components where there is no source, and uses the public host plan to check the current
