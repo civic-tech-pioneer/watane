@@ -8,15 +8,15 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use watane_host::watane_pkg::Grant;
 use watane_host::{
-    Account, AccountError, AccountSource, Caller, Confirm, Consent, ConsentAnswer, ConsentRequest,
-    Host, JudgeAccount, Limits, Mode, TestClock, TestNet,
+    Account, AccountError, AccountSource, Caller, Confirm, ConsentAnswer, ConsentRequest, Host,
+    JudgeAccount, Limits, Mode, TestNet,
 };
 
 // ---- the TLS test server -------------------------------------------------------------------
@@ -93,8 +93,6 @@ struct Stats {
     connections: AtomicUsize,
     /// Connections that the client closed, as a handler saw (`until_closed`).
     closed: AtomicUsize,
-    /// Events or bytes that a handler wrote, as it counts them.
-    written: AtomicUsize,
     requests: Mutex<Vec<Seen>>,
 }
 impl Stats {
