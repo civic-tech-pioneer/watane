@@ -73,7 +73,7 @@ fn ac2_install_checks_staged_component_and_grants_declarations_host_f_5_host_f_2
         &wit,
         fs::read_to_string(&wit)
             .unwrap()
-            .replace("  import watane:host/state@0.1.0;\n", ""),
+            .replace("  import watane:host/state@0.2.0;\n", ""),
     )
     .unwrap();
     let expected = watane_pkg::Mod::read(undeclared.path())

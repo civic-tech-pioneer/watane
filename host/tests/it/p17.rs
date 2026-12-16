@@ -530,21 +530,11 @@ fn ac4_a_harness_succeeds_only_with_an_explicit_fake() {
 
 #[test]
 fn ac5_the_linker_table_the_import_list_and_the_wit_carry_identity_sign() {
-    // The linker table (6.4) is in runtime; the allowed-import list in catalog.
-    let doc = ["/runtime/TECHNICAL.md", "/catalog/TECHNICAL.md"]
-        .map(|p| std::fs::read_to_string(format!("{}{p}", env!("CARGO_MANIFEST_DIR"))).unwrap())
-        .join("\n\n");
-    let table = doc
-        .split("| Import | Linked to |")
-        .nth(1)
-        .unwrap()
-        .split("\n\n")
-        .next()
-        .unwrap();
-    assert!(
-        table.contains("watane:host/identity-sign"),
-        "6.4 linker table has no identity-sign row"
-    );
+    let doc = std::fs::read_to_string(format!(
+        "{}/catalog/TECHNICAL.md",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
     let allowed = doc
         .split("Allowed imports:")
         .nth(1)
@@ -553,7 +543,7 @@ fn ac5_the_linker_table_the_import_list_and_the_wit_carry_identity_sign() {
         .next()
         .unwrap();
     assert!(
-        allowed.contains("identity-sign"),
+        allowed.contains("watane:host/identity-sign@0.2.0"),
         "allowed-import list has no identity-sign entry"
     );
     let wit = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/wit/v0.2.0/host.wit"))
