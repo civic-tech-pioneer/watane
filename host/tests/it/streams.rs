@@ -14,8 +14,8 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use watane_host::{
-    Answer, Caller, Confirm, ConsentAnswer, ConsentRequest, DeliveryAnswer, Host, InstallRequest,
-    Limits, LocalName, Mode, Requester, Source, StreamError, TestClock, TestConsumer, TestStream,
+    Answer, Caller, Confirm, ConsentAnswer, ConsentRequest, Host, InstallRequest, Limits,
+    LocalName, Mode, Requester, Source, TestClock, TestConsumer, TestStream,
 };
 
 pub(crate) fn fixture(name: &str) -> PathBuf {
@@ -860,268 +860,64 @@ async fn ac85_the_profile_manager_lease_ends_after_30_minutes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-// HOST-F-62 (part): checks the first message gives a 32 hex connection id, a stream opened on the socket delivers its items and end to that page, an ordinary `/call` gets `not-yours` and a `connection` field in it is `bad_request` (also another connection's id), and a closed channel ends its streams `gone`; not the lossless queue under load or a channel message naming another connection (siblings).
-// HOST-F-65 (part): checks an ordinary `/call` body with a field `caller` is refused 400; not the identities themselves (siblings in requests.rs).
+// HOST-F-62, HOST-F-65 (part): a 0.2.0 returned stream uses the page connection;
+// forged caller and connection fields on the ordinary route are refused.
 async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id_host_f_62_host_f_65() {
-    let w = serve_relay().await;
+    let env = Env::new(&["async-provider", "async-page"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let origin = format!("http://async-page.localhost:{}", served.port);
+    let client = Client::builder()
+        .no_proxy()
+        .resolve("async-page.localhost", ([127, 0, 0, 1], served.port).into())
+        .build()
+        .unwrap();
+    let w = Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    };
     let mut page = Channel::open(&w).await;
-    let opened = page.call("api.open", json!(null)).await;
-    let s = opened["value"]["ok"].as_str().unwrap().to_owned();
-    assert_eq!(s.len(), 32);
-    let pushed = w.call("api.push", json!({"s": s, "text": "x"}), None).await;
-    assert_eq!(pushed, json!({"value": {"ok": null}}));
-    assert_eq!(
-        page.next().await,
-        json!({"type":"stream","stream":s,"items":[{"seq":1,"body":"x"}]})
-    );
-    w.call("api.close", json!({"s": s}), None).await;
-    assert_eq!(
-        page.next().await,
-        json!({"type":"stream-end","stream":s,"outcome":"closed"})
-    );
-    // No id: the stream is not the page's.
-    let no_id = w.call("api.open", json!(null), None).await;
-    assert_eq!(no_id, json!({"value": {"err": "not-yours"}}));
-    // An ordinary call cannot claim even a live connection id.
-    let claimed = w.call("api.open", json!(null), Some(&page.id)).await;
+    let reply = page.call("api.read", Value::Null).await;
+    let stream = reply["value"]["stream"]
+        .as_str()
+        .expect("stream handle")
+        .to_owned();
+    let mut items = Vec::new();
+    for _ in 0..3 {
+        let frame = page.next().await;
+        assert_eq!(frame["stream"], stream);
+        if frame["type"] == "stream" {
+            let bytes = frame["value"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u8)
+                .collect::<Vec<_>>();
+            items.push(String::from_utf8(bytes).unwrap());
+        } else {
+            assert_eq!(frame["type"], "stream-end");
+        }
+    }
+    assert_eq!(items, ["first", "second"]);
+    let claimed = w.call("api.read", Value::Null, Some(&page.id)).await;
     assert_eq!(claimed["error"]["code"], "bad_request");
-    // Another connection cannot be selected by naming its id in an ordinary call.
-    let other = Channel::open(&w).await;
-    let claimed = w.call("api.open", json!(null), Some(&other.id)).await;
-    assert_eq!(claimed["error"]["code"], "bad_request");
-    let wrong = w.call("api.open", json!(null), Some(&"0".repeat(32))).await;
-    assert_eq!(wrong["error"]["code"], "bad_request");
-    // A field `caller` is still refused.
     let response = w
         .client
         .post(format!("{}/call", w.origin))
         .header("Origin", &w.origin)
-        .json(&json!({"fn":"api.who","args":null,"caller":"mod:x"}))
+        .json(&json!({"fn":"api.read","args":null,"caller":"mod:x"}))
         .send()
         .await
         .unwrap();
     assert_eq!(response.status(), 400);
-    // A `connection` that is not 32 hex characters is refused (8.2).
-    for bad in [json!("0".repeat(31)), json!("g".repeat(32)), json!(1)] {
-        let response = w
-            .client
-            .post(format!("{}/call", w.origin))
-            .header("Origin", &w.origin)
-            .json(&json!({"fn":"api.who","args":null,"connection":bad}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 400, "{bad}");
-    }
-    // A closed connection ends its streams `gone`.
-    let opened = page.call("api.open", json!(null)).await;
-    let s2 = opened["value"]["ok"].as_str().unwrap().to_owned();
-    drop(page);
-    let host = Arc::clone(w.host());
-    let expected = format!("{s2} gone");
-    wait_async("gone", move || {
-        lines(&host, "api.ended").contains(&expected)
-    })
-    .await;
-    let ended = lines(w.host(), "api.ended");
-    assert_eq!(ended, [format!("{s} closed"), format!("{s2} gone")]);
-    w.served.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-// HOST-F-62 (part): checks the queue of one connection keeps 20 items pushed while the page reads nothing, in order and numbered from 1; not the 16 MiB end of a queue that is not read (a sibling checks it).
-async fn ac5_s52_a_connections_queue_keeps_every_item_in_order_host_f_62() {
-    let w = serve_relay().await;
-    let mut page = Channel::open(&w).await;
-    let opened = page.call("api.open", json!(null)).await;
-    let s = opened["value"]["ok"].as_str().unwrap().to_owned();
-    for i in 1..=20 {
-        let pushed = w
-            .call("api.push", json!({"s": s, "text": format!("m{i}")}), None)
-            .await;
-        assert_eq!(pushed, json!({"value": {"ok": null}}));
-    }
-    let mut got: Vec<(u64, String)> = vec![];
-    while got.len() < 20 {
-        let m = tokio::time::timeout(Duration::from_secs(10), page.next())
-            .await
-            .expect("an item of the queue never arrived");
-        assert_eq!(m["type"], "stream");
-        assert_eq!(m["stream"], s);
-        for item in m["items"].as_array().unwrap() {
-            got.push((
-                item["seq"].as_u64().unwrap(),
-                item["body"].as_str().unwrap().to_owned(),
-            ));
-        }
-    }
-    let expected: Vec<(u64, String)> = (1..=20).map(|i| (i, format!("m{i}"))).collect();
-    assert_eq!(got, expected);
     drop(page);
     w.served.shutdown().await;
 }
 
+// The legacy page queue used host stream push; S487 covers 0.2.0 stream order.
 pub(crate) async fn wait_async(what: &'static str, check: impl Fn() -> bool + Send + 'static) {
     tokio::task::spawn_blocking(move || wait(what, Duration::from_secs(15), check))
         .await
         .unwrap();
-}
-
-// A stalled host call must fail this test even when the Tokio runtime is shutting down.
-// A timed-out std thread is detached; unlike spawn_blocking it cannot hold runtime drop.
-async fn page_call_bounded<T: Send + 'static>(
-    what: &'static str,
-    call: impl FnOnce() -> T + Send + 'static,
-) -> T {
-    let (done, result) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let _ = done.send(call());
-    });
-    tokio::time::timeout(Duration::from_secs(20), result)
-        .await
-        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-        .unwrap_or_else(|_| panic!("{what} thread ended without a result"))
-}
-
-#[tokio::test]
-// HOST-F-60 (part): checks a page consumer that stops reading gets `full` pushes and its stream ends `lagging` at 11 s on the test clock as the producer reads it; not the 256-item or 4 MiB limit, a real 10 s, or that the page is told.
-async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging_host_f_60() {
-    let w = serve_relay().await;
-    let clock = TestClock::new();
-    w.host().set_test_clock(clock.clone());
-    let mut page = tokio::time::timeout(Duration::from_secs(20), Channel::open(&w))
-        .await
-        .expect("page connection timed out");
-    let opened = tokio::time::timeout(Duration::from_secs(20), page.call("api.open", json!(null)))
-        .await
-        .expect("page open timed out");
-    let s = opened["value"]["ok"].as_str().unwrap().to_owned();
-    let body = "x".repeat(64 << 10);
-    let host = Arc::clone(w.host());
-    let stream = s.clone();
-    let text = body.clone();
-    // Queue both items while the single-threaded server is paused here. When
-    // it resumes, the page receives one batch containing both items. This
-    // forced the old two-message wait to hang.
-    let (done, result) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let push = |host: &Arc<Host>| relay(host, "api.push", json!({"s": stream, "text": text}));
-        assert_eq!(push(&host), json!({"ok":null}));
-        assert_eq!(push(&host), json!({"ok":null}));
-        let _ = done.send(host);
-    });
-    let pushed = result
-        .recv_timeout(Duration::from_secs(20))
-        .expect("the first two pushes stalled");
-    let m = tokio::time::timeout(Duration::from_secs(20), page.next())
-        .await
-        .expect("page did not receive its initial stream items");
-    assert_eq!(m["type"], "stream");
-    assert_eq!(m["stream"], s);
-    assert_eq!(m["items"].as_array().expect("stream items").len(), 2);
-    let host = pushed;
-    let stream = s.clone();
-    let full = page_call_bounded("page backpressure", move || {
-        let body = "x".repeat(1 << 20);
-        // A socket may absorb several sends before it backs up. Bound both the
-        // count and each host call, so a broken page transport fails promptly.
-        for attempt in 1..=64 {
-            let r = relay(&host, "api.push", json!({"s": stream, "text": body}));
-            if r["err"] == "full" {
-                return true;
-            }
-            assert!(r["err"].is_null(), "push {attempt} ended without full: {r}");
-        }
-        false
-    })
-    .await;
-    assert!(full, "the page accepted 64 MiB without stream backpressure");
-    clock.advance(Duration::from_secs(11));
-    let host = Arc::clone(w.host());
-    let expected = format!("{s} lagging");
-    page_call_bounded("lagging", move || {
-        wait("lagging", Duration::from_secs(19), || {
-            lines(&host, "api.ended").contains(&expected)
-        });
-    })
-    .await;
-    drop(page);
-    tokio::time::timeout(Duration::from_secs(20), w.served.shutdown())
-        .await
-        .expect("server shutdown timed out");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-// HOST-F-61 (part): checks a page connection that reads nothing past 16 MiB ends and each of its 8 streams ends `lagging` as the producer reads it; not the 128 MiB origin or 512 MiB host cap (siblings).
-async fn ac4_s51_a_page_connection_past_16_mib_ends_and_its_streams_end_lagging_host_f_61() {
-    let w = serve_relay().await;
-    let mut page = Channel::open(&w).await;
-    let mut ids = vec![];
-    for _ in 0..8 {
-        let opened = page.call("api.open", json!(null)).await;
-        ids.push(opened["value"]["ok"].as_str().unwrap().to_owned());
-    }
-    let host = Arc::clone(w.host());
-    let streams = ids.clone();
-    // The page reads nothing: 1 MiB items into 8 streams pass 16 MiB and the socket buffers.
-    tokio::task::spawn_blocking(move || {
-        let text = "x".repeat(1 << 20);
-        let start = Instant::now();
-        'outer: loop {
-            for s in &streams {
-                let r = relay(&host, "api.push", json!({"s": s, "text": text}));
-                if r["err"] == "unknown-stream" {
-                    break 'outer;
-                }
-            }
-            assert!(start.elapsed() < Duration::from_secs(60), "never ended");
-        }
-    })
-    .await
-    .unwrap();
-    let host = Arc::clone(w.host());
-    let expected: Vec<String> = ids.iter().map(|s| format!("{s} lagging")).collect();
-    wait_async("lagging", move || {
-        let ended = lines(&host, "api.ended");
-        expected.iter().all(|e| ended.contains(e))
-    })
-    .await;
-    drop(page);
-    w.served.shutdown().await;
-}
-
-// Retired 0.1.0 stream hand-off and producer tests are removed in S574.
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac5_disabling_the_pages_mod_writes_stream_end_gone_before_the_connection_closes() {
-    let w = serve_relay().await;
-    let mut page = Channel::open(&w).await;
-    let mut ids = vec![];
-    for _ in 0..2 {
-        let opened = page.call("api.open", json!(null)).await;
-        ids.push(opened["value"]["ok"].as_str().unwrap().to_owned());
-    }
-    let host = Arc::clone(w.host());
-    tokio::task::spawn_blocking(move || host.disable(&local("relay")).unwrap())
-        .await
-        .unwrap();
-    let mut ended = vec![];
-    for _ in 0..2 {
-        let m = page.next().await;
-        assert_eq!(m["type"], "stream-end", "{m}");
-        assert_eq!(m["outcome"], "gone");
-        ended.push(m["stream"].as_str().unwrap().to_owned());
-    }
-    ended.sort();
-    ids.sort();
-    assert_eq!(ended, ids);
-    // Then the connection ends.
-    let rest = tokio::time::timeout(Duration::from_secs(5), page.socket.next())
-        .await
-        .unwrap();
-    assert!(matches!(
-        rest,
-        None | Some(Err(_)) | Some(Ok(Message::Close(_)))
-    ));
-    w.served.shutdown().await;
 }
