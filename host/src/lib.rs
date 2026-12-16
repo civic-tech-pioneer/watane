@@ -50,7 +50,9 @@ pub use catalog::{
     PlanEntry, Source,
 };
 pub use error::{CallCode, CallError, HostError, Limit, VerifyCheck};
-pub use harness::{EventRecord, Fakes, Harness, ManageRecord, Outcome, RequestRecord};
+pub use harness::{
+    EventRecord, Fakes, Harness, ManageRecord, Outcome, RequestRecord, StateAwaitWarning,
+};
 pub use home::{LocalName, RunInfo, default_home};
 pub use identity_sign::{IdentitySignAsk, IdentitySignError, IdentitySignResult, IdentitySigner};
 use serde::{Deserialize, Serialize};

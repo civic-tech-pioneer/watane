@@ -72,6 +72,8 @@ fn parse_row(text: &str) -> Option<(u64, String)> {
 pub(crate) struct State {
     path: PathBuf,
     db: Mutex<Option<Arc<Database>>>,
+    /// Enabled only by the contract harness; ordinary hosts keep no trace.
+    await_warnings: Mutex<Option<Arc<Mutex<Vec<crate::harness::StateAwaitWarning>>>>>,
     #[cfg(all(test, unix))]
     home_lock_at_drop: std::sync::OnceLock<PathBuf>,
     pub stats: Arc<Stats>,
@@ -104,6 +106,7 @@ impl State {
         Ok(Self {
             path,
             db: Mutex::new(db),
+            await_warnings: Mutex::new(None),
             #[cfg(all(test, unix))]
             home_lock_at_drop: std::sync::OnceLock::new(),
             stats: Arc::default(),
@@ -510,10 +513,30 @@ impl State {
             id: mod_id(identity),
             read: None,
             reads: BTreeMap::new(),
+            observed_reads: BTreeSet::new(),
+            stale_reads: BTreeMap::new(),
+            await_warnings: self
+                .await_warnings
+                .lock()
+                .expect("await warnings lock")
+                .clone(),
             overlay: BTreeMap::new(),
             limits: limits.clone(),
             written: 0,
         })
+    }
+    pub(crate) fn enable_await_warnings(&self) {
+        *self.await_warnings.lock().expect("await warnings lock") =
+            Some(Arc::new(Mutex::new(Vec::new())));
+    }
+    pub(crate) fn take_await_warnings(&self) -> Vec<crate::harness::StateAwaitWarning> {
+        self.await_warnings
+            .lock()
+            .expect("await warnings lock")
+            .as_ref()
+            .map_or_else(Vec::new, |warnings| {
+                std::mem::take(&mut *warnings.lock().expect("await warnings lock"))
+            })
     }
 }
 impl Stats {
@@ -568,6 +591,9 @@ pub(crate) struct Transaction {
     /// Values seen before a task wrote the same key. A concurrent commit must not
     /// silently replace a value computed from an older read (TECHNICAL 7).
     reads: BTreeMap<String, Option<Vec<u8>>>,
+    observed_reads: BTreeSet<String>,
+    stale_reads: BTreeMap<String, String>,
+    await_warnings: Option<Arc<Mutex<Vec<crate::harness::StateAwaitWarning>>>>,
     overlay: BTreeMap<String, Option<Vec<u8>>>,
     limits: Limits,
     written: usize,
@@ -587,12 +613,19 @@ impl Transaction {
             id: self.id.clone(),
             read: None,
             reads: BTreeMap::new(),
+            observed_reads: BTreeSet::new(),
+            stale_reads: BTreeMap::new(),
+            await_warnings: self.await_warnings.clone(),
             overlay: BTreeMap::new(),
             limits: self.limits.clone(),
             written: 0,
         }
     }
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
+        if self.await_warnings.is_some() {
+            self.observed_reads.insert(key.to_owned());
+            self.stale_reads.remove(key);
+        }
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());
         }
@@ -638,12 +671,31 @@ impl Transaction {
                 "state put exceeds key, value or call write size limit",
             ));
         }
+        if let Some(awaited_call) = self.stale_reads.remove(&key)
+            && let Some(warnings) = &self.await_warnings
+        {
+            warnings
+                .lock()
+                .expect("await warnings lock")
+                .push(crate::harness::StateAwaitWarning {
+                    key: key.clone(),
+                    awaited_call,
+                });
+        }
         self.written = total;
         self.stats
             .bytes_written
             .fetch_add(bytes as u64, Ordering::Relaxed);
         self.overlay.insert(key, Some(value));
         Ok(())
+    }
+    /// Record the package call after which an earlier read can become stale.
+    pub(crate) fn note_awaited_call(&mut self, call: String) {
+        if self.await_warnings.is_some() {
+            for key in &self.observed_reads {
+                self.stale_reads.insert(key.clone(), call.clone());
+            }
+        }
     }
     pub fn delete(&mut self, key: String) {
         self.overlay.insert(key, None);
@@ -765,6 +817,35 @@ mod tests {
     use super::{State, TimerOp};
     use crate::{CallCode, Limits};
     use std::sync::atomic::Ordering::Relaxed;
+
+    #[test]
+    fn s564_observation_respects_commit_and_fresh_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut stale = state.transaction("m", &Limits::default()).unwrap();
+        stale.get("count").unwrap();
+        stale.note_awaited_call("mods:peer/api.tick".into());
+        stale.put("count".into(), b"1".to_vec()).unwrap();
+        let warnings = state.take_await_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].key, "count");
+        assert_eq!(warnings[0].awaited_call, "mods:peer/api.tick");
+
+        let mut fresh = state.transaction("m", &Limits::default()).unwrap();
+        fresh.get("count").unwrap();
+        fresh.note_awaited_call("mods:peer/api.tick".into());
+        fresh.get("count").unwrap();
+        fresh.put("count".into(), b"1".to_vec()).unwrap();
+        assert!(state.take_await_warnings().is_empty());
+
+        let mut before_commit = state.transaction("m", &Limits::default()).unwrap();
+        before_commit.get("count").unwrap();
+        let mut after_commit = before_commit.renew();
+        after_commit.note_awaited_call("mods:peer/api.tick".into());
+        after_commit.put("count".into(), b"1".to_vec()).unwrap();
+        assert!(state.take_await_warnings().is_empty());
+    }
 
     // HOST-F-8: a task may retry after another task commits the value it read.
     #[test]
