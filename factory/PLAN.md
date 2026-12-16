@@ -63,6 +63,16 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
+### S564: watane-dev flags a stored value written back across an awaited call (guard)
+Sketched 2026-12-16 by Deputy Scissors from the human's answer (A) on the S544 F2.1 root cause. Builder Codex, reviewer Claude. Hand out once S524 merges (it may touch the host's state tracking that S524 changes).
+Why: a mod that reads a state key, awaits a call to another mod, then writes that key back either loses a concurrent update or gets a raw host conflict. Reviews found it one mod at a time: ranking S544 F2.1 and S559 (#138), deliberation S558 and #192. The "commit before a long wait" reason lives only in the design record S434 2.3, in no maker check.
+1. When a maker runs `watane-dev test` on a mod whose handler reads a state key, awaits a call to another package, then writes that same key without a commit in between, the test report names the handler, the key and the awaited call, and says how to fix it (commit before the call, or read again after it). New DEV-F id in dev/make 2.4 Test, written by the build team under the human's decision (2026-12-16, "both A and B").
+2. A mod that commits before the await, or reads again after it, gets no such report; the template mod still passes `test` with no change (DEV-F-8).
+3. The check runs on contract tests, where fakes answer the outbound calls, so it needs no second mod; it reports, it does not refuse (a maker may decide the key is theirs alone), unless the build team finds a spec line that makes it a refusal.
+- Touches: `dev/` (test pipeline, report), the host runtime's state tracking only if the check needs a hook there. Interfaces: the `watane-dev test` report (public, makers and their agents read it).
+- Protects: guard.
+- Not in this slice: fixing the mods that the check flags; each gets an upkeep issue in its own project.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -75,7 +85,6 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
-- (2026-12-14, Deputy Scissors; needed by S524's merge) S524 r1 R2: an object a maker passes as a parameter into another mod's call has no grant origin, so withdrawing a grant never fences it; only disabling, updating or removing the maker does. Spec 4 does not say which grant such an object was made under. Options: (a) accept and record it in spec/TECHNICAL 4 "Objects across links"; (b) fence it by the grant of the link it crossed (a design change in S524 or a follow-up slice). Recommendation: (b) as a follow-up slice, merging S524 with (a) recorded meanwhile; objects only began crossing links in this slice, so nothing released depends on it. PR #775.
 
 - **Merge spec PR watane#742 (objects cross between mods; V5 V6 approved, F-RUN-5 17 18, F-INST-17, F-MAKE-7 8, TECHNICAL 4 and 6).** Prepared by the sync session; carries no open question. On its merge the deputy numbers the two sketches of `spec/design/objects/SLICES.md` (objects that mods define cross between mods; wasi:http requests and responses move between mods) and copies them here. The agent norm check (F-MAKE-8) and the design guide wait until packaging and distribution work well (the human).
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.
@@ -115,6 +124,9 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- 2026-12-16 (the human, to Deputy Scissors) on S524 R2: "proceed as you proposed. I am not sure whether we want this fencing to be universal at all. I'm thinking much more in terms of offering capabilities and offering different levels. So to give an example, I imagine that certain highly trusted mods may be integrated more directly, right, with very little oversight. Whereas if we adopt a new mod, maybe we want it to be extra careful. So we have more audit logging, we have more checks, maybe even on a parameter level. And indeed, a retraction maybe has to be immediate, whereas in other cases a retraction isn't all that bad, it can live for the mod's lifetime or the processes lifetime." Read: S524 records the limit (a) and merges; no universal fence; the trust-levels direction goes to the vision as a proposal.
+- 2026-12-16 (the human, to Deputy Scissors) on "write then await" (S544 F2.1 root cause): "both A and B". A: S564 (a watane-dev check). B: mboogerd/claude-plugin#51 (revisit issues for risks accepted until a condition).
 
 - 2026-12-13 (the human, relayed by Deputy Scissors) on watane#723: "Watane has no business refusing this. It should expose raw capabilities to mods, and users regulate who can use such raw capabilities. Mods form the more nuanced / sophisticated security layer". S491 carries it for a mod's own `wasi:http` requests; whether it also reaches the account requests' refusal and the other forbidden names is a spec question for the next watane spec-change (vision wording proposed to the human, not applied).
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 (async-first design, #523) approved.** After a plain summary the human said "lgtm": C1 to C11 stand with no veto (#528 closed). H2 (#527) answered the same day, "Yes, edit it": the gateway VISION edit merged as civic-tech-pioneer/gateway#2. Every human point of S434 is settled. Once #523 merges, the hold becomes S434's migration order: A0, S433, the probe A1, then A2 onward. Cross-project ledger proposed in watane-mods#43.
