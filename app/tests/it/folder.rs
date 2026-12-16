@@ -77,6 +77,19 @@ fn folder_line_new_unchecked() {
     consent_dom();
 }
 #[test]
+fn s524_object_method_warning_dom() {
+    let result = std::process::Command::new("node")
+        .args(["tests/support/consent_dom.mjs", "s524"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+#[test]
 fn folder_update_keeps_binding() {
     let (_home, host) = setup();
     let before = host.get(&local()).unwrap().picked_folder.unwrap();

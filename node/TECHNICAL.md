@@ -2,23 +2,18 @@
 
 How `node` does what `FUNCTIONAL.md` says. Requirements are cited as
 `NODE-F-<n>`; `net`'s as `NET-F-<n>`; sections of a sibling as
-`dist 5.12`, `net 3.1`. Section 14 lists the decisions made here, section
-13 the questions left open.
-
-Stages 1 to 3 (section 9) are built: the crate is a workspace member with
-`Node`, `DistHoldings`, `convert.rs`, the wrappers with `told` and `need`,
-`installed`, `search`, `join`, the restore hints and `words.rs`, and the program
-`watane-node` (section 6, `src/bin/watane-node.rs`). Where the code differs from the text below, the
-text says so.
+`dist 5.12`, `net 3.1`. Section 14 lists the decisions made here.
 
 ## 1. Crate
+
+Realises: – (the crate that holds node)
 
 | Item | Value |
 |---|---|
 | Package | `watane-node`, lib `watane_node`, binary `watane-node` |
 | Edition, toolchain | 2024, stable, `rust-version = "1.91"` |
 | Lints | Workspace `unsafe_code = "deny"`. Only `watane-log-windows-fs` may use `#[allow(unsafe_code)]` (spec/TECHNICAL 2). Review enforces this rule. `cargo clippy --all-targets -- -D warnings` is clean. |
-| Threads | No runtime of its own. The library API blocks, like `dist`'s and `net`'s: call it from a blocking thread, never from inside a tokio runtime (`net` 1). `net` calls the holder of section 4 from its blocking threads; no holder method calls `net` or reads from a web host (RV-06). The program runs one thread that prints `net`'s events and waits for a signal on the main thread. |
+| Threads | No runtime of its own. The library API blocks, like `dist`'s and `net`'s: call it from a blocking thread, never from inside a tokio runtime (`net` 1). `net` calls the holder of section 4 from its blocking threads; no holder method calls `net` or reads from a web host. The program runs one thread that prints `net`'s events and waits for a signal on the main thread. |
 | Network | None of its own. `net` makes every connection between machines; `dist` every read from a web host. |
 | Opens | Nothing directly: `Dist` opens `<home>/log/` and `<home>/dist/`, `Net` opens `<home>/net/`. The program reads only whether `<home>/home.json` exists, and the `relays` and `dht` through `Net::options()` (6.1). |
 
@@ -43,6 +38,8 @@ Inner modules are private. Only `lib.rs` exports.
 
 ## 2. Dependencies
 
+Realises: – (what node builds on, each with its reason)
+
 ```toml
 [dependencies]
 watane-dist = { path = "../dist" }   # the holder; log and pkg types come through its re-exports
@@ -54,7 +51,7 @@ url = "2.5"                          # the program: a relay URL, as net's option
 [dev-dependencies]
 tempfile = "3.27"
 serde_json = "1.0"                   # tests read the files of a home (book.json, follows.json)
-tiny_http = "0.12"                   # a web host for S2 and S5, as dist's tests use it
+tiny_http = "0.12"                   # a web host for NODE-S-2 and NODE-S-5, as dist's tests use it
 watane-pkg = { path = "../pkg" }     # tests only: pack Alice's fixture mod, as her own tools would
 ```
 
@@ -64,8 +61,10 @@ mode filter of 4.3 `Grant`, `InterfaceName` and `Provider` (dist 3).
 
 ## 3. Public API
 
+Realises: NODE-F-1, NODE-F-14 (the facade the app and the program call; the behaviour is in 4 to 6)
+
 ```rust
-pub use watane_dist as dist;   // the app reaches dist's types through node from step 8 (spec T 2)
+pub use watane_dist as dist;   // the app reaches dist's types through node (spec T 2)
 pub use watane_net as net;
 
 #[derive(Clone, Debug, Default)]
@@ -168,12 +167,14 @@ and `Hit` are `dist`'s (dist 3).
 
 ## 4. The holder
 
+Realises: NODE-F-4, NODE-F-5, NODE-F-6, NODE-F-7
+
 ### 4.1 `DistHoldings`
 
 `DistHoldings` implements `net`'s `Holdings` (net 3.1) over an
 `Arc<Dist>`. Each method is one call of a holder method of dist 5.12, which
 reads only the stored channels and package files, makes no request, and
-never takes dist's read lock (RV-06). So no question of `net` waits for a
+never takes dist's read lock. So no question of `net` waits for a
 read from a web host (NODE-F-7).
 
 | `Holdings` | `DistHoldings` |
@@ -189,7 +190,7 @@ read from a web host (NODE-F-7).
 | `store_blob(id, file)` | `dist.store_package(&id, file)`, its error as a path-free cause (below) |
 | `search(query)` | `dist.search(&q)` with `q` from 4.3, each hit as `net::Hit` (4.3) |
 
-`wanted_blobs(Light)` lists the packages that `need_blob` asked for and that `dist.package_file` still lacks (built in stage 2). A second `set` is `NodeError::HolderSet` and keeps the first `Dist`.
+`wanted_blobs(Light)` lists the packages that `need_blob` asked for and that `dist.package_file` still lacks. A second `set` is `NodeError::HolderSet` and keeps the first `Dist`.
 
 A dist error is given as its cause chain: its text, then the text of each `source()`, joined by ": " (`Ingested::Failed`).
 `store_blob` gives net a cause that names no local path, since net passes it to the participant
@@ -208,7 +209,7 @@ other machine drop anything.
 The holder's "held" channels are dist's records and the own channel
 (dist 5.12): followed, chosen, listed and kept channels. A channel that a
 light machine pulled for a hit or a need (`Asked`) is stored with no
-record (net Q2): it is not in `heads(None)`, so no machine syncs it, until
+record (dist 5.12): it is not in `heads(None)`, so no machine syncs it, until
 an install keeps it (5.3).
 
 ### 4.3 Conversions
@@ -220,23 +221,19 @@ an install keeps it (5.3).
   release has the name in that mode: `offers` in `release.offers`, `sends`
   in `release.events`, `uses` in a call or subscribe grant. `limit` cuts
   the result. Back, for `net.query` (5.4): dist's `text`, `publisher` and
-  `origin` and `limit` 200. dist's `InterfaceQuery` matches any of the
-  three modes and net's names one, so a query with an interface becomes
-  three net queries, one per mode (`offers`, `uses`, `sends`) with that
-  name, whose hits are merged by channel and entry (5.4 step 2); a query
-  with none sends `interface` `null`. `search_stored` then applies dist's
-  own filter again (5.4 step 4).
-  Built so far: dist's `InterfaceQuery` has no accessor for its name, so
-  `search` sends one net query with `interface` `null` and only
-  `search_stored` applies the interface (12): the shown hits are the
-  same, but the remote machine's 200 hits and net's 32 pulls are spent on
-  hits of any interface.
+  `origin` and `limit` 200, and `interface` `null`: dist's `InterfaceQuery`
+  has no accessor for its name, so node cannot pass it on. `search_stored`
+  then applies dist's own filter, interface included (5.4 step 4): the
+  shown hits are the same, but the remote machine's 200 hits and net's 32
+  pulls are spent on hits of any interface.
 - **Hit.** dist's `Hit` to net's: `[channel, seq, entry]` from
   `hit.info.channel`, `hit.info.seq` and `hit.info.entry`.
 - **Package ids.** net's `BlobId` and pkg's `PackageId` are both the plain
   BLAKE3 hash. node converts with `PackageId::from_bytes` and `as_bytes`.
 
 ## 5. Behaviour
+
+Realises: F-OWN-4, F-OWN-5, NODE-F-1, NODE-F-2, NODE-F-3, NODE-F-8, NODE-F-9, NODE-F-10, NODE-F-11, NODE-F-12, NODE-F-13
 
 ### 5.1 Own statements
 
@@ -300,8 +297,7 @@ On any other home it does nothing: the app calls `follow_derived(fetched.link)`
 
 1. `local = dist.search(query)`. Not light: return each as `NodeHit` with
    `from` empty.
-2. `remote = net.query(&q)` with `q` from 4.3 (three calls when the
-   query has an interface, merged). `net` already pulled each
+2. `remote = net.query(&q)` with `q` from 4.3. `net` already pulled each
    hit's channel that the holder lacked, from the machine that gave it, at
    most 32 channels per query (net 5.9).
 3. For each remote hit whose channel is stored with a head below the hit's
@@ -341,7 +337,7 @@ stays in place and the join never reaches step 2. A keyless home can join.
 2. `net = Net::open(home/net, holdings.clone(), options.net)`, with
    `options.net` as the caller gives it. The app gives `on` true, so `net`
    takes its own switches (`on`, relays, the DHT) from `book.json` (net
-   4.5, 5.1, Q1); a new home starts with all of them off. `watane-node`
+   4.5, 5.1); a new home starts with all of them off. `watane-node`
    gives `on` false to every command but `join` and `run` (6.1).
 3. A **replica**: `net.devices()` is `Some(list)` and `list.anchor !=
    net.node_key()`.
@@ -358,6 +354,9 @@ an identity key, log `HasIdentity`), 5.
 is `Alone`; the anchor is this node: `Anchor`; this node in the list with
 its role: `Full` or `Light`; else `Removed`.
 
+node takes no events of `net` itself: the app and the program each call
+`Net::events()` once, and each needs every later event.
+
 ### 5.7 Restore hints
 
 `own_hints()`: with no identity, empty. Else `net.own_heads(&own)`, each
@@ -373,6 +372,8 @@ package `dist.package_file` lacks: `net.need_blob`. Then
 not forked, so a hint that this home did not verify confirms nothing.
 
 ## 6. The program `watane-node`
+
+Realises: NODE-F-14, NODE-F-15, NODE-F-16, NODE-F-17, NODE-F-18
 
 ### 6.1 Commands
 
@@ -399,7 +400,7 @@ created when missing. A home with `home.json` (a home of the app or of
 identity. Arguments are parsed by hand, as `watane` does.
 
 - Every command but `join` and `run` opens with `options.net.on` false,
-  so it makes no network contact whatever `book.json` says (Q1).
+  so it makes no network contact whatever `book.json` says (net 5.1).
   `join` and `run` set `on: true` with `net.set_options` when they start,
   and `on: false` when they end, also on SIGINT and SIGTERM; after a crash
   `book.json` may still say on, which no other command acts on.
@@ -467,6 +468,8 @@ read the same text (NODE-F-18):
 
 ## 7. Consent texts
 
+Realises: NODE-F-17
+
 `words.rs` holds the texts that the app's consent view and the program
 both show, so that the participant reads one text for one choice (W32):
 
@@ -499,32 +502,25 @@ pub fn join_asked(node: &NodeKey, role: Role) -> String;   // the anchor's quest
 
 ## 8. Security properties
 
+Realises: – (the properties node holds; V5)
+
 | Property | Enforced by | Test |
 |---|---|---|
-| A node home cannot sign | `Dist::open_keyless` over `Log::open_keyless`: no key file, every signing path `NoIdentity` (dist 5.12, log 5.5) | S1 |
-| A replica of the app holds no key | the open of 5.6 chooses keyless from the device list; `join` drops the unused key first (5.5) | S8 |
-| Nothing unverified is stored | `net` checks before the holder (NET-F-23); `dist.ingest` and `store_package` verify again (dist 5.12) | S3 |
-| A remote hit is shown only when verified here | 5.4 step 4: its entry is stored by dist | S6 |
-| No net question waits on a web host | the holder methods never take the read lock (dist 5.12) | S5 |
-| No network with net off | `net` makes no socket; node has none (NET-F-3) | S2 |
-| The DHT and relays only on the participant's choice | the consent texts of section 7; the program asks or needs `--yes` | S12 |
+| A node home cannot sign | `Dist::open_keyless` over `Log::open_keyless`: no key file, every signing path `NoIdentity` (dist 5.12, log 5.5) | NODE-S-1 |
+| A replica of the app holds no key | the open of 5.6 chooses keyless from the device list; `join` drops the unused key first (5.5) | NODE-S-8 |
+| Nothing unverified is stored | `net` checks before the holder (NET-F-23); `dist.ingest` and `store_package` verify again (dist 5.12) | NODE-S-3 |
+| A remote hit is shown only when verified here | 5.4 step 4: its entry is stored by dist | NODE-S-6 |
+| No net question waits on a web host | the holder methods never take the read lock (dist 5.12) | NODE-S-5 |
+| No network with net off | `net` makes no socket; node has none (NET-F-3) | NODE-S-2 |
+| The DHT and relays only on the participant's choice | the consent texts of section 7; the program asks or needs `--yes` | NODE-S-12 |
 
 Not protected: another program of the user can read `<home>/net/node.key`
 of a node home and act as that machine (spec T 6). It still cannot sign
 for the participant: the home holds no participant key.
 
-## 9. Build plan
-
-| Stage | Build | Needs | Done when |
-|---|---|---|---|
-| 1 Holder | crate and workspace member; `DistHoldings`, `convert.rs`; `Node::open`, `open_keyless`, `dist`, `net`, `machine`, `close`; the wrappers with `net` off | dist S8, log L6 (keyless open, holder methods); net N1 (`Net`, `Holdings`, `Options`) and N2 (`devices`, for `machine` and the open of 5.6) | S1, S2, S3 |
-| 2 Machines | `told` and `need` in the wrappers, `installed`, `search`, `join`, `own_hints`, `confirm_own_hint`; `words.rs` | net N4 (light machines, restore, reach) | S4 to S9 |
-| 3 Program | `watane-node`: join, run, status, relay, dht; the output of 6.2 | stage 2; net N4 (relay server) | S10 to S13 |
-
-Then app stage G (app 12) builds the views on stage 2, and J8
-(`app/tests/it/j8.rs`) closes step 8.
-
 ## 10. Test plan
+
+Realises: – (how each scenario is tested)
 
 - No test reaches the internet. Nodes bind to loopback with mDNS off and
   addresses given directly, as `net` 7 says; a relay test starts the relay
@@ -532,8 +528,8 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 - Channels are signed in the test by a keyed `Dist` of another home,
   with an approving `Confirm`; the expected heads, entries and package
   bytes come from that home, not from `watane_node`.
-- S3 calls the `Holdings` methods directly, with no network.
-- S5 uses a `tiny_http` host that answers after a delay longer than the test needs (S5 of stage 2 uses 4 s, with dist's `entry_timeout` at 3 s, to keep the test short), and times the
+- NODE-S-3 calls the `Holdings` methods directly, with no network.
+- NODE-S-5 uses a `tiny_http` host that answers after a delay longer than the test needs (it uses 4 s, with dist's `entry_timeout` at 3 s, to keep the test short), and times the
   server's `heads` answer.
 - `program.rs` runs `env!("CARGO_BIN_EXE_watane-node")` and reads its
   stdout and exit code; the anchor is a `Node` in the test process, which
@@ -541,6 +537,8 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 - Each scenario of `FUNCTIONAL.md` 3 is one test, named `s<n>_...`.
 
 ## 11. Provides to other subsystems
+
+Realises: – (what node offers the app, net and participants)
 
 | To | What |
 |---|---|
@@ -550,32 +548,18 @@ Then app stage G (app 12) builds the views on stage 2, and J8
 
 ## 12. Needs from other subsystems
 
+Realises: – (what node needs from dist, log and net)
+
 | From | What |
 |---|---|
-| `dist` | stage S8 (dist 8, 5.12): `Dist::open_keyless`; `identity()` and `fingerprint()` as `Option`; `drop_identity`; `confirm_own_head`; the holder methods `heads`, `entries`, `fork`, `package_file`, `missing_packages`, `ingest`, `store_package`, `keep`, `search_stored`; `HeadState`, `Reason`, `Ingested`, `Via::Kept`; `NoIdentity`, `HeadNotStored`. With `net` off, the rest of dist 3 as today. |
-| `log` | nothing directly; stage L6 (`Log::open_keyless`, `drop_identity`, `channels`) through `dist`. |
+| `dist` | dist 5.12: `Dist::open_keyless`; `identity()` and `fingerprint()` as `Option`; `drop_identity`; `confirm_own_head`; the holder methods `heads`, `entries`, `fork`, `package_file`, `missing_packages`, `ingest`, `store_package`, `keep`, `search_stored`; `HeadState`, `Reason`, `Ingested`, `Via::Kept`; `NoIdentity`, `HeadNotStored`. With `net` off, the rest of dist 3 as today. |
+| `log` | nothing directly; `Log::open_keyless`, `drop_identity`, `channels` through `dist` (log 5.5). |
 | `net` | net 3 as written: `Net::open`, `set_options`, `close`, `node_key`, `devices`, `join`, `told`, `need`, `need_blob`, `query`, `own_heads`, `events`; `Holdings`, `Why`, `Ingested`, `Role`, `Query`, `Hit`, `HeadInfo`, `BlobId`, `NodeKey` (short form), `PairCode` (`FromStr`), `DeviceList`, `Event`, `NetError`, `Options`. |
 | `host` | nothing; node homes are no host homes. The app opens `host` and `node` on one home. |
 
-Gaps found in stage 2 (no code of a sibling was changed):
-
-| Subsystem | Gap |
-|---|---|
-| `dist` | `InterfaceQuery` has no accessor for its name, so `search` cannot turn a query with an interface into a `net` query (4.3). It sends the remote query with no interface and lets `search_stored` apply the interface (5.4 step 4): correct, but the remote machine may return hits that are then dropped. |
-| `net` | A hint is acted on with the machine that delivered it (net 5.7), and iroh-gossip's `delivered_from` is the neighbor that relayed the message, not the machine that told it. In a topic of three machines the hint often reaches a machine through another replica that has not pulled the head yet (seen in S7: the light machine got the server's relay of the laptop's hint, asked the server, which still had the old head, and pulled nothing). The head then waits for the next sync (on connect, or 10 minutes). In about 1 run in 5 of `tests/it/light.rs` the tests of S6 and S7 reconnect (`set_options` off and on, which syncs) after 3 to 5 s without the entry. Fixed in S72 (net 5.7): a machine is asked again every 250 ms, up to 5 s, until its head reaches the hint's seq; each retry asks the next trusted machine with a live link, so a light deliverer that never holds the channel does not stop the pull. The reconnect workaround of `tests/it/light.rs` is removed. |
-
-## 13. Questions
-
-| # | Question | Answer used here |
-|---|---|---|
-| Q1 | net 3 gives `Net::open` an `Options` with `on`, `relays` and `dht`, and net 5.1 reads the same switches from `book.json`. Which wins at open? | `Options.on` false keeps the endpoint off for that open, whatever `book.json` says. With `Options.on` true, `book.json` decides `on`, the relays and the DHT; a new home's `book.json` has all of them off. `set_options` writes `book.json`. For net N1 to confirm and write into net 3 and 5.1. |
-| Q2 | Does `Net::events()` give one receiver or one per call? | node takes no events itself; the app and the program each call it once, and each needs every later event. |
-| Q3 | net 5.7 runs a pull for any told channel whose seq is above the holder's. On a light machine that pulls every channel any machine tells, as `Asked`, against NET-F-21 and net Q2. | node assumes the net N3 rule: a light machine acts on a hint only for a channel in `holdings.heads(None)`; a full machine for any channel. For net N3 to write into net 5.7 (outside S59's part of net). |
-| Q4 | node 3 derives `Default`, `Clone` and `Debug` on an `Options` that holds `watane_net::Options`. | net's `Options` and `Limits` derive `Clone`, `Debug` and `Default`, with `on` false, `relays` empty, `dht` false, `relay_server` `None` and the limits of net 4.2. For net N1 to write into net 3. |
-| Q5 | The anchor is `full` in the device list (net 5.5), but keeps only what the participant's acts there chose (NO-8). | NET-F-21 ("a full machine keeps every channel any own machine holds") holds for full replicas only, and a light machine's `query` and `need` (net 5.9) should prefer a full replica over the anchor, whose search does not cover what only the replicas keep. For net N2 and N4 to write into NET-F-21 and 5.9 (outside S59's part of net). Answered in net 5.9 (S67). |
-| Q6 | A query with an interface is three `net.query` calls (4.3), and net 5.9 pulls at most 32 channels per call. | One participant query may then pull up to 96 channels, against the 32 of PEERS 8.2. For net N4: a cap per caller over 5 s, or a `query` that takes several modes; until then node stops pulling in step 3 once the three calls pulled 32. Answered in net 5.9 (S67): the cap of 32 holds per `Net` over 5 s. |
-
 ## 14. Decisions of this subsystem
+
+Realises: – (the decisions in force, with their reasons)
 
 | # | Decision | Reason |
 |---|---|---|
@@ -584,11 +568,15 @@ Gaps found in stage 2 (no code of a sibling was changed):
 | NO-3 | `told` only for own statements and heads raised by a web read; heads that `net` pulled are not told again. | Gossip already spread the hint (net 5.7); a second hint per machine only adds traffic. Undo: cheap. |
 | NO-4 | A light machine asks `net` before dist reads and ignores its failure unless dist then has no source (NO-14). | dist then reads from the link location as before, so `net` is never a requirement (NET-F-31). |
 | NO-5 | A remote hit counts only when its entry is stored here; the shown hit is dist's view of it. | One verifier, the same filters as a local hit (F-FIND-4, PEERS 8.2). |
-| NO-6 | An install from a remote hit with no link gives the channel a `kept` record on a replica. | Updates keep coming through the full machines, as a follow does through a web host (DD-24); it is net Q2's answer. |
+| NO-6 | An install from a remote hit with no link gives the channel a `kept` record on a replica. | Updates keep coming through the full machines, as a follow does through a web host (DD-24). |
 | NO-7 | The consent texts live in `node`, used by the app and the program. | One text per choice, wherever it is made (W32). |
 | NO-8 | Only a replica keeps: on the anchor, a `Kept` pull is ingested as `Asked`, with no record. | The anchor's held set comes only from the participant's own acts there (follow, index, install), so an unfollow on the anchor takes effect and the anchor does not collect what the light machines follow. Undo: cheap. |
 | NO-9 | The program reads `relays` and `dht` with `Net::options()`, to keep them when it changes the other switch and to print them in `status`. | `net` keeps them from `book.json` at open (net 5.1) and gives them back. Undo: cheap. |
 | NO-10 | A question (`relay add`, `dht on`) reads one line from standard input; only `y` or `yes` counts, so a closed or empty input is a no. | A script and a person get the same rule, and nothing changes without a yes. |
 | NO-12 | `join` and `run` take an optional `--bind <addr:port>`, passed as `Options.bind`. | A test of the program, and a participant with several networks, choose the interface; the default is unchanged. |
 | NO-13 | `status` beside a running `run` reads `net`'s files alone and says that the channel and package lines are `run`'s. | `run` holds dist's lock for as long as it runs; net's files are read without the lock and the command writes nothing. Undo: cheap. |
-| NO-14 | Every `need`/`need_blob` error but `Off` is kept; if dist's call then fails with `NotFollowed`, `NoRelease`, `UnknownRelease` or `StaleBases` (no source), the wrapper returns `DistError::Io { path, source: <the net error> }`, `path` `"your full machine"` for an error that names a full machine or none (`NoFullMachine` too) and `"this machine"` otherwise. | A removed light machine learns that the server refused it (the participant must re-pair), and a full machine's bad copy (S92) reads as that machine's cause, not as "not followed", which sends Alice to do something that does not help. A wrapper keeps its `DistError` type, so the app and dist callers are unchanged; the chain carries the net text. Undo: cheap. |
+| NO-14 | Every `need`/`need_blob` error but `Off` is kept; if dist's call then fails with `NotFollowed`, `NoRelease`, `UnknownRelease` or `StaleBases` (no source), the wrapper returns `DistError::Io { path, source: <the net error> }`, `path` `"your full machine"` for an error that names a full machine or none (`NoFullMachine` too) and `"this machine"` otherwise. | A removed light machine learns that the server refused it (the participant must re-pair), and a full machine's bad copy reads as that machine's cause, not as "not followed", which sends Alice to do something that does not help. A wrapper keeps its `DistError` type, so the app and dist callers are unchanged; the chain carries the net text. Undo: cheap. |
+
+## Not designed yet
+
+None: every requirement of FUNCTIONAL has a design above.

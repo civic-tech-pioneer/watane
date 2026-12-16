@@ -1,0 +1,18 @@
+package mods:s524-holder@0.1.0;
+interface api {
+  receive: async func() -> u32;
+  hold: async func();
+  read: async func() -> u32;
+  read-slow: async func() -> u32;
+  read-checked: async func() -> bool;
+  empty: async func() -> bool;
+  marker: async func() -> u32;
+  trap: async func();
+  release: async func();
+  pass: async func() -> u32;
+}
+world s524-holder {
+  import mods:s524-maker/api@0.1.0;
+  import mods:s524-sink/api@0.1.0;
+  export api;
+}

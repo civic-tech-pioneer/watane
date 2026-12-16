@@ -497,14 +497,21 @@ interface that crosses a link, and in any page-callable function; rule `import`
 or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
-A resource that the mod itself defines, in a function of a linked interface or a page-callable
-function, is refused as today. A host resource may cross a mod link only as the owned `session`
+A resource that a mod defines may cross a linked interface inside a parameter or result, including
+records, variants, lists, options and results. Its methods without a top-level `result<_, E>`
+whose enum or variant `E` has a payload-free `gone` case are listed by
+`Mod::object_methods_without_gone() -> &[String]` as `<interface>.<resource>.<method>` in sorted order.
+This list includes imported and exported linked interfaces. A linked function that carries a
+mod-defined object anywhere in its signature carries no future or stream; pkg refuses it with
+`<interface>.<function>: an object link holds no future or stream`.
+The host excludes functions that
+carry resources from its page-callable list (host 6.9). A host resource may cross a mod link only as the owned `session`
 in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
 import. Type aliases of that session, including a re-export through `claude-code`, keep the
 defining `claude-session` type. Any host resource in a parameter, an Err arm, or a wrapper such
 as `option`, `list`, tuple or record is refused at `Mod::read` under rule `import` or `export`,
 with `<interface>.<function>: host resource may cross a link only as a provider result<session,E>`.
-`toolset` and mod-defined resource refusals above still apply first. The host uses the same
+`toolset` refusals above still apply first. The host uses the same
 shape at its link check and excludes functions whose arguments or result hold a resource from
 page and tool callable lists (host 6.9). At run time it checks the session owner and hand-off
 rule (host 19.1).
@@ -1108,6 +1115,7 @@ impl Mod {
     pub fn http_hosts(&self) -> &[HttpHost];       // sorted
     pub fn origin(&self) -> Option<&ReleaseRef>;
     pub fn optional_grants(&self) -> &[String]; // 4.2
+    pub fn object_methods_without_gone(&self) -> &[String]; // 4.7, sorted display names
     pub fn repository(&self) -> Option<&str>;        // 4.2
     pub fn main(&self) -> bool;                      // W36, 4.2
     pub fn judge(&self) -> bool;                     // 4.2

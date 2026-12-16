@@ -428,6 +428,7 @@ Realises: – (the security properties across capabilities; V5)
 | A logic part has no device access | empty `WasiCtx` (6.5); import check (5.3) | HOST-S-9, HOST-S-17 |
 | Call resources stay bounded | memory limiter; depth; state limits (6.2) | HOST-S-7, runtime |
 | An ungranted import never reaches a provider | link and grant read from the current catalog at each nested call (6.6); stub otherwise | HOST-S-25 |
+| A holder cannot call a withdrawn object or keep the maker running through its teardown | the relay checks each holder hand and maker generation, fences admitted calls on grant or maker loss, and posts store-teardown drops without waiting for another mod's guest code (runtime 6.6 steps 4 to 6) | `tests/it/s524.rs`, `s524_review_fence.rs`, `s524_review_lifetime.rs`, `s524_r2_spin.rs`, `s524_r2_drop.rs` |
 | The caller comes from the transport | `Caller` set by the entry point; `mod:` only by the linker; `/call` refuses unknown fields | HOST-S-10, hostile |
 | Only the host calls a subscription | `/call` and tools exclude subscription exports (6.6 step 2) | hostile |
 | A page reaches only its own mod | one origin per mod; exact `Origin` on `/call`; CSP; COOP and CORP (8.2, 8.3) | HOST-S-11, HOST-S-12 |

@@ -431,8 +431,8 @@ of that same identity and end that new session. This availability race gains
 no authority and is accepted. Install already ends
 that mod's hub entries on update (accepted limit).
 
-Only host resources cross links. A resource a mod defines stays refused in a linked
-interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
+Host resources cross only in the session shape below. A resource a mod defines
+crosses as a dynamic stand-in under 6.6 steps 4 to 6. `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
 forbidden header) are the immediate `result` of the start, as today.
 The host and pkg refuse a linked function with a host resource at any shape

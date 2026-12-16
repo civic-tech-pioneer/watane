@@ -1,0 +1,2 @@
+name = "S524 spin adversary"
+summary = "A 0.2.0 guest call that spins until interrupted."

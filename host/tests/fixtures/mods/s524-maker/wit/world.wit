@@ -1,0 +1,10 @@
+package mods:s524-maker@0.1.0;
+interface api {
+  enum gone-error { gone }
+  resource counter { get: async func() -> u32; get-checked: async func() -> result<u32, gone-error>; get-slow: async func() -> u32; }
+  record bundle { item: counter }
+  make: async func(start: u32) -> counter;
+  make-nested: async func(start: u32) -> list<bundle>;
+  dropped: async func() -> u32;
+}
+world s524-maker { import mods:s524-observer/api@0.1.0; export api; }

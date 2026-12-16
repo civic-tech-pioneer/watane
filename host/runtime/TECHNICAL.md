@@ -399,6 +399,13 @@ The linker of a mod is built once per registry and kept as an
 | in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
+For a 0.2.0 mod-defined resource in a linked interface, the linker registers
+a run-time host stand-in type for each defining interface and resource name.
+It compares the resource's methods by name and exact signature at the maker's
+link; a mismatch is `no_function`. Resource identity includes the exact
+versioned interface, so a semver-compatible export under another version does
+not bind to the old import.
+
 For 0.2.0, the linker returns a real WIT error from every host-owned import
 that refuses, including a stub, rather than fabricating a success value. The
 `refusal.code` of 19.1 carries the same code the host reports to the task's
@@ -574,7 +581,14 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    refused at admission because its end cannot move into the provider's store.
    The link type check compares host resources by their defining host interface and resource
    name, including resources nested in records, variants and lists. A differing resource
-   type is `no_function` at link time. A guest-defined resource still cannot cross a link.
+   type is `no_function` at link time. A resource defined by a mod stays in its maker's store:
+   the host gives another mod a dynamic stand-in, forwards each method to the maker's actor,
+   and returns the answer. An `own` handle moves, and a `borrow` lasts one call. The wire
+   walks records, variants, lists, options and results. The maker's defining interface,
+   resource name and method signatures must match the holder's direct link, else
+   `no_function`. A third mod that receives an object through another interface has no
+   separate comparison of its view of the maker's methods; Wasmtime's dynamic resource
+   checks still apply.
    The host admits a host resource only as the owned Ok of a provider export's
    top-level `result<session,E>` (with no host resource in E). The host and pkg
    refuse every other resource shape at link admission; the allowed hand-off
@@ -593,8 +607,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    Inside one mod's store any payload is fine.
    A pipe carries no host resource: pkg and the host refuse such a linked
    signature at admission (19.1). A `session` can move once only as
-   a provider's top-level `result<session,E>` Ok. A `toolset` and a resource
-   defined by a mod never cross a link.
+   a provider's top-level `result<session,E>` Ok. A `toolset` never crosses a
+   link. A linked function that carries a mod-defined object cannot also carry
+   a future, stream or error context: pkg and the host refuse it at admission.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
@@ -607,6 +622,30 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    call ends as a cancellation. A disable, update or removal of an origin client ends the call of
    every task that carries it and signals each such task. A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
    consumer after its consent is withdrawn.
+   An object created through a granted nested call remembers that Call grant
+   and the maker's store generation. Withdrawing that grant or disabling, updating or removing
+   the maker rejects new object and object-creating calls and waits for admitted
+   calls to end. An object that a maker passes as a parameter into another mod's
+   call has no grant origin: withdrawing a grant does not fence it; disabling,
+   updating or removing the maker does (spec/TECHNICAL.md 4, "Objects across links", a known limit). Revocation has no time bound while an admitted maker method
+   does not return; it does not disable that maker. An explicit last-stand-in
+   drop waits for the maker's destructor; disabling the holder during that wait
+   also waits until the maker ends. Disable, update and
+   removal interrupt the maker and advance its Wasmtime epoch before joining
+   its actor, so a spinning guest can end. Not yet for a call started during
+   `remove`, after an `enable` on the still-enabled mod put in a fresh interrupt: it can
+   outlive the remove (watane#795 makes such an `enable` keep its token). A refused method returns `gone` only
+   for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
+   `gone` case. Otherwise it traps the holder's store; its next call starts a
+   new store. A maker's own `not_granted` is an ordinary call error, not an
+   object fence refusal. When a holder's store ends, the host
+   releases its remaining hands and posts those drops to the maker's actor in
+   FIFO order without waiting on the maker's guest code. If an owned object
+   arrives in a nested `CallWire` result after its caller's store has ended,
+   the missing `discard_wire` leaves it in the maker until the maker's store restarts.
+   A posted teardown drop during a borrow method on the same object can fail
+   `resource_drop_concurrent`; its error is ignored, so that object may also
+   leak. The borrow-method race is not probed yet.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
    wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store

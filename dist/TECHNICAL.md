@@ -89,7 +89,7 @@ only where the own channel names its own entries.
 ```rust
 pub use watane_log::{DecodeError, Entry, EntryId, KeyTextError, PublicKey};
 pub use watane_log::Head as ChannelHead;
-pub use watane_pkg::{Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release, ReleaseError, ReleaseRef, Slug, Version};   // Grant, InterfaceName, Provider: for node (S64), which names a release's grants and offers only through dist
+pub use watane_pkg::{Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release, ReleaseError, ReleaseRef, Slug, Version};   // Grant, InterfaceName, Provider: for node, which names a release's grants and offers only through dist
 
 // the protected writer and the exact controller read (5.2.1):
 pub use writer_state::{AppSlot, ClosedAppSlot, HandoffProof, HeadRecord, PendingRelease, StateRef, TrustedControlContext, WriterMode, WriterState, WriterStateError, transition, transition_enroll};
@@ -896,7 +896,7 @@ let bytes = response.body_mut().with_config().limit(limit).read_to_vec()?;
 | `ureq::Error::BodyExceedsLimit(_)` | `TooLarge` |
 | any other `ureq::Error` | `Network { cause: error.to_string() }` |
 
-**Retry (S79).** A GET that gets a 5xx is tried twice more, after waits of
+**Retry.** A GET that gets a 5xx is tried twice more, after waits of
 250 ms and then 500 ms (a site published minutes ago answers 503 for a while).
 The deadline of the read is the start of the first attempt plus its timeout in
 the table; each attempt's `timeout_global` is the time left, and a retry whose
@@ -1469,7 +1469,7 @@ with no link when its base is refused. A listed record is created when the
 walk first reaches the channel and removed when no read set or other
 retention reason holds it.
 
-**Learned bases (S79, DD-41).** When `follow`, `follow_derived`, `choose_index` or `open_link`
+**Learned bases (DD-41).** When `follow`, `follow_derived`, `choose_index` or `open_link`
 gets a link whose channel has a record and whose base is neither the record's
 `base` nor in its `bases`, and a read from that base succeeds (`Current` or
 `Behind`; for `follow` and `choose_index` as before, a failed read is the
@@ -1530,7 +1530,7 @@ most `max_listed_per_index` (default 128) for each chosen index, counted
 in the walk order (an included `J` counts too). A channel past either cap
 gets no record and is not read; `IndexView.skipped` names each channel
 that the walk of that index skipped, once, with its cause: `own channel`,
-`local address` or `over the listing limit` (S29: a count told the
+`local address` or `over the listing limit` (a count alone tells the
 participant nothing). So no
 one index can use up the whole cap.
 
@@ -1576,7 +1576,7 @@ using the listed address, redirect and entry limits, without making a follow
 record. Return `NoRelease` when the release is absent.
 For `include`, the channel must be readable the same way. For both, the own
 lock is held from the `AlreadyListed` check through the validation read and
-the append (S28). A compromised channel is refused
+the append. A compromised channel is refused
 (`Compromised`). After the validation read, call
 `sign_and_append("list" | "include", body)`, which calls `confirm`, while
 still holding the lock.
@@ -1869,7 +1869,7 @@ Realises: DIST-F-55, DIST-F-56, DIST-F-57, DIST-F-58, DIST-F-59, DIST-F-60.
 | An index cannot vouch for bytes or versions (F-FIND-4) | a `list` names a mod, never a version or a package id; a hit's release comes only from the publisher's verified channel; a channel read through a listing is checked against the key in the listing | DIST-S-23 |
 | An index cannot hide a withdrawal | the release of a hit is the newest that the publisher's channel does not withdraw | DIST-S-24 |
 | An index cannot make dist read without bound | one level of includes; at most `max_listed` listed channels, `max_listed_per_index` per index, `max_listed_entries` per read; each read has the limits of 4.5 | DIST-S-26, DIST-S-31 |
-| A stale mirror cannot hide a withdrawal | a listed channel is read from every listed base (at most 4 per refresh); the best outcome wins; only `Current` counts as checked (5.9, DD-25, S28) | DIST-S-34 |
+| A stale mirror cannot hide a withdrawal | a listed channel is read from every listed base (at most 4 per refresh); the best outcome wins; only `Current` counts as checked (5.9, DD-25) | DIST-S-34 |
 | A listing cannot reach the local network | listed bases on `localhost` (also `localhost.`), local IP literals or a name that resolves to a local address are skipped, and so is every redirect target of a listed read, also a base of unknown origin; a listed read checks its first base before any request and each hop's resolved addresses at connect time (4.5, 5.9, DD-26, DD-43, DD-47, DD-48) | DIST-S-35 |
 | The own channel is never read from a listing | the own key is skipped in every read set | `index_own_skipped` |
 | A stale result is marked | `unchecked_since` when the newest read of the publisher failed | DIST-S-25 |
@@ -1949,14 +1949,14 @@ literal values, `std::fs`, the `blake3` crate, and `watane_log` and
 | `index_*` | DIST-S-21, DIST-S-23, DIST-S-26, DIST-S-27, DIST-S-28, DIST-S-30, DIST-S-31, DIST-S-34, DIST-S-35; `index_base_*`: a followed base wins over a listing's base; `index_own_skipped`: a listing of the own key makes no request | request counts per path; `follows.json` with `serde_json` |
 | `search_*` | DIST-S-22, DIST-S-24, DIST-S-25, DIST-S-29, DIST-S-32 | the test's own list of what each home published |
 | `j4_dist` | the dist half of J4 (DIST-S-33) | values the test created |
-| `keyless_*` (S8) | DIST-S-42, DIST-S-43; every signing path of 5.12 is `NoIdentity` with no `confirm` call and no file change | `std::fs`; recorded requests |
-| `holder_*` (S8) | DIST-S-44, DIST-S-45, DIST-S-46, DIST-S-48; `entries` byte cut; `package_file` of a withdrawn release is `None` | entries and packages of a keyed home made in the test; `blake3::hash`; `follows.json` with `serde_json` |
-| `holder_lock` (S8) | DIST-S-47 | a `TestHost` in `Stall(20 s)` mode; the test's clock |
+| `keyless_*` | DIST-S-42, DIST-S-43; every signing path of 5.12 is `NoIdentity` with no `confirm` call and no file change | `std::fs`; recorded requests |
+| `holder_*` | DIST-S-44, DIST-S-45, DIST-S-46, DIST-S-48; `entries` byte cut; `package_file` of a withdrawn release is `None` | entries and packages of a keyed home made in the test; `blake3::hash`; `follows.json` with `serde_json` |
+| `holder_lock` | DIST-S-47 | a `TestHost` in `Stall(20 s)` mode; the test's clock |
 | `config::ac1_*`, `ac2_*` | DIST-S-50: one `ConfigSave` whose digest is BLAKE3 of the body bytes; pins, approved grants and bindings survive `verify_configuration`; the golden file of 4.1.1 decodes, and signing its body again gives the same file | a hand-written CBOR writer; `blake3`; `ed25519-compact`; literal golden |
 | `config::saved_configuration_env_grant_round_trip` | a signed saved file with an approved `Env { prefix }` grant reads back, verifies and decodes with the same grant | signed file bytes and literal grant |
 | `config::ac3_*`, `ac4_*`, `ac5_*` | each refusal of 4.1.1 has its own `ConfigError`; flipped bit, foreign signer and junk are separate on verify; a refused confirmation leaves `has_signed` false | hand-built bytes; `has_signed` |
 | `config::ac6_*`, `ac7_*`, `ac8_*` | DIST-S-49: the exact pin from the signed base of an unfollowed home with a newer release served, no follow record; each `PinDifference`; a stale base is `Missing`; `pin_for` | `TestHost` of a publisher home and of a copy of its site; `followed()`; `follows.json` |
-| `kept_*` (S8) | kept records survive refresh, unfollow and `drop_index`; `Via::Kept` hits; `search_stored` gives no `via`; `refresh_channel` of a kept-only record makes no request and leaves its times | literal expected hits; request counts; `follows.json` with `serde_json` |
+| `kept_*` | kept records survive refresh, unfollow and `drop_index`; `Via::Kept` hits; `search_stored` gives no `via`; `refresh_channel` of a kept-only record makes no request and leaves its times | literal expected hits; request counts; `follows.json` with `serde_json` |
 
 Index tests use one `TestHost` per channel (Alice, Ivy, Jay, ...), each
 serving that home's site folder. The index owner's statements are made by
@@ -2070,7 +2070,7 @@ only for the home of the participant. For a provider of a fetched mod
 (APP-F-34), calls `fetch` with the `ReleaseRef` of host's
 `MissingProvider`; this works when the provider's channel is followed (Q2).
 A second fetch of a release uses the verified local copy and makes no
-request, so app scenario S15 ("a byte of the package changes and Bob
+request, so app scenario APP-S-15 ("a byte of the package changes and Bob
 installs again") sees the cause only for a release not fetched before.
 
 **`dev`**: nothing directly.
@@ -2105,8 +2105,8 @@ Realises: –
 | DD-8 | A fetch asks `pkg` whether release and package agree (PKG-F-23); dist compares no field itself. | One rule in one place; `pkg` owns the body. |
 | DD-9 | `dist` keeps `<home>/dist/site/` current after every statement. | J3 is then: publish, confirm, copy one folder. |
 | DD-10 | A follow is added only after a first successful read. | A mistyped link leaves nothing behind. |
-| DD-11 | In S1/S2 the empty `site/` directory stays 0700; from S3, open creates it with 0755 and export writes 0644 files. | S21a-2 AC10a supersedes the S1/S2 private empty site rule. |
-| DD-12 | S3 removes withdrawn package files only from the built-in `site/`; external export never deletes files. Section 4.3 states this exception for that managed directory. | S21a-2 AC6 requires the built-in site to contain exactly the live packages; §4.3 and Q5 still apply to external exports. |
+| DD-11 | Open creates the empty `site/` directory with 0755, and export writes 0644 files. | The site folder is public by design (4.3). |
+| DD-12 | Export removes withdrawn package files only from the built-in `site/`; external export never deletes files. Section 4.3 states this exception for that managed directory. | The built-in site holds exactly the live packages; an external folder belongs to the maker (4.3). |
 | DD-13 | After reading a restored identity's channel, `confirm_own(Some(link))` fetches missing live packages from that base with the same hash, package and release checks as fetch, before confirming the head. | Export requires these packages; an unsuccessful recovery must leave a restored head unconfirmed. No follow record is created for the own channel. |
 | DD-14 | The HTTP reader probes at most one byte beyond the acceptance limit and rejects any excess; the accepted body limit remains exactly that of §4.5. This refines the `limit(limit)` pseudocode there. | ureq 3.5's limit reader refuses at the boundary before probing EOF; an exact `release.size` package must succeed. |
 | DD-15 | A reader that reads up to a new head also reads `entries/<head seq>` and requires its bytes to equal `head` (`HeadMismatch`). | S21a user-sim: a damaged `entries/<head seq>` went unnoticed, because readers took the head entry from `head`. |

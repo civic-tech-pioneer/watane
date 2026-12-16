@@ -99,7 +99,7 @@ are `~/.local/bin/watane`, `~/.local/bin/watane-dev`,
 `~/.local/bin/watane-node`, `~/.local/bin/watane-fetch`, `~/.local/share/watane-dev/vendor/`,
 `~/.local/share/watane/install.sh`, `~/.local/share/watane/VERSION`,
 `~/.local/share/watane/receipt` and `~/Applications/watane.app/Contents/Info.plist`.
-S1 to S22 and S26 to S35 run in `cargo test`, but those that type an answer on a pseudo-terminal (S2, S3, S7, S15, S16, S28, and S5 (a)) are `#[ignore = "slow: ..."]` and run in the slow set (`TECHNICAL.md` 12); S23 to S25 run only on
+INST-S-1 to INST-S-22 and INST-S-26 to INST-S-35 run in `cargo test`, but those that type an answer on a pseudo-terminal (INST-S-2, INST-S-3, INST-S-7, INST-S-15, INST-S-16, INST-S-28, and INST-S-5 (a)) are `#[ignore = "slow: ..."]` and run in the slow set (`TECHNICAL.md` 12); INST-S-23 to INST-S-25 run only on
 the clean Mac.
 
 | # | Scenario | Oracle |
@@ -147,7 +147,7 @@ the clean Mac.
 | INST-S-36 | **Fix2 refusals** (tests `ac1_`..`ac5_` of `script.rs`, `package.rs`): an archive with a link member is refused (exit 5, nothing installed, the outside file unchanged); a link planted at `journal.<pid>` or `receipt.new.<pid>` is not written through (exit 5); a home that resolves outside `$HOME` is kept and `rm -rf '<R>'` printed (pty); the toolchain question names `WATANE_RUSTUP_URL`; `bin/watane.mine` and a path through a link inside `share/watane` are skipped. Traces: IN-34 to IN-38. | As listed. |
 
 The proof that a machine is clean is in `TECHNICAL.md` 12.4, and runs
-before S23 to S25: no `cargo`, `rustc` or `rustup` on `PATH` or in
+before INST-S-23 to INST-S-25: no `cargo`, `rustc` or `rustup` on `PATH` or in
 `$HOME`, no `wasm32-wasip2` anywhere, no checkout above the working
 folder, and a `PATH` and `HOME` that hold none of them.
 

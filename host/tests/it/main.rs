@@ -53,6 +53,12 @@ mod s443_sync_provider_link;
 mod s448_session;
 mod s452;
 mod s466;
+mod s524;
+mod s524_mismatch;
+mod s524_r2_drop;
+mod s524_r2_spin;
+mod s524_review_fence;
+mod s524_review_lifetime;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

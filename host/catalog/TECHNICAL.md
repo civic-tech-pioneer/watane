@@ -35,6 +35,7 @@ pub struct PlanEntry {
     pub package: PackageId, pub release: Option<ReleaseRef>, // None: local
     pub origin: Option<ReleaseRef>,                          // mod.toml [origin] release
     pub change: Change, pub grants: Vec<Grant>, pub new_grants: Vec<Grant>,
+    pub object_methods_without_gone: Vec<String>, // pkg 4.7; consent warning for makers and holders
     pub request_scopes: BTreeMap<String, String>, // proposed signed release or local checked package
     pub installed_request_scopes: BTreeMap<String, String>, // Update: installed release/package; else empty
     pub providers: Vec<LocalName>,
@@ -67,6 +68,8 @@ pub struct MissingProvider {      // also Deserialize
 pub struct InstalledMod {         // also Deserialize; fields as in PlanEntry
     pub local: LocalName, pub identity: String, pub slug: Slug, pub name: String,
     pub summary: String, pub version: Version, pub publisher: Option<PublisherKey>,
+    #[serde(default)]
+    pub object_methods_without_gone: Vec<String>, // pkg 4.7, retained for binds-only plans
     pub package: PackageId, pub release: Option<ReleaseRef>, pub origin: Option<ReleaseRef>,
     pub enabled: bool, pub has_logic: bool, pub page: Option<String>, // URL once served and has ui/
     pub grants: Vec<GrantState>, pub links: Vec<LinkView>, pub error: Option<String>,
@@ -252,6 +255,12 @@ verified pkg 4.2 mark keys, default `[]` for old rows. A change only to marks
 does not add authority and follows F-INST-7's existing update rule; a new
 consent view uses the new verified marks.
 
+`object_methods_without_gone` is the checked pkg 4.7 list kept with each
+installed mod. A binds-only plan uses this saved list instead of re-reading the
+mod. A catalog without the field reads it as `[]`, so a binds-only plan for
+such a row shows no object-method warning; such a catalog holds no mod-defined
+objects.
+
 The active catalog file is `generations/<id>/installed.json`; legacy
 `<home>/installed.json` is read only during the one-time 3.1 migration.
 The existing catalog revision is the new-home guard even when the mods array
@@ -309,6 +318,9 @@ Realises: F-INST-1, F-INST-13, F-INST-16
    new catalog generation reads the state that remains. It changes no grant:
    `Storage` stays in `new_grants`, and the app says that the data is kept
    (app 6.3).
+   `PlanEntry.object_methods_without_gone` takes the checked pkg 4.7 list for
+   each supplied maker or holder. For an installed mod included only because
+   its binds change, the entry uses its saved `InstalledMod` list (3.3).
 7. Links, computed over the catalog as it would be after the install
    (installed mods, with plan entries replacing their identities). A grant
    `Call { interface, provider }` or `Subscribe { interface, provider }`
