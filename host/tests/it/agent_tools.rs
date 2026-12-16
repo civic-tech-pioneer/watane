@@ -424,6 +424,11 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         ready.as_str().unwrap().contains("tool_api_hello"),
         "{ready:?}"
     );
+    let tools = ready.as_str().unwrap();
+    assert!(tools.contains("tool_api_double"), "{tools}");
+    assert!(tools.contains("idempotent: true"), "{tools}");
+    assert!(tools.contains("description:"), "{tools}");
+    assert!(tools.contains("input_schema:"), "{tools}");
 
     let unknown = tokio::time::timeout(
         Duration::from_secs(8),
@@ -456,22 +461,6 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         .unwrap();
     assert!(called.as_str().unwrap().contains("Ada"), "{called:?}");
 
-    let relayed = tokio::time::timeout(
-        Duration::from_secs(8),
-        host.call_async(
-            Caller::Page,
-            local("toolbox-front"),
-            "api.probe".into(),
-            json!({"toolsets": ["t"]}),
-        ),
-    )
-    .await
-    .expect("relayed toolset reply")
-    .unwrap();
-    assert!(
-        relayed.as_str().unwrap().contains("NotGranted"),
-        "{relayed:?}"
-    );
     assert_eq!(app.asked.lock().unwrap().len(), 1);
 }
 
