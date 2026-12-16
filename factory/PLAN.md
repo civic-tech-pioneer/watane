@@ -36,16 +36,6 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S564: watane-dev flags a stored value written back across an awaited call (guard)
-Sketched 2026-12-16 by Deputy Scissors from the human's answer (A) on the S544 F2.1 root cause. Builder Codex, reviewer Claude. S524 merged (#775); hand out now (it may touch the host's state tracking that S524 changes).
-Why: a mod that reads a state key, awaits a call to another mod, then writes that key back either loses a concurrent update or gets a raw host conflict. Reviews found it one mod at a time: ranking S544 F2.1 and S559 (#138), deliberation S558 and #192. The "commit before a long wait" reason lives only in the design record S434 2.3, in no maker check.
-1. When a maker runs `watane-dev test` on a mod whose handler reads a state key, awaits a call to another package, then writes that same key without a commit in between, the test report names the handler, the key and the awaited call, and says how to fix it (commit before the call, or read again after it). New DEV-F id in dev/make 2.4 Test, written by the build team under the human's decision (2026-12-16, "both A and B").
-2. A mod that commits before the await, or reads again after it, gets no such report; the template mod still passes `test` with no change (DEV-F-8).
-3. The check runs on contract tests, where fakes answer the outbound calls, so it needs no second mod; it reports, it does not refuse (a maker may decide the key is theirs alone), unless the build team finds a spec line that makes it a refusal.
-- Touches: `dev/` (test pipeline, report), the host runtime's state tracking only if the check needs a hook there. Interfaces: the `watane-dev test` report (public, makers and their agents read it).
-- Protects: guard.
-- Not in this slice: fixing the mods that the check flags; each gets an upkeep issue in its own project.
-
 ### S568: the host never panics when a call's frame is gone at commit (#822)
 Sketched 2026-12-16 by Deputy Rock; upkeep let in beside the main line by the human (2026-12-16, below). Builder Codex, reviewer Claude; the adversary runs (spec 6: a mod must not end another caller's call).
 Why: `host/src/runtime/async_instance.rs:972` panics with `call frame exists until its commit` under concurrent calls (deliberation S563: 12 concurrent opens, and plain page loads on a busy space). The instance ends and every in-flight call of that mod gets a 422 `trap`.
