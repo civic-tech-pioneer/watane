@@ -39,7 +39,11 @@ The contract Harness enables state observation in its disposable host.
 each item has `key: String` and `awaited_call: String` (the import interface
 without version, followed by its function). A transaction records a warning
 when a key read before an async package call is put without a `state.commit`
-or a fresh get in between. Ordinary hosts do not enable this observation.
+or a fresh get in between. An async package call releases the transaction's
+read snapshot. A subsequent get of an earlier key reads a new snapshot and
+becomes that key's commit baseline; keys not reread retain their original
+baseline and can still conflict. Ordinary hosts do not enable warning
+collection, but use the same fresh-read behavior.
 
 Realises: HOST-F-19, HOST-F-48, HOST-F-56
 

@@ -624,10 +624,14 @@ impl Transaction {
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
         if self.await_warnings.is_some() {
             self.observed_reads.insert(key.to_owned());
-            self.stale_reads.remove(key);
         }
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());
+        }
+        // A package call may let another task commit this key. The first get
+        // afterward starts a fresh snapshot and becomes the commit baseline.
+        if self.stale_reads.remove(key).is_some() {
+            self.reads.remove(key);
         }
         if self.read.is_none() {
             self.read = Some(self.db.begin_read().map_err(CallError::internal)?);
@@ -691,6 +695,12 @@ impl Transaction {
     }
     /// Record the package call after which an earlier read can become stale.
     pub(crate) fn note_awaited_call(&mut self, call: String) {
+        // Release the old read snapshot while preserving the original values
+        // for keys the guest does not reread. A later get can see new commits.
+        self.read = None;
+        for key in self.reads.keys() {
+            self.stale_reads.insert(key.clone(), call.clone());
+        }
         if self.await_warnings.is_some() {
             for key in &self.observed_reads {
                 self.stale_reads.insert(key.clone(), call.clone());
@@ -845,6 +855,32 @@ mod tests {
         after_commit.note_awaited_call("mods:peer/api.tick".into());
         after_commit.put("count".into(), b"1".to_vec()).unwrap();
         assert!(state.take_await_warnings().is_empty());
+    }
+
+    #[test]
+    fn s564_read_after_package_call_uses_new_commit_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let limits = Limits::default();
+        let mut waiting = state.transaction("m", &limits).unwrap();
+        assert_eq!(waiting.get("count").unwrap(), None);
+        waiting.note_awaited_call("mods:peer/api.tick".into());
+
+        let mut concurrent = state.transaction("m", &limits).unwrap();
+        concurrent.put("count".into(), b"2".to_vec()).unwrap();
+        concurrent.commit(&Vec::new, false).unwrap();
+
+        assert_eq!(waiting.get("count").unwrap(), Some(b"2".to_vec()));
+        waiting.put("count".into(), b"3".to_vec()).unwrap();
+        waiting.commit(&Vec::new, false).unwrap();
+        assert_eq!(
+            state
+                .transaction("m", &limits)
+                .unwrap()
+                .get("count")
+                .unwrap(),
+            Some(b"3".to_vec())
+        );
     }
 
     // HOST-F-8: a task may retry after another task commits the value it read.
