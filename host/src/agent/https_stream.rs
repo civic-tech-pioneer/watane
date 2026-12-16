@@ -467,14 +467,9 @@ impl Drop for Unregister<'_> {
     }
 }
 
-/// Test routes (19.9): a name that `https-stream` connects to a local address, and the root that
-/// the TLS of those names chains to.
+// Keep the old internal path while the legacy HTTPS module is removed.
 #[cfg(all(watane_dev_profile, debug_assertions))]
-#[derive(Debug, Clone)]
-pub struct TestNet {
-    pub routes: Vec<(String, std::net::SocketAddr)>,
-    pub root_pem: String,
-}
+pub use super::http::TestNet;
 
 /// Where a connection goes.
 #[derive(Debug, PartialEq)]
@@ -989,48 +984,6 @@ impl Sse {
 }
 
 impl Host {
-    /// The mod's live named hosts and its separate broad HTTP marker for the WASI hook.
-    pub(crate) fn http_grants(&self, local: &crate::LocalName) -> Vec<String> {
-        let mut grants = self.named_http_grants(local);
-        if self
-            .catalog
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .mods
-            .iter()
-            .filter(|m| &m.local == local)
-            .flat_map(|m| m.grants.iter())
-            .any(|g| g.granted && g.grant == watane_pkg::Grant::HttpAny)
-        {
-            grants.push(
-                if self.is_preview() {
-                    super::http::PREVIEW_ANY_MARKER
-                } else {
-                    super::http::ANY_MARKER
-                }
-                .to_owned(),
-            );
-        }
-        grants
-    }
-
-    /// Named-host grants only, used by accounts and legacy HTTPS stream.
-    pub(crate) fn named_http_grants(&self, local: &crate::LocalName) -> Vec<String> {
-        self.catalog
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .mods
-            .iter()
-            .filter(|m| &m.local == local)
-            .flat_map(|m| m.grants.iter())
-            .filter(|g| g.granted)
-            .filter_map(|g| match &g.grant {
-                watane_pkg::Grant::Http { host } => Some(host.as_str().to_owned()),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// Applies a `start` of a committed chain: the stream, and the thread with the connection
     /// (19.6, At apply). The catalog lock is held by the caller, which passes `valid`.
     pub(crate) fn https_start(
@@ -1116,12 +1069,6 @@ impl Host {
         }
     }
 
-    /// An account entry changed (19.4, Lifetime): the live streams that used it end `gone`.
-    pub fn account_changed(&self, account: &Account) {
-        self.hub.end_gone(&self.https.using(account));
-        self.v2_accounts.stop_account(account);
-    }
-
     /// Ends the streams whose consumer lost the `Http` grant of their host (19.2, Ends). Called
     /// after every catalog write.
     pub(crate) fn end_lost_https(&self) {
@@ -1156,15 +1103,6 @@ impl Host {
                 .collect()
         };
         self.hub.end_gone(&lost);
-    }
-
-    /// Tests only (19.9): names that `https-stream` connects to a local address, and a root.
-    #[cfg(all(watane_dev_profile, debug_assertions))]
-    pub fn set_test_net(&self, net: TestNet) {
-        *self
-            .test_net
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it") = Some(net);
     }
 }
 
