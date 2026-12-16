@@ -376,26 +376,6 @@ fn s110_refuses_claude_without_process_group_controls() {
     );
 }
 
-/// `claude-code.start` and `claude-code-shell.start` at the call (19.3): the checks that
-/// need nothing outside, then the request.
-pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
-    match prepare_start(inv, kind, args, false)? {
-        PreparedStart::Refused(value) => Ok(value),
-        PreparedStart::Ready { id, launch, shell } => {
-            let mut log = inv.log();
-            log.push(Effect::ClaudeStart {
-                id: id.clone(),
-                consumer: inv.me(),
-                consumer_gen: inv.package_of(&inv.local),
-                origin: inv.origin.clone(),
-                origin_gen: inv.origin_gen,
-                launch,
-                shell,
-            });
-            Ok(json!({"ok": id}))
-        }
-    }
-}
 pub(crate) enum PreparedStart {
     Refused(Value),
     Ready {
