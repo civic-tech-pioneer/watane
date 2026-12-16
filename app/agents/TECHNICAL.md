@@ -189,8 +189,8 @@ token twice. A refresh the issuer refuses (`invalid_grant`) sets `tokens` to
 longer accepts this sign-in. Sign in again.` until the next sign-in or sign-out, also
 after the app restarts; the call returns `AccountError::NoAccount`. A network error
 keeps the file and fails that call only, with the error `unavailable` (never
-`no-account`, which means no sign-in): the call returns host's `AccountError::Unavailable(<cause>)`, and the host ends that stream `failed("account unavailable: <m>")` (host 19.4).
-A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind of failure (a
+`no-account`, which means no sign-in): the call returns host's `AccountError::Unavailable(<cause>)`, and the pending `accounts.send` future resolves with `failed("account unavailable: <m>")` (host 19.4).
+A mod reads `<cause>` (it is in the future's outcome), so it names only the kind of failure (a
 fixed text such as `network error`, `timeout` or `issuer status 503`): never a token, a response
 body or a header of the token endpoint (RISK).
 
@@ -319,14 +319,12 @@ give-back: a withdrawn consent is not given back, because a consent exists only
 as an answer; the row disappears and the next ask goes to the consent view.
 `consent_withdraw({local, key})` parses `key` with `Consent::parse` and calls
 `Host::withdraw_consent(&LocalName, &Consent)` (host 19.7), which
-ends the streams and closes the handles that depend on it
+ends pending starts and closes the resources that depend on it
 (agentic-harness 8). The consent view of 6 keeps no copy.
 
-> For a mod on `watane:host@0.1.0` the code ends streams. Under
-> `watane:host@0.2.0`, the host's fences end
-> what depends on the consent: a start waiting for it, a `session` or
-> `toolset` resource, and a pipe (`spec/design/S434.md`, The model, item 2).
-> No item reaches a consumer after the withdrawal (HOST-F-68).
+The host's fences end what depends on the consent: a start waiting for it,
+a `session` or `toolset` resource, and a pipe. No item reaches a consumer
+after the withdrawal (HOST-F-68).
 
 **Plan line.** `PlanMod` gains `agents_via: Vec<String>`: the providers (as
 section 4 names them) that a mod's call links reach when that provider holds
@@ -340,10 +338,9 @@ adds one line per provider, after the `uses` lines: `Uses Claude Code through
 `claude-code` and `claude-code-shell` (pkg 5.1). `short` is `text` itself for
 both (no interface name or provider in them). The details switch withdraws and
 gives them back like any grant (`grant_withdraw`, `grant_give`); a withdrawal
-ends the mod's agent streams (host 19.3).
+ends the mod's `session` resources and pending starts (host 19.3).
 
-> For a mod on `watane:host@0.1.0` the code ends the mod's agent streams.
-> Under `watane:host@0.2.0`, a withdrawal ends the mod's `session` resources and pending starts by fences.
+A withdrawal ends the mod's `session` resources and pending starts by fences.
 
 ### 19.3 The `claude` binary setting
 
@@ -476,11 +473,9 @@ N10).
   The notice is sent also when no file existed. A replacement sends the same
   notice after publishing the new key.
 
-  > For a mod on `watane:host@0.1.0` the code ends judge streams. Under
-  > `watane:host@0.2.0` the judge's request leaves through `accounts.send`
-  > with the account `judge` (`spec/design/S434.md` 1.3, section 5); the notice ends the
-  > pending sends of that account by a fence, and the host adds the key only
-  > for the entered origin as today.
+  The judge's request leaves through `accounts.send` with the account `judge`.
+  The notice ends pending sends of that account by a fence, and the host adds
+  the key only for the entered origin.
 - **Uninstalling.** `mod_remove` of a mod that has a key file deletes it before
   it calls `host.remove` (the order of APP-F-11), with the same notice; a
   later mod with the same identity starts with no key. Startup also cleans up
@@ -588,8 +583,7 @@ Scenarios of `tests/it/agent.rs`:
   withdrawing Claude Code, the page still shows the origin and `Remove key`.
   Removing the key then deletes the file and the section disappears.
 - **APP-S-63b Judge key for a declared judge** (APP-F-86). A fixture mod
-  that imports `https-stream` (`watane:host@0.1.0`; under 0.2.0 it
-  sends with `accounts.send`) but no Claude Code interface, with
+  that imports `accounts` but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
   section with empty fields. Two states without `Http` differ: with a kept
   key and `Http` withdrawn, the section stays, shows the origin and `Remove
