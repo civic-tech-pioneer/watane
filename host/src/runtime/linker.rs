@@ -2692,11 +2692,11 @@ fn link_agent_v2(
                                         Ok(ready) => ready,
                                         Err(answer) => return accessor.with(|_store| write_json_result(&ty, results, &answer)),
                                     };
-                                    let answer = if bridge
+                                    let prior = bridge
                                         .calls
-                                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                        >= 32
-                                    {
+                                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                                    eprintln!("S574 toolset call prior={prior}");
+                                    let answer = if prior >= 32 {
                                         bridge
                                             .calls
                                             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
