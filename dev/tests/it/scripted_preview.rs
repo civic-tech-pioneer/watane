@@ -25,7 +25,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 impl Preview {
     fn new() -> Self {
-        Self::with_fixture("https")
+        Self::with_fixture("accounts-v2")
     }
 
     fn with_fixture(fixture_name: &str) -> Self {
@@ -36,13 +36,7 @@ impl Preview {
         copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
         fs::create_dir_all(&tests).unwrap();
-        if fixture_name == "https" {
-            fs::write(
-                tests.join("initial-state.json"),
-                br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
-            )
-            .unwrap();
-        } else if fixture_name == "accounts-v2" {
+        if fixture_name == "accounts-v2" {
             fs::write(
                 tests.join("bad-url.json"),
                 br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
