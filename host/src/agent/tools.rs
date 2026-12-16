@@ -503,7 +503,7 @@ pub(crate) fn direct_call(
                 crate::CallCode::Limit(crate::Limit::CallBuffer) => "limit-call-buffer",
                 crate::CallCode::Limit(crate::Limit::ToolCalls) => "limit-tool-calls",
             };
-            json!({"err": {"refused": code}, "message": error.message})
+            json!({"err": {"refused": code}})
         }
     }
 }
