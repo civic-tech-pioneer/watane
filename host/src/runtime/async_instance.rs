@@ -860,6 +860,12 @@ struct Hook {
     finished: Arc<Mutex<Vec<TaskGroupId>>>,
 }
 
+#[derive(Clone)]
+struct FrameTracker {
+    finished: Arc<Mutex<Vec<TaskGroupId>>>,
+    active: Arc<Mutex<HashSet<TaskGroupId>>>,
+}
+
 fn retire_finished<K: Eq + std::hash::Hash, V>(
     groups: &mut HashMap<K, V>,
     finished: &mut Vec<K>,
@@ -968,8 +974,10 @@ fn drive(
             .expect("relay lock poisoned")
             .advance_maker_epoch(&identity);
         drop(owner);
-        let finished = Arc::new(Mutex::new(Vec::new()));
-        let active = Arc::new(Mutex::new(HashSet::new()));
+        let frames = FrameTracker {
+            finished: Arc::new(Mutex::new(Vec::new())),
+            active: Arc::new(Mutex::new(HashSet::new())),
+        };
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
@@ -978,7 +986,7 @@ fn drive(
         let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
-            finished: Arc::clone(&finished),
+            finished: Arc::clone(&frames.finished),
         });
         let instance = match runtime.block_on(compiled.pre.instantiate_async(&mut store)) {
             Ok(instance) => instance,
@@ -1017,8 +1025,7 @@ fn drive(
                             .insert(call_id, reply);
                         let pending_call = Arc::clone(&pending_wire);
                         let gate = Arc::clone(&sync_gate);
-                        let finished = Arc::clone(&finished);
-                        let active = Arc::clone(&active);
+                        let frames = frames.clone();
                         let host = host
                             .upgrade()
                             .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
@@ -1078,8 +1085,8 @@ fn drive(
                             let outcome = match outcome {
                                 Ok(params) => {
                                     call_one(
-                                        accessor, instance, function, params, *frame, finished,
-                                        active, commit,
+                                        accessor, instance, function, params, *frame, frames,
+                                        commit,
                                     )
                                     .await
                                 }
@@ -1149,8 +1156,7 @@ fn drive(
                             .insert(call_id, reply);
                         let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
-                        let finished = Arc::clone(&finished);
-                        let active = Arc::clone(&active);
+                        let frames = frames.clone();
                         accessor.spawn(async move |accessor| {
                             // A sync export owns the instance from start through its commit.
                             // Async exports can overlap it until their own commit point.
@@ -1160,8 +1166,7 @@ fn drive(
                                 Some(gate.lock().await)
                             };
                             let outcome = call_one(
-                                accessor, instance, function, params, *frame, finished, active,
-                                commit,
+                                accessor, instance, function, params, *frame, frames, commit,
                             )
                             .await;
                             let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
@@ -1296,8 +1301,7 @@ async fn call_one(
     function: Function,
     params: Vec<Val>,
     frame: CallFrame,
-    finished: Arc<Mutex<Vec<TaskGroupId>>>,
-    active: Arc<Mutex<HashSet<TaskGroupId>>>,
+    frames: FrameTracker,
     commit: Commit,
 ) -> Result<AsyncReturn, (CallError, bool)> {
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
@@ -1307,8 +1311,8 @@ async fn call_one(
             // subtasks may outlive task.return and still need that same context.
             retire_finished(
                 &mut store.data_mut().groups,
-                &mut finished.lock().expect("task group lock poisoned"),
-                &active.lock().expect("active call lock poisoned"),
+                &mut frames.finished.lock().expect("task group lock poisoned"),
+                &frames.active.lock().expect("active call lock poisoned"),
             );
             let (_, interface) = instance
                 .get_export(&mut store, None, &function.interface)
@@ -1335,7 +1339,7 @@ async fn call_one(
     accessor.with(|mut store| {
         store.data_mut().groups.insert(group, frame);
     });
-    let _active_call = ActiveCall::new(group, active);
+    let _active_call = ActiveCall::new(group, frames.active);
     let outcome = tokio::select! {
         biased;
         error = refusal.wait() => {
