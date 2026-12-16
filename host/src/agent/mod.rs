@@ -252,12 +252,28 @@ pub(crate) fn timer_ops(
 
 /// What the call knows of a stream: the hub's view, changed by the effects of this chain.
 struct View {
-    consumer: Consumer,
+    consumer: ViewConsumer,
     producer: Producer,
     origin: String,
     handed_off: bool,
     handoffs: u32,
     in_chain: bool,
+}
+
+/// A session owner in a call view. Keep this separate from the page stream
+/// consumer so retiring guest stream sinks cannot change Claude ownership.
+#[derive(Clone, Debug, PartialEq)]
+enum ViewConsumer {
+    Mod(ModRef),
+    Other(Consumer),
+}
+impl From<Consumer> for ViewConsumer {
+    fn from(consumer: Consumer) -> Self {
+        match consumer {
+            Consumer::Mod(owner) => Self::Mod(owner),
+            other => Self::Other(other),
+        }
+    }
 }
 
 impl Invocation {
@@ -322,7 +338,7 @@ impl Invocation {
                 origin,
                 ..
             } if i == id => Some(View {
-                consumer: consumer.clone(),
+                consumer: consumer.clone().into(),
                 producer: Producer::Mod(producer.clone()),
                 origin: origin.clone(),
                 handed_off: false,
@@ -337,7 +353,7 @@ impl Invocation {
                 origin,
                 ..
             } => (i == id).then(|| View {
-                consumer: Consumer::Mod(consumer.clone()),
+                consumer: ViewConsumer::Mod(consumer.clone()),
                 producer: Producer::Host,
                 origin: origin.clone(),
                 handed_off: false,
@@ -350,7 +366,7 @@ impl Invocation {
                 origin,
                 ..
             } if i == id => Some(View {
-                consumer: Consumer::Mod(consumer.clone()),
+                consumer: ViewConsumer::Mod(consumer.clone()),
                 producer: Producer::Host,
                 origin: origin.clone(),
                 handed_off: false,
@@ -364,7 +380,7 @@ impl Invocation {
                 // Shared Claude method checks use this view. The v2 session
                 // itself stays in the direct table, never in the legacy hub.
                 view = Some(View {
-                    consumer: Consumer::Mod(
+                    consumer: ViewConsumer::Mod(
                         bridge.owner.lock().expect("session owner lock").clone(),
                     ),
                     producer: Producer::Host,
@@ -382,7 +398,7 @@ impl Invocation {
                     self.chain.host.hub.info(id)?
                 };
                 view = Some(View {
-                    consumer: info.consumer,
+                    consumer: info.consumer.into(),
                     producer: info.producer,
                     origin: info.origin,
                     handed_off: info.handed_off,
@@ -398,7 +414,7 @@ impl Invocation {
                     return None;
                 }
                 Effect::HandOff { id: i, to, .. } if i == id => {
-                    view.consumer = Consumer::Mod(to.clone());
+                    view.consumer = ViewConsumer::Mod(to.clone());
                     view.handed_off = true;
                     view.handoffs += 1;
                 }

@@ -538,7 +538,7 @@ pub(crate) fn session_call(
     } else {
         host.sessions.get(&id).is_some()
     };
-    if view.consumer != Consumer::Mod(me.clone()) || !session {
+    if view.consumer != super::ViewConsumer::Mod(me.clone()) || !session {
         return err("not-yours");
     }
     let what = match function {
