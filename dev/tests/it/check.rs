@@ -545,7 +545,12 @@ fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
     let deps = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../host/tests/fixtures/mods/accounts-v2/wit/deps");
     for package in [
-        "wasi-cli", "wasi-clocks", "wasi-filesystem", "wasi-http", "wasi-random", "wasi-sockets",
+        "wasi-cli",
+        "wasi-clocks",
+        "wasi-filesystem",
+        "wasi-http",
+        "wasi-random",
+        "wasi-sockets",
     ] {
         let target = m.join("wit/deps").join(package);
         fs::create_dir_all(&target).unwrap();
