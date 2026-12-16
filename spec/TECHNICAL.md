@@ -5,9 +5,7 @@ what each one owns, and what flows between them. The exact interface of a
 subsystem is in its own `TECHNICAL.md`, and only there. Each section names the
 requirements it realises; a subsystem's `TECHNICAL.md` realises the rest.
 
-Two versions of the host interface run side by side, `watane:host@0.1.0` and `@0.2.0`.
-This document states the rule for a 0.2.0 mod; a note "For a 0.1.0 mod" states where a
-0.1.0 mod differs. Both are current. The reasons for the 0.2.0 model are in
+Watane accepts `watane:host@0.2.0` only. The reasons for its async model are in
 `spec/design/S434.md`, a record.
 
 ## 1. Constraints
@@ -33,11 +31,9 @@ Realises: F-QUAL-1, F-QUAL-2 (TC-6, TC-7); the rest is the stack every part reli
   is withdrawn (V5, withdrawal; HOST-F-68); and durable wake-up, the `timers` kept in host state
   with their origin client (F-RUN-16, the origin-client rule). They are specified in section 4
   and in `host/TECHNICAL.md` 6 and 19; `spec/design/S434.md` ("The model") gives the reasons.
-  For a 0.2.0 mod, the rest of the 0.1.0 host streams and requests is in a mod or in the
+  Streams and requests that do not need those three mechanisms are in a mod or in the
   library of F-RUN-16. Three host parts also stay and are not among the three: the accounts, the
   owner checks of sessions and toolsets, and the `claude` launcher.
-  > For a 0.1.0 mod: host streams (host 19.2) and the chain rule of requests (host 19.6) hold
-  > instead of pipes, fences and the timer rule.
 
 ## 2. Subsystems
 
@@ -151,16 +147,14 @@ imports and exports. There is no second list.
 | import `watane:host/claude-code` | `ClaudeCode`: start Claude Code to read and change files in folders the participant chose (W38) |
 | import `watane:host/claude-code-shell` | `ClaudeCodeShell`: also run programs and use the web, inside Claude's sandbox (W38) |
 | import `claude-types`, `claude-session`, `agent-tools`, `timers`; export `timer-sink` | none (W38) |
-| import `watane:host/https-stream`, `streams`; export `stream-sink`, `stream-producer` (0.1.0 only) | none; `https-stream` reaches only the hosts of the mod's `Http` grants (W38) |
 
 The 0.2.0 rows accept `wasi:http@0.3` and `accounts`, and the workflow Call row accepts
 `watane:workflow/workflow@0.1.0` with its named provider.
 
 **Events and collects.** A function of an interface that a mod imports from
-its own package is an **event** when it returns nothing (0.1.0 sync) or
-`result<_, watane:host/refusal@0.2.0.code>` (async model), and a **collect**
-when it returns `list<T>` (0.1.0 sync) or
-`result<list<T>, watane:host/refusal@0.2.0.code>` (async model). Any other
+its own package is an **event** when it returns
+`result<_, watane:host/refusal@0.2.0.code>`, and a **collect**
+when it returns `result<list<T>, watane:host/refusal@0.2.0.code>`. Any other
 result is refused (pkg 4.7). One
 interface may hold both. A subscriber exports the interface and so answers
 both; one subscription grant covers them.

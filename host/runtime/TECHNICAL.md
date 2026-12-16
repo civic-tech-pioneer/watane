@@ -282,97 +282,10 @@ accepted under V5 and spec/LOG O-1.
 
 ### 6.4 Host interfaces and the linker
 
-`wit/host.wit`:
-
-```wit
-package watane:host@0.1.0;
-
-/// Private storage of this mod. The writes of a call become visible to
-/// other calls only when the call succeeds.
-interface state {
-  get: func(key: string) -> option<list<u8>>;
-  put: func(key: string, value: list<u8>);
-  delete: func(key: string);
-}
-
-/// Who made the current call: "page", "agent:<handle>" or "mod:<local name>"
-/// ("host" for the host's own calls).
-interface caller {
-  who: func() -> string;
-  /// the caller's identity: "<publisher>/<slug>", "local/<slug>",
-  /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
-  identity: func() -> string;
-  connection: func() -> option<string>;
-  /// P22: exact approved scope of the active inbound Call; none otherwise.
-  request-scope: func() -> option<string>;
-}
-
-/// P22: live Env grant, filtered process or fixture source (6.15).
-interface env {
-  get: func(name: string) -> option<string>;
-  names: func() -> list<string>;
-}
-
-/// the management of mods (W35). Importing it is the grant
-/// `manage`. Reads and reductions act when the call succeeds; anything
-/// more is a request that the participant decides in the consent view.
-/// A mod is named by its local name.
-interface manage {
-  /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
-  record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
-  record grant-state { grant: grant, granted: bool }
-  enum link-kind { call, subscribe }
-  /// `provider` is the local name of the linked mod; none while unbound.
-  record link { kind: link-kind, %interface: string, provider: option<string>, provider-interface: option<string> }
-  /// Identities: the consumer, the provider that deps.json names, the picked mod.
-  record bind { consumer: string, provider: string, to: string }
-  record mod-info {
-    local: string, identity: string, slug: string, name: string, summary: string,
-    version: string, publisher: option<string>, release: option<string>, origin: option<string>,
-    enabled: bool, has-page: bool, has-logic: bool,
-    grants: list<grant-state>, links: list<link>, binds: list<bind>, error: option<string>,
-  }
-  /// `code`: bad_request, no_mod, not_declared, request_open or refused.
-  record failure { code: string, message: string }
-  variant request-state { pending, approved, denied, failed(string) }
-
-  /// Every installed mod, by local name.
-  mods: func() -> list<mod-info>;
-  /// Make things do less, at once.
-  disable: func(local: string) -> result<_, failure>;
-  withdraw: func(local: string, grant: grant) -> result<_, failure>;
-  close-page: func(local: string) -> result<_, failure>;
-  /// Open or focus the page of a mod. Gives no authority.
-  open-page: func(local: string) -> result<_, failure>;
-  /// Ask the participant. Each returns the id of the request.
-  request-install: func(release: string, link: option<string>) -> result<string, failure>;
-  request-update: func(local: string) -> result<string, failure>;
-  request-enable: func(local: string) -> result<string, failure>;
-  request-grant: func(local: string, grant: grant) -> result<string, failure>;
-  request-remove: func(local: string, delete-data: bool) -> result<string, failure>;
-  /// The state of a request of this mod; none for an unknown id.
-  request: func(id: string) -> option<request-state>;
-}
-```
-
-The agent layer adds the interfaces `streams`, `claude-types`, `claude-code`,
-`claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `agent-access`,
-`timers` and the host-only exports `stream-sink`, `stream-producer` and
-`timer-sink` to this package, written in 19.1; the `grant` variant above
-gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
-
-`delete` is a proposal to spec §4. `manage` is 6.10. It joins the package at `0.1.0`: an interface added to a
-package that mods already copy changes no import of an existing mod,
-and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
-`manage` on a host without it is refused at its plan by pkg (rule
-`import`), so it never half-runs.
-
-> For a 0.2.0 mod, the table below holds; the table above links `watane:host@0.1.0` mods.
+`wit/v0.2.0/host.wit` is the canonical host contract. The linker accepts only its `watane:host@0.2.0` interfaces; pkg and the host refuse an older host interface before any guest call.
 
 **0.2.0 package** (C1). The contract is `watane:host@0.2.0`, a clean
-break. The host accepts components that import `watane:host@0.2.0`, async included, beside
-`0.1.0` (spec 4; pkg 4.7). The interfaces (the WIT of the
+break. The host accepts components that import `watane:host@0.2.0` (spec 4; pkg 4.7). The interfaces (the WIT of the
 agent ones is in 19.1):
 
 | Interface | In 0.2.0 |
@@ -388,49 +301,6 @@ agent ones is in 19.1):
 | `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
 | `agent-access` | `ask` is `async` and returns a `stream<list<u8>>` (19.1) |
 
-The linker of a mod is built once per registry and kept as an
-`InstancePre`. It holds:
-
-| Import | Linked to |
-|---|---|
-| base WASI | `wasmtime_wasi::p2::add_to_linker_sync`, with the empty context of 6.5 |
-| `wasi:http/*` | not linked; pkg refuses it at `Mod::read` |
-| `watane:host/refusal@0.2.0` | empty type-only linker instance; no callable function or grant (19.1) |
-| `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
-| `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
-| agent interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
-| `watane:host/manage` | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
-| `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
-| `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
-| `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
-| `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
-| `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new` for legacy sync, `func_new_async` for a sync WIT function in the async model, `func_new_concurrent` for an async WIT function: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
-| call import | `func_new`: nested call (6.6) |
-
-For a 0.2.0 mod-defined resource in a linked interface, the linker registers
-a run-time host stand-in type for each defining interface and resource name.
-It compares the resource's methods by name and exact signature at the maker's
-link; a mismatch is `no_function`. Resource identity includes the exact
-versioned interface, so a semver-compatible export under another version does
-not bind to the old import.
-
-For 0.2.0, the linker returns a real WIT error from every host-owned import
-that refuses, including a stub, rather than fabricating a success value. The
-`refusal.code` of 19.1 carries the same code the host reports to the task's
-caller. An admitted async `mods:*` nested call or async collect outlet may use a pending import
-(6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
-| in a `Harness`, a call import | `func_new`: the fake |
-
-The link and the grant are not baked into the closure. The closure reads
-authority from the current catalog at every nested call and storage access.
-Event delivery checks current subscriptions. Compiled code stays in the
-chain snapshot. A revoked grant cannot authorize a later host import in
-an already running chain.
-
-> For a 0.2.0 mod, the text below holds; the table above is for a 0.1.0 mod.
-
 **0.2.0 linker** (`spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
 `session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
@@ -440,8 +310,7 @@ import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: the wasmtime probe (`spec/design/A1.md`) shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
 blocked there still holds its instance. The grant checks, the catalog reads at
-every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the table
-above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
+every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the 0.2.0 package table above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller

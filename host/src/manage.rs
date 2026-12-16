@@ -10,7 +10,6 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 use watane_pkg::Grant;
 
-pub(crate) const MANAGE: &str = "watane:host/manage@0.1.0";
 const KEPT: usize = 32;
 
 /// What a manager's successful invoke asks the host to do (6.10).

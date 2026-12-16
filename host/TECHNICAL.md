@@ -7,9 +7,7 @@ capability or of this index. `spec/TECHNICAL.md` sections are cited as "spec §n
 document. Build history, and the questions on where `host` and `spec/` differed, moved to
 [NOTES.md](NOTES.md).
 
-Two versions of the host interface run side by side, `watane:host@0.1.0` and `@0.2.0`. A
-requirement or section states the rule for a 0.1.0 mod; a note "For a 0.2.0 mod" states where a
-0.2.0 mod differs. Both are current.
+The host accepts `watane:host@0.2.0`. A mod naming an older host interface is refused before it runs.
 
 ## 20. Capabilities
 
@@ -103,7 +101,7 @@ target `wasm32-wasip2`.
 | Path | Job |
 |---|---|
 | `build.rs` | selects the Cargo development profile for the scripted OpenAI preview (19.9) |
-| `src/lib.rs` | `Host`, re-exports, `HOST_WIT`, `WATANE_JS`, `DEFAULT_PORT` |
+| `src/lib.rs` | `Host`, re-exports, `ASYNC_HOST_WIT`, `WATANE_JS`, `DEFAULT_PORT` |
 | `src/error.rs` | `HostError`, `CallError`, codes (section 2.2) |
 | `src/home.rs` | home layout, lock, `home.json`, `run.json`, `LocalName`, `default_home` (section 3) |
 | `src/home/scripted_openai.rs` | preview-only loopback settings and TLS root (19.9) |
@@ -127,7 +125,7 @@ target `wasm32-wasip2`.
 | `src/harness.rs` | `Harness` for contract tests (section 2.6) |
 | `src/bin/watane.rs` | the program (section 12.2) |
 | `src/bin/watane/scripted_openai.rs` | development CLI settings and lifetime of the scripted Responses child (19.9) |
-| `wit/host.wit` | the `watane:host` package (section 6.4; 19.1) |
+| `wit/v0.2.0/host.wit` | the `watane:host@0.2.0` package (section 6.4; 19.1) |
 | `src/agent/mod.rs` | the host functions of `streams` and `timers` at the call (19.2, 19.6), the effects of a chain and their application after its commit |
 | `src/agent/streams.rs` | stream table, FIFO per consumer, batches, backpressure, ends (19.2) |
 | `src/agent/claude/` (`launch.rs`, `run.rs`, `control.rs`, `init.rs`, `mod.rs`) and `src/agent/accounts.rs` | launch parsing, flags, the process, stdin and stdout, `initialize` and `init` checks (19.3) |
@@ -150,7 +148,7 @@ View types derive `Clone, Serialize` (and `Deserialize` where noted).
 
 ```rust
 pub use {watane_log, watane_pkg};   // the types of this API (section 17); app needs no direct dependency
-pub const HOST_WIT: &str = include_str!("../wit/host.wit");
+pub const ASYNC_HOST_WIT: &str = include_str!("../wit/v0.2.0/host.wit");
 pub const WATANE_JS: &str = include_str!("watane.js");
 pub const DEFAULT_PORT: u16 = 47341;  // of a participant home (section 12.2)
 
@@ -541,11 +539,11 @@ Realises: – (what host offers the other subsystems)
 | `dist` (through `app`) | `Source::Release { package: Package, entry: Entry }` for `plan`, as `Fetched` gives them; `MissingProvider.release` (a `ReleaseRef`) to fetch; `InstalledMod.release` (a `ReleaseRef`) to compare with updates and withdrawals; `<home>/dist/` and `<home>/log/` reserved (3.1) |
 | `app` | `Confirm::{manage, reduced}`, `ManageRequest`, `RequestId`, `Ask`, `ManageOutcome`, `Reduction`, `Requester::Mod` (12.1); install with `Requester::Mod(by)` for a manager's install and update (6.10) |
 | `app` (W37) | `Confirm::installed`, `Installed` (12.1): one call after each install that wrote the catalog, any requester |
-| `dev` | the manage fakes of 6.10 under the `Fakes` key `watane:host/manage`; `Outcome.manages`, `ManageRecord` (2.6); `HOST_WIT` with `manage` |
-| `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins HOST-S-5); `HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The HOST-S-11 cut lists deferred Harness items. |
+| `dev` | the manage fakes of 6.10 under the `Fakes` key `watane:host/manage`; `Outcome.manages`, `ManageRecord` (2.6); `ASYNC_HOST_WIT` with `manage` |
+| `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins HOST-S-5); `ASYNC_HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The HOST-S-11 cut lists deferred Harness items. |
 | `pkg` | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
 | `app` | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed, profile_manager_leases, end_profile_manager}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
-| `dev` | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; debug-only `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
+| `dev` | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `ASYNC_HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; debug-only `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
 The re-emit pattern for mods of other capabilities (C6 of the collective-stack

@@ -12,19 +12,6 @@ use wasmtime::{AsContextMut, Engine, Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
-/// The imports of step 11 (19.1) that a mod may hold, besides `streams` and `timers`.
-pub(super) const AGENT_IMPORTS: [&str; 10] = [
-    "watane:host/streams@0.1.0",
-    "watane:host/timers@0.1.0",
-    "watane:host/claude-types@0.1.0",
-    "watane:host/claude-code@0.1.0",
-    "watane:host/claude-code-shell@0.1.0",
-    "watane:host/claude-session@0.1.0",
-    "watane:host/https-stream@0.1.0",
-    "watane:host/agent-tools@0.1.0",
-    "watane:host/host-info@0.1.0",
-    "watane:host/agent-access@0.1.0",
-];
 pub(super) const AGENT_IMPORTS_V2: [&str; 7] = [
     "watane:host/claude-types@0.2.0",
     "watane:host/claude-session@0.2.0",
@@ -433,98 +420,13 @@ pub(super) fn linker(
             })
         })?;
         linker.allow_shadowing(false);
-    } else {
-        linker.allow_shadowing(true);
-        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
-        poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
-        let interrupt = Arc::clone(&cx.data().interrupt);
-        let ready = wasmtime_wasi::runtime::in_tokio(async {
-            tokio::select! {
-                result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
-                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
-            }
-        })?;
-        Ok((ready,))
-    })?;
-        poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
-        let interrupt = Arc::clone(&cx.data().interrupt);
-        wasmtime_wasi::runtime::in_tokio(async {
-            tokio::select! {
-                result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
-                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
-            }
-        })?;
-        Ok(())
-    })?;
-        linker.allow_shadowing(false);
     }
-    let mut state = linker.instance("watane:host/state@0.1.0")?;
-    state.func_wrap(
-        "get",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().frame().invocation.storage()?;
-            Ok((ctx.data_mut().frame_mut().state.get(&key)?,))
-        },
-    )?;
-    state.func_wrap(
-        "put",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
-            ctx.data().frame().invocation.storage()?;
-            ctx.data_mut().frame_mut().state.put(key, value)?;
-            Ok(())
-        },
-    )?;
-    state.func_wrap(
-        "delete",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().frame().invocation.storage()?;
-            ctx.data_mut().frame_mut().state.delete(key);
-            Ok(())
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "who",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((preview_caller(ctx.data()).map_or_else(
-                || ctx.data().frame().caller.clone(),
-                |fixture| format!("mod:{}", fixture.caller),
-            ),))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "identity",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((preview_caller(ctx.data()).map_or_else(
-                || ctx.data().frame().identity.clone(),
-                |fixture| format!("local/{}", fixture.caller),
-            ),))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "connection",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((
-                if matches!(
-                    ctx.data().frame().who,
-                    super::call::Who::Caller(crate::Caller::Page)
-                ) {
-                    ctx.data().frame().invocation.chain.connection.clone()
-                } else {
-                    None
-                },
-            ))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "request-scope",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
-    )?;
     let ty = component.component_type();
     // WIT `use refusal.{code}` materializes a type-only component import.
     // It has no host-callable functions, but the linker still needs its name.
     linker.instance("watane:host/refusal@0.2.0")?;
     let v2 = async_model;
-    for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
+    for env_import in ["watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("env is not an interface".into()).into());
@@ -626,12 +528,8 @@ pub(super) fn linker(
             }
         }
     }
-    if !async_model {
-        link_agent(&mut linker, engine, component)?;
-    }
     link_agent_v2(&mut linker, engine, component)?;
     for followed_read_import in [
-        "watane:host/followed-read@0.1.0",
         "watane:host/followed-read@0.2.0",
     ] {
         if let Some(import) = ty.get_import(engine, followed_read_import) {
@@ -719,7 +617,6 @@ pub(super) fn linker(
         }
     }
     for followed_keys_import in [
-        "watane:host/followed-keys@0.1.0",
         "watane:host/followed-keys@0.2.0",
     ] {
         if let Some(import) = ty.get_import(engine, followed_keys_import) {
@@ -781,7 +678,7 @@ pub(super) fn linker(
     }
     link_identity_sign(&mut linker, engine, &ty)?;
     link_picked_folder(&mut linker, engine, &ty)?;
-    for manage_name in [crate::manage::MANAGE, "watane:host/manage@0.2.0"] {
+    for manage_name in ["watane:host/manage@0.2.0"] {
         if m.world().manage
             && let Some(import) = ty.get_import(engine, manage_name)
         {
@@ -2357,116 +2254,6 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
 /// The WIT `stream-error` (19.1), for the typed `streams.push`.
 #[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
 #[component(enum)]
-#[repr(u8)]
-enum PushError {
-    #[component(name = "not-yours")]
-    NotYours,
-    #[component(name = "unknown-stream")]
-    UnknownStream,
-    #[component(name = "full")]
-    Full,
-    #[component(name = "too-large")]
-    TooLarge,
-}
-
-/// `streams` and `timers` (19.2, 19.6) and the stubs of the interfaces that A2 to A4 build.
-fn link_agent(
-    linker: &mut Linker<Ctx>,
-    engine: &Engine,
-    component: &Component,
-) -> wasmtime::Result<()> {
-    let ty = component.component_type();
-    for name in AGENT_IMPORTS {
-        let Some(import) = ty.get_import(engine, name) else {
-            continue;
-        };
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal(format!("{name} is not an interface")).into());
-        };
-        let short = name
-            .trim_start_matches("watane:host/")
-            .trim_end_matches("@0.1.0")
-            .to_owned();
-        let mut interface = linker.instance(name)?;
-        if short == "streams" {
-            // A typed function avoids lifting a 4 MiB `list<u8>` into one `Val` per byte.
-            interface.func_wrap(
-                "push",
-                |ctx: wasmtime::StoreContextMut<'_, Ctx>, (id, body): (String, Vec<u8>)| {
-                    let invocation = ctx.data().frame().invocation.clone();
-                    Ok((match crate::agent::push(&invocation, &id, body) {
-                        Ok(()) => Ok(()),
-                        Err(crate::agent::streams::StreamError::NotYours) => {
-                            Err(PushError::NotYours)
-                        }
-                        Err(crate::agent::streams::StreamError::UnknownStream) => {
-                            Err(PushError::UnknownStream)
-                        }
-                        Err(crate::agent::streams::StreamError::Full) => Err(PushError::Full),
-                        Err(crate::agent::streams::StreamError::TooLarge) => {
-                            Err(PushError::TooLarge)
-                        }
-                    },))
-                },
-            )?;
-        }
-        for (function, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_))
-                || (short == "streams" && function == "push")
-            {
-                continue;
-            }
-            let (short, function_name) = (short.clone(), function.to_owned());
-            interface.func_new(function, move |ctx, ty, values, results| {
-                let invocation = ctx.data().frame().invocation.clone();
-                let value = match short.as_str() {
-                    "streams" | "timers" | "claude-session" | "agent-tools" | "https-stream"
-                    | "agent-access" => {
-                        let who = ctx.data().frame().who.clone();
-                        crate::agent::call(&invocation, &who, &short, &function_name, values)?
-                    }
-                    "host-info" => {
-                        // The harness fake returns 1 (19.1).
-                        let host = &invocation.chain.host;
-                        serde_json::json!(if invocation.chain.fakes.is_some() {
-                            1
-                        } else {
-                            host.generation
-                        })
-                    }
-                    "claude-code" | "claude-code-shell" => {
-                        let grant = if short == "claude-code" {
-                            watane_pkg::Grant::ClaudeCode
-                        } else {
-                            watane_pkg::Grant::ClaudeCodeShell
-                        };
-                        invocation.granted(&grant, &short)?;
-                        let who = ctx.data().frame().who.clone();
-                        crate::agent::call(&invocation, &who, &short, &function_name, values)?
-                    }
-                    other => {
-                        // An interface with no function of the host: a clear error at the call.
-                        return Err(CallError::internal(format!(
-                            "watane:host/{other}.{function_name} is not available in this host yet"
-                        ))
-                        .into());
-                    }
-                };
-                for (ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&ty, &value, "$").map_err(|error| {
-                        CallError::new(
-                            crate::CallCode::Trap,
-                            format!("watane:host/{short}.{function_name}: {error}"),
-                        )
-                    })?;
-                }
-                Ok(())
-            })?;
-        }
-    }
-    Ok(())
-}
-
 /// The first 0.2.0 agent resource: a Claude session keeps its host-side state
 /// across the instance's calls, and its source is read as component handles.
 fn link_agent_v2(
@@ -3176,7 +2963,6 @@ fn link_identity_sign(
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
     for identity_sign_import in [
-        "watane:host/identity-sign@0.1.0",
         "watane:host/identity-sign@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, identity_sign_import) else {
@@ -3384,7 +3170,6 @@ fn link_picked_folder(
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
     for folder_import in [
-        "watane:host/picked-folder@0.1.0",
         "watane:host/picked-folder@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, folder_import) else {

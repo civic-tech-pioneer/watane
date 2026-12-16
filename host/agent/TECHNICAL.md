@@ -17,11 +17,8 @@ from agentic-harness `design/TECHNICAL.md` and cited "(agentic-harness
 TECHNICAL n)". The human's answers there are cited `(N<n>)`. Where the request rule of 19.6
 parts from the source's, it is because the host commits each invoke on its own.
 
-> For a 0.2.0 mod, the 0.2.0 notes of this section hold; the text below is the rule for a 0.1.0 mod.
-
-**0.2.0 in this section** (C3 to C5, C9). The agent surface moves to the
-component model's own forms. Host streams (19.2) and `https-stream` (19.4) go,
-with the chain rule, "durable first" and the effect log (19.6). Sessions and
+**The agent surface** (C3 to C5, C9) uses the
+component model's own forms. Sessions and
 toolsets are host resources, with the owner checks of today (19.1). A granted
 host is reached with `wasi:http@0.3`, an account with `accounts.send` (19.4).
 Outside effects happen when a call makes them, as in any program. The
@@ -63,10 +60,8 @@ mod ends every stream and closes every handle whose origin client it is
 
 ### 19.1 Interfaces
 
-All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
-6.4 (the package version stays `0.1.0`, as for `manage`).
-
-> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section; the async `timer-sink.fired`, `state.commit` and explicit refusal errors are in 6.4, 6.7 and 7.
+The host interfaces are `watane:host/<name>@0.2.0` in `wit/v0.2.0/host.wit`.
+The WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section; the async `timer-sink.fired`, `state.commit` and explicit refusal errors are in 6.4, 6.7 and 7.
 
 **Provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
 interface has no grant. Its WIT in `host/wit/v0.2.0/host.wit` is:

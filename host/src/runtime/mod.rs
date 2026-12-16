@@ -736,6 +736,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
+        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
+            return Err(invalid(format!(
+                "{name} is no longer accepted; move to watane:host@0.2.0"
+            )));
+        }
         let base = name
             .parse::<watane_pkg::InterfaceName>()
             .ok()
@@ -773,7 +778,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         let allowed = base
             || p3_base
             || p3_http
-            || name == "watane:host/caller@0.1.0"
             || name == "watane:host/caller@0.2.0"
             || (name == "watane:host/refusal@0.2.0"
                 && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
@@ -784,30 +788,24 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || (name == "watane:host/state@0.2.0" && m.world().storage)
             || (matches!(
                 name,
-                "watane:host/followed-keys@0.1.0" | "watane:host/followed-keys@0.2.0"
+                "watane:host/followed-keys@0.2.0"
             ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
             || (matches!(
                 name,
-                "watane:host/followed-read@0.1.0" | "watane:host/followed-read@0.2.0"
+                "watane:host/followed-read@0.2.0"
             ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
-            || (matches!(name, "watane:host/env@0.1.0" | "watane:host/env@0.2.0")
+            || (name == "watane:host/env@0.2.0"
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
             || (matches!(
                 name,
-                "watane:host/picked-folder@0.1.0" | "watane:host/picked-folder@0.2.0"
+                "watane:host/picked-folder@0.2.0"
             ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
             || (matches!(
                 name,
-                "watane:host/identity-sign@0.1.0" | "watane:host/identity-sign@0.2.0"
+                "watane:host/identity-sign@0.2.0"
             ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
-            || (linker::AGENT_IMPORTS.contains(&name)
-                && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
-                && (name != "watane:host/claude-code@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
-                && (name != "watane:host/claude-code-shell@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
             || (linker::AGENT_IMPORTS_V2.contains(&name)
                 && (name != "watane:host/accounts@0.2.0" || m.world().http)
                 && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")
@@ -815,8 +813,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
                 && (name != "watane:host/claude-code-shell@0.2.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
-            || (name == "watane:host/state@0.1.0" && m.world().storage)
-            || (name == crate::manage::MANAGE && m.world().manage)
             || m.world()
                 .events
                 .iter()
@@ -827,6 +823,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         }
     }
     for (name, _) in ty.exports(engine) {
+        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
+            return Err(invalid(format!(
+                "{name} is no longer accepted; move to watane:host@0.2.0"
+            )));
+        }
         if !m
             .world()
             .exports
