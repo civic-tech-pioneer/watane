@@ -2,6 +2,7 @@ package mods:toolc@0.1.0;
 interface api {
   open: async func(toolsets: list<string>) -> string;
   touch: func() -> u32;
+  attempted: async func() -> bool;
 }
 world toolc {
   import watane:host/agent-tools@0.2.0;

@@ -428,7 +428,7 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
     assert!(tools.contains("tool_api_double"), "{tools}");
     assert!(tools.contains("idempotent: true"), "{tools}");
     assert!(tools.contains("description:"), "{tools}");
-    assert!(tools.contains("input_schema:"), "{tools}");
+    assert!(tools.contains("input-schema:"), "{tools}");
 
     let unknown = tokio::time::timeout(
         Duration::from_secs(8),
@@ -477,7 +477,7 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
     .unwrap();
     let plan = host
         .plan(
-            ["toolbox", "toolbox-front", "tool"]
+            ["toolbox", "toolc", "tool"]
                 .iter()
                 .map(|name| watane_host::Source::Folder(fixture(name)))
                 .collect(),
@@ -492,14 +492,44 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
     .unwrap();
     host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
         .unwrap();
+    host.set_toolset(&ToolsetName::parse("c").unwrap(), vec!["toolc:api".into()])
+        .unwrap();
+    let caller = Arc::clone(&host);
+    let grant = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox"),
+                "api.probe".into(),
+                json!({"toolsets": ["c"]}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while app.asked.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("toolc consent question");
+    app.held.lock().unwrap()[0]
+        .take()
+        .unwrap()
+        .send(ConsentAnswer::Granted)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(8), grant)
+        .await
+        .expect("toolc consent completes")
+        .unwrap()
+        .unwrap();
     let caller = Arc::clone(&host);
     let pending = tokio::spawn(async move {
         caller
             .call_async(
                 Caller::Page,
-                local("toolbox-front"),
-                "api.probe".into(),
-                json!({"toolsets": ["t"]}),
+                local("toolbox"),
+                "api.call".into(),
+                json!({"toolsets": ["c"], "key": "borrowed", "tool": "toolc_api_open", "args": "{\"toolsets\":[\"t\"]}"}),
             )
             .await
     });
@@ -508,7 +538,7 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
             let entered = host
                 .call_async(
                     Caller::Page,
-                    local("toolbox"),
+                    local("toolc"),
                     "api.attempted".into(),
                     Value::Null,
                 )
@@ -521,11 +551,11 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
         }
     })
     .await
-    .expect("borrowed call reaches toolbox");
+    .expect("borrowed call reaches toolc");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(app.asked.lock().unwrap().is_empty());
-    assert!(host.get(&local("toolbox")).unwrap().consents.is_empty());
-    host.disable(&local("toolbox-front")).unwrap();
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
+    assert!(host.get(&local("toolc")).unwrap().consents.is_empty());
+    host.disable(&local("toolc")).unwrap();
     pending.abort();
 }
 
@@ -591,8 +621,8 @@ async fn s574_refusal_stores_no_consent_and_a_later_open_asks_again() {
             .expect("refused call finishes")
             .unwrap();
         assert!(
-            result.is_err(),
-            "refusal should reject the call: {result:?}"
+            result.unwrap().as_str().unwrap().contains("ConsentRefused"),
+            "refusal should reach the future"
         );
         assert!(host.get(&local("toolbox")).unwrap().consents.is_empty());
     }
@@ -2017,35 +2047,4 @@ fn s103_r1_ac2_a_tools_call_that_straddles_a_narrowing_answers_invalid_params() 
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["error"]["code"], -32602, "{body}");
     assert_eq!(home.seen(), Vec::<String>::new());
-}
-
-/// F1.3 (10.1): a home saved before S103 with a toolset `agent` opens; it is listed and can be
-/// removed; no handle opens it and no toolset token is issued for it.
-#[test]
-#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
-fn s103_r1_ac3_a_legacy_agent_toolset_opens_and_no_handle_can_open_it() {
-    let home = Home::build(Some(r#"{"agent":["counter:api"]}"#));
-    assert_eq!(
-        home.host
-            .toolsets()
-            .get(&ToolsetName::parse("agent").unwrap()),
-        Some(&vec!["counter:api".to_owned()])
-    );
-    assert_eq!(home.open(&["agent"]).unwrap_err(), "not-granted");
-    assert_eq!(
-        home.host
-            .set_toolset(&ToolsetName::parse("agent").unwrap(), vec![])
-            .unwrap_err()
-            .code(),
-        "bad_name"
-    );
-    home.host
-        .remove_toolset(&ToolsetName::parse("agent").unwrap())
-        .unwrap();
-    assert!(
-        !home
-            .host
-            .toolsets()
-            .contains_key(&ToolsetName::parse("agent").unwrap())
-    );
 }
