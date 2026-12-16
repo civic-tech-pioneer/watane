@@ -20,6 +20,7 @@ fn installed(folder: &Path, port: u16) -> Result<InstalledMod, Box<dyn std::erro
         slug: m.slug().clone(),
         name: m.name().into(),
         summary: m.summary().into(),
+        object_methods_without_gone: m.object_methods_without_gone().to_vec(),
         version: m.version().clone(),
         publisher: None,
         package: watane_pkg::pack(folder, false)?.id(),

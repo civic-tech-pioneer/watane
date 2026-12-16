@@ -703,6 +703,10 @@ impl Mod {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
+    /// Methods on linked objects that cannot report a disappeared maker.
+    pub fn object_methods_without_gone(&self) -> &[String] {
+        &self.contract.object_methods_without_gone
+    }
     pub fn slug(&self) -> &Slug {
         &self.contract.slug
     }

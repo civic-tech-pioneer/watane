@@ -958,11 +958,23 @@ impl Host {
                 });
             }
         }
-        let installed = self
-            .catalog
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .commit(self.home(), plan, withhold, self.is_preview())?;
+        let (installed, drains) = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let installed = catalog.commit(self.home(), plan, withhold, self.is_preview())?;
+            let mut relay = self
+                .async_instances
+                .relay()
+                .lock()
+                .expect("relay lock poisoned");
+            let drains = updated
+                .iter()
+                .map(|(identity, _)| relay.withdraw_maker(identity))
+                .collect::<Vec<_>>();
+            (installed, drains)
+        };
+        for drain in drains {
+            drain.wait();
+        }
         for local in &revived {
             if let Some(identity) = self.get(local).map(|m| m.identity) {
                 self.call_interrupts
@@ -1073,20 +1085,36 @@ impl Host {
         Ok(())
     }
     pub fn disable(&self, local: &LocalName) -> Result<(), HostError> {
-        let identity = self.get(local).map(|m| m.identity);
-        self.change_mod(local, |m| {
+        let (identity, drain) = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let mut next = catalog.clone();
+            let m = next
+                .mods
+                .iter_mut()
+                .find(|m| &m.local == local)
+                .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
             m.enabled = false;
-            Ok(())
-        })?;
+            let identity = m.identity.clone();
+            next.save(self.home())?;
+            *catalog = next;
+            let drain = self
+                .async_instances
+                .relay()
+                .lock()
+                .expect("relay lock poisoned")
+                .withdraw_maker(&identity);
+            (Some(identity), drain)
+        };
         if let Some(identity) = identity {
             self.interrupt_calls(&identity);
             self.hub.end_mod(&identity);
         }
+        drain.wait();
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
         Ok(())
     }
-    fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
+    pub(crate) fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
         Arc::clone(
             self.call_interrupts
                 .lock()
@@ -1098,6 +1126,10 @@ impl Host {
     fn interrupt_calls(&self, identity: &str) {
         self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
+        // An already-enabled mod can have a newer host token than its live actor.
+        self.async_instances.interrupt(identity);
+        // Wake a spinning guest before the actor join waits for it to exit.
+        self.engine.increment_epoch();
         self.async_instances.stop(identity);
         let lock = self
             .call_locks
@@ -1108,9 +1140,8 @@ impl Host {
         if let Some(lock) = lock {
             lock.wake();
         }
-        // There is no ticker: an epoch advances only for a person's disable or remove.
-        // Stores of other mods continue from their deadline callback.
-        self.engine.increment_epoch();
+        // There is no ticker: stores of other mods continue from their
+        // deadline callback after this disable or remove epoch advance.
     }
     fn set_grant(
         &self,
@@ -1118,27 +1149,50 @@ impl Host {
         grant: &watane_pkg::Grant,
         granted: bool,
     ) -> Result<(), HostError> {
-        self.change_catalog(|next| {
-            let m = next
+        let drain = {
+            let mut catalog = self.catalog.lock().expect("catalog lock poisoned");
+            let mut next = catalog.clone();
+            let origin_identity = next
                 .mods
-                .iter_mut()
+                .iter()
                 .find(|m| &m.local == local)
-                .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
-            let state = m
-                .grants
-                .iter_mut()
-                .find(|g| &g.grant == grant)
-                .ok_or_else(|| HostError::NotDeclared {
-                    local: local.clone(),
-                    grant: grant.clone(),
-                })?;
-            state.granted = granted;
-            // A mod that became a manager reaches no agent until a new consent (4.4, S68).
-            if granted && *grant == watane_pkg::Grant::Manage {
-                next.drop_toolset_names(local);
+                .map(|m| m.identity.clone());
+            {
+                let m = next
+                    .mods
+                    .iter_mut()
+                    .find(|m| &m.local == local)
+                    .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
+                let state = m
+                    .grants
+                    .iter_mut()
+                    .find(|g| &g.grant == grant)
+                    .ok_or_else(|| HostError::NotDeclared {
+                        local: local.clone(),
+                        grant: grant.clone(),
+                    })?;
+                state.granted = granted;
+                // A mod that became a manager reaches no agent until a new consent (4.4, S68).
+                if granted && *grant == watane_pkg::Grant::Manage {
+                    next.drop_toolset_names(local);
+                }
             }
-            Ok(())
-        })?;
+            next.save(self.home())?;
+            *catalog = next;
+            match (granted, origin_identity, grant) {
+                (false, Some(identity), watane_pkg::Grant::Call { interface, .. }) => Some(
+                    self.async_instances
+                        .relay()
+                        .lock()
+                        .expect("relay lock poisoned")
+                        .withdraw_origin(&identity, interface),
+                ),
+                _ => None,
+            }
+        };
+        if let Some(drain) = drain {
+            drain.wait();
+        }
         if !granted && let watane_pkg::Grant::Call { interface, .. } = grant {
             self.fence_async_pipes(local, interface);
         }
@@ -1236,6 +1290,7 @@ impl Host {
         // this order). The catalog lock is kept until the data is deleted, so a plan that sees
         // the new generation never finds the data (4.2 step 6, 4.4).
         let mut held = None;
+        let mut maker_drain = None;
         let mut change = || -> Result<(), HostError> {
             let mut catalog = self
                 .catalog
@@ -1272,6 +1327,13 @@ impl Host {
             next.relink(self.home(), self.is_preview())?;
             next.save_removed(self.home())?;
             *catalog = next;
+            maker_drain = Some(
+                self.async_instances
+                    .relay()
+                    .lock()
+                    .expect("relay lock poisoned")
+                    .withdraw_maker(&identity),
+            );
             held = Some(catalog);
             Ok(())
         };
@@ -1283,6 +1345,9 @@ impl Host {
             Ok(())
         };
         drop(held);
+        if let Some(drain) = maker_drain {
+            drain.wait();
+        }
         // What protects authority runs first and does not depend on the folder: the streams
         // end, the timers that carry the removed mod are rewritten (4.4, 19.6). A failure is
         // reported at the end; the folder goes last.

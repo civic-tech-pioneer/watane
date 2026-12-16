@@ -1,5 +1,6 @@
 //! One long-lived component instance and task-group context per mod (TECHNICAL 6.5, 6.6).
 
+use super::relay::{Relay, Wire};
 use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
 use std::collections::HashMap;
@@ -29,6 +30,12 @@ impl Drop for CancelOnDrop {
 /// A returned value is passed on only after its task's writes have committed.
 pub(super) struct AsyncReturn {
     pub values: Vec<Val>,
+    pub timer_requested: bool,
+}
+
+/// A nested result that contains only store-independent wire values.
+pub(super) struct WireReturn {
+    pub values: Vec<Wire>,
     pub timer_requested: bool,
 }
 
@@ -328,6 +335,13 @@ enum Command {
         commit: Commit,
         reply: tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>,
     },
+    CallWire {
+        function: Function,
+        params: Vec<Wire>,
+        frame: Box<CallFrame>,
+        commit: Commit,
+        reply: tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>,
+    },
     Stream {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<ByteStream, CallError>>,
@@ -348,22 +362,31 @@ enum Command {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<(), CallError>>,
     },
+    DropObject {
+        epoch: u64,
+        handle: wasmtime::component::ResourceAny,
+        reply: std::sync::mpsc::SyncSender<()>,
+    },
     Stop,
 }
 type PendingCalls =
     Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>>>;
+type PendingWireCalls =
+    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>>;
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
 #[derive(Debug, Default)]
 pub(crate) struct AsyncInstances {
     actors: Mutex<HashMap<String, Actor>>,
+    relay: Arc<Mutex<Relay>>,
 }
 
 #[derive(Debug)]
 struct Actor {
     sender: tokio::sync::mpsc::UnboundedSender<Command>,
     interrupt: Arc<CallInterrupt>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl Actor {
@@ -373,12 +396,160 @@ impl Actor {
         // the actor waits for that guest call to finish.
         self.interrupt.stop();
         let _ = self.sender.send(Command::Stop);
+        let _ = self.thread.join();
     }
 }
 
 impl AsyncInstances {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn relay(&self) -> &Arc<Mutex<Relay>> {
+        &self.relay
+    }
+
+    pub(super) fn drop_object(
+        &self,
+        maker: &str,
+        epoch: u64,
+        handle: wasmtime::component::ResourceAny,
+    ) {
+        let (reply, completed) = std::sync::mpsc::sync_channel(0);
+        let sender = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(maker)
+            .map(|actor| actor.sender.clone());
+        // Never hold the actor-map or relay lock while waiting: the maker may
+        // need either to finish the destructor or to end its store.
+        if let Some(sender) = sender
+            && sender
+                .send(Command::DropObject {
+                    epoch,
+                    handle,
+                    reply,
+                })
+                .is_ok()
+        {
+            // A stale epoch, stopped actor, or failed store closes the
+            // channel. Destruction in a live store signals completion.
+            let _ = completed.recv();
+        }
+    }
+
+    /// Store teardown must not wait for guest code in another mod. The maker's
+    /// actor processes this drop in FIFO order with its later commands.
+    fn post_drop_object(&self, maker: &str, epoch: u64, handle: wasmtime::component::ResourceAny) {
+        let sender = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(maker)
+            .map(|actor| actor.sender.clone());
+        if let Some(sender) = sender {
+            let (reply, _completed) = std::sync::mpsc::sync_channel(0);
+            let _ = sender.send(Command::DropObject {
+                epoch,
+                handle,
+                reply,
+            });
+        }
+    }
+
+    /// Only a caller that has already built a fenced nested CallFrame may use
+    /// this entry. Resource arguments are lowered by the maker actor.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the first call starts a mod's actor"
+    )]
+    pub(super) async fn invoke_wire(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: String,
+        interrupt: Arc<CallInterrupt>,
+        function: Function,
+        params: Vec<Wire>,
+        frame: CallFrame,
+        commit: Commit,
+    ) -> Result<WireReturn, CallError> {
+        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let (reply, result) = tokio::sync::oneshot::channel();
+        let sender = match self.actor_sender(engine, compiled, limits, &identity, interrupt, host) {
+            Ok(sender) => sender,
+            Err(error) => {
+                self.discard_wire(params);
+                return Err(error);
+            }
+        };
+        if let Err(failed) = sender.send(Command::CallWire {
+            function,
+            params,
+            frame: Box::new(frame),
+            commit,
+            reply,
+        }) {
+            if let Command::CallWire { params, .. } = failed.0 {
+                self.discard_wire(params);
+            }
+            return Err(Self::ended());
+        }
+        result.await.map_err(|_| Self::ended())?
+    }
+
+    fn discard_wire(&self, params: Vec<Wire>) {
+        let drops = self
+            .relay
+            .lock()
+            .expect("relay lock poisoned")
+            .discard_wire(params);
+        for (maker, epoch, handle) in drops {
+            self.drop_object(&maker, epoch, handle);
+        }
+    }
+
+    fn actor_sender(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: &str,
+        interrupt: Arc<CallInterrupt>,
+        host: std::sync::Weak<Host>,
+    ) -> Result<tokio::sync::mpsc::UnboundedSender<Command>, CallError> {
+        let mut actors = self.actors.lock().expect("async actor map lock poisoned");
+        match actors.entry(identity.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.get().sender.clone()),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+                let actor_identity = identity.to_owned();
+                let actor_interrupt = Arc::clone(&interrupt);
+                let thread = std::thread::Builder::new()
+                    .name("watane-async-mod".into())
+                    .stack_size(16 << 20)
+                    .spawn(move || {
+                        drive(
+                            engine,
+                            compiled,
+                            limits,
+                            interrupt,
+                            host,
+                            actor_identity,
+                            receiver,
+                        )
+                    })
+                    .map_err(CallError::internal)?;
+                entry.insert(Actor {
+                    sender: sender.clone(),
+                    interrupt: actor_interrupt,
+                    thread,
+                });
+                Ok(sender)
+            }
+        }
     }
 
     #[expect(
@@ -485,7 +656,7 @@ impl AsyncInstances {
                     let actor_interrupt = Arc::clone(&interrupt);
                     let actor_host = std::sync::Weak::<Host>::clone(&host);
                     let actor_identity = identity.clone();
-                    std::thread::Builder::new()
+                    let thread = std::thread::Builder::new()
                         .name("watane-async-mod".into())
                         .stack_size(16 << 20)
                         .spawn(move || {
@@ -503,6 +674,7 @@ impl AsyncInstances {
                     entry.insert(Actor {
                         sender: sender.clone(),
                         interrupt: Arc::clone(&interrupt),
+                        thread,
                     });
                     sender
                 }
@@ -644,13 +816,24 @@ impl AsyncInstances {
     }
 
     pub(crate) fn stop(&self, identity: &str) {
-        if let Some(actor) = self
+        let actor = self
             .actors
             .lock()
             .expect("async actor map lock poisoned")
-            .remove(identity)
-        {
+            .remove(identity);
+        if let Some(actor) = actor {
             actor.stop();
+        }
+    }
+    pub(crate) fn interrupt(&self, identity: &str) {
+        let interrupt = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(identity)
+            .map(|actor| Arc::clone(&actor.interrupt));
+        if let Some(interrupt) = interrupt {
+            interrupt.stop();
         }
     }
     pub(crate) fn stop_all(&self) {
@@ -716,11 +899,21 @@ fn drive(
     // instantiate a fresh one for the next command in this same actor.
     while !interrupt.load() && !commands.is_closed() {
         let mut store = linker::async_store(&engine, &limits, Arc::clone(&interrupt));
+        store.data_mut().host = std::sync::Weak::clone(&host);
+        let Some(owner) = host.upgrade() else { break };
+        let store_epoch = owner
+            .async_instances
+            .relay()
+            .lock()
+            .expect("relay lock poisoned")
+            .advance_maker_epoch(&identity);
+        drop(owner);
         let finished = Arc::new(Mutex::new(Vec::new()));
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
         let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
+        let pending_wire: PendingWireCalls = Arc::new(Mutex::new(HashMap::new()));
         let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
@@ -734,6 +927,150 @@ fn drive(
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
             while let Some(command) = commands.recv().await {
                 match command {
+                    Command::DropObject {
+                        epoch,
+                        handle,
+                        reply,
+                    } => {
+                        if epoch != store_epoch {
+                            continue;
+                        }
+                        accessor.spawn(async move |accessor| {
+                            let _ = handle.resource_drop_concurrent(accessor).await;
+                            let _ = reply.send(());
+                            Ok(())
+                        })?;
+                    }
+                    Command::CallWire {
+                        function,
+                        params,
+                        frame,
+                        commit,
+                        reply,
+                    } => {
+                        let call_id = next_call;
+                        next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        pending_wire
+                            .lock()
+                            .expect("pending wire lock poisoned")
+                            .insert(call_id, reply);
+                        let pending_call = Arc::clone(&pending_wire);
+                        let gate = Arc::clone(&sync_gate);
+                        let finished = Arc::clone(&finished);
+                        let host = host
+                            .upgrade()
+                            .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
+                        let relay = Arc::clone(host.async_instances.relay());
+                        let maker = identity.clone();
+                        let origin = if function.name.starts_with("[method]") {
+                            params.first().and_then(|receiver| {
+                                relay
+                                    .lock()
+                                    .expect("relay lock poisoned")
+                                    .method_maker(receiver)
+                                    .ok()
+                                    .and_then(|(_, _, origin)| origin)
+                            })
+                        } else {
+                            frame
+                                .invocation
+                                .via
+                                .clone()
+                                .map(|via| (frame.identity.clone(), via))
+                        };
+                        let exports: Vec<_> = accessor.with(|mut store| {
+                            compiled
+                                .resource_exports
+                                .iter()
+                                .filter_map(|(_, resource)| {
+                                    let (interface, name) = resource.rsplit_once('.')?;
+                                    let parent =
+                                        instance.get_export_index(&mut store, None, interface)?;
+                                    let index = instance.get_export_index(
+                                        &mut store,
+                                        Some(&parent),
+                                        name,
+                                    )?;
+                                    let ty = instance.get_resource(&mut store, index)?;
+                                    let payload = relay
+                                        .lock()
+                                        .expect("relay lock poisoned")
+                                        .payload(resource);
+                                    Some((ty, payload))
+                                })
+                                .collect()
+                        });
+                        accessor.spawn(async move |accessor| {
+                            let _sync = if function.ty.async_() {
+                                None
+                            } else {
+                                Some(gate.lock().await)
+                            };
+                            let outcome = accessor.with(|mut store| {
+                                let mut relay = relay.lock().expect("relay lock poisoned");
+                                params
+                                    .into_iter()
+                                    .map(|value| relay.lower_value(&mut store, &maker, value))
+                                    .collect::<wasmtime::Result<Vec<_>>>()
+                            });
+                            let outcome = match outcome {
+                                Ok(params) => {
+                                    call_one(
+                                        accessor, instance, function, params, *frame, finished,
+                                        commit,
+                                    )
+                                    .await
+                                }
+                                Err(error) => Err((CallError::internal(error), false)),
+                            };
+                            let outcome = match outcome {
+                                Ok(returned) => accessor
+                                    .with(|mut store| {
+                                        let mut relay = relay.lock().expect("relay lock poisoned");
+                                        returned
+                                            .values
+                                            .into_iter()
+                                            .map(|value| {
+                                                relay
+                                                    .lift_value(&mut store, &maker, value, &exports)
+                                            })
+                                            .collect::<wasmtime::Result<Vec<_>>>()
+                                            .map(|values| {
+                                                if let Some(origin) = &origin {
+                                                    for value in &values {
+                                                        relay.record_origin(value, origin);
+                                                    }
+                                                }
+                                                WireReturn {
+                                                    values,
+                                                    timer_requested: returned.timer_requested,
+                                                }
+                                            })
+                                            .map_err(CallError::internal)
+                                    })
+                                    .map_err(|error| (error, false)),
+                                Err(error) => Err(error),
+                            };
+                            let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
+                            let message = outcome
+                                .as_ref()
+                                .err()
+                                .map(|(error, _)| error.message.clone());
+                            if let Some(reply) = pending_call
+                                .lock()
+                                .expect("pending wire lock poisoned")
+                                .remove(&call_id)
+                            {
+                                let _ = reply.send(outcome.map_err(|(error, _)| error));
+                            }
+                            if trapped {
+                                return Err(wasmtime::Error::msg(
+                                    message.unwrap_or_else(|| "guest trapped".into()),
+                                ));
+                            }
+                            Ok(())
+                        })?;
+                    }
                     Command::Stop => break,
                     Command::Call {
                         function,
@@ -837,6 +1174,7 @@ fn drive(
             Ok(Ok(())) => {
                 // Stop also drops the guest's owned resources. A kept session has
                 // no Wasmtime destructor on store teardown, so end it explicitly.
+                close_relay_hands(&host, &identity, store_epoch);
                 close_owned_v2(&host, &identity);
                 return;
             }
@@ -845,6 +1183,16 @@ fn drive(
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
         }
+        for (_, reply) in pending_wire
+            .lock()
+            .expect("pending wire lock poisoned")
+            .drain()
+        {
+            let _ = reply.send(Err(error.clone()));
+        }
+        // Hands are scoped to this store epoch, so a caller that retries after
+        // the trap cannot have its new store's hands removed here.
+        close_relay_hands(&host, &identity, store_epoch);
         close_owned_v2(&host, &identity);
         // The poisoned store is gone. The next command starts a new instance.
     }
@@ -862,6 +1210,19 @@ fn close_owned_v2(host: &std::sync::Weak<Host>, identity: &str) {
         if let Some(bridge) = host.v2_toolsets.remove(rep) {
             host.close_handle(&bridge.id);
         }
+    }
+}
+
+fn close_relay_hands(host: &std::sync::Weak<Host>, identity: &str, epoch: u64) {
+    let Some(host) = host.upgrade() else { return };
+    let drops = host
+        .async_instances
+        .relay()
+        .lock()
+        .expect("relay lock poisoned")
+        .release_holder(identity, epoch);
+    for (maker, epoch, handle) in drops {
+        host.async_instances.post_drop_object(&maker, epoch, handle);
     }
 }
 

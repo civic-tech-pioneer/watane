@@ -280,6 +280,8 @@ pub struct PlanMod {
     pub replaces: Option<String>, // the installed version that this replaces
     pub grants: Vec<GrantLine>,
     pub uses: Vec<String>, // providers, as {provider} of section 4
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_methods_without_gone: Vec<String>,
     pub origin: Option<String>,
     #[serde(default)]
     pub binds: Vec<String>,

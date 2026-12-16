@@ -1,0 +1,9 @@
+package mods:s524-sink@0.1.0;
+interface api {
+  use mods:s524-maker/api@0.1.0.{counter};
+  take: async func(counter: counter) -> u32;
+}
+world s524-sink {
+  import mods:s524-maker/api@0.1.0;
+  export api;
+}

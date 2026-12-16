@@ -1,0 +1,6 @@
+package mods:s524-observer@0.1.0;
+interface api {
+  entered: async func();
+  count: async func() -> u32;
+}
+world s524-observer { export api; }

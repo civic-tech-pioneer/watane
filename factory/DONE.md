@@ -1025,3 +1025,31 @@ Sketched 2026-12-15 by Deputy Rock: the watane upkeep lane, in `dev` only, besid
 - Constraints: each issue's own text is its check. An item already fixed on `main` is closed with the commit that fixed it. Behaviour outside these texts and checks stays as it is. The watane flakes stay out (they wait for a failing run with diagnostics).
 - Protects: *polish* (#798 #799 #800), *core* (#690). PR body: `Fixes` for each issue fully done, `Refs` for one done in part.
 - Done 2026-12-15 (PR #809, merged by Deputy Rock; builder Codex, reviewer Claude, 2 rounds: r1 3/7, r2 0/4, plus one CI round F0.ci (macOS/Windows temp path); ~2.2 h in flight). A maker running watane-dev test, add or serve gets a link-check fix that names the right folder and works: a stale provider is rebuilt, a never-fired outlet points at the provider's code, a renamed function names both repairs, and two same-slug folders are named instead of failing as internal.
+
+### S524: objects that mods define cross between mods (main line)
+Placed 2026-12-14 by Deputy Rock from `spec/design/objects/SLICES.md` slice 1 (watane#742, 11516c11); the rule is spec/TECHNICAL.md 4, "Objects across links" (F-RUN-17, F-RUN-18, F-INST-17). No human gate: the human decided the rule, the trap fallback with an install warning, and that holding an object is the authority (spec/LOG.md 2026-12-13). The adversary runs (spec 6, Broker and Objects rows).
+Builder Codex, reviewer Claude; the adversary runs (spec 6, Broker and Objects rows).
+
+1. Mod A returns an object it defines (a counter fixture); mod B, granted A's interface, calls its
+   methods; each call runs in A's store and its answer reaches B (relay probe O1).
+2. B passes the object to C in a nested call; B's old handle then fails, and C's calls reach A
+   without a grant of C's own to A (O2, F-RUN-5).
+3. The participant withdraws B's grant to A, or disables A: calls in flight end, no call reaches A
+   after it, and the next call on a `result<_, E>` method with a `gone` case gets `gone` (O4, O3).
+4. With A removed, a method whose result has no `gone` case traps the holder's instance; its next
+   call starts a new instance (F-RUN-18). pkg lists such methods at `Mod::read`, and the plan
+   shows the warning for the mods that hand out or receive them (F-INST-17).
+5. A holder whose imported method signature differs from the maker's export is refused at link
+   (`no_function`), including an object nested in a record or list.
+6. Dropping the last stand-in runs A's destructor; a drop after A is gone does not trap.
+- Touches: `host/src/runtime/linker.rs` (stand-in types, the forwarding closure), a new relay
+  module beside `async_instance.rs`, the fence of host 6.6 step 6; `pkg` 4.7 (admission of
+  resource shapes, the no-`gone` list); the plan in `app` (warning text); `host/TECHNICAL.md` 6.6
+  steps 4 to 6 and the section 6 rows of host; `pkg/TECHNICAL.md` 4.7; `app/TECHNICAL.md` where
+  the plan's warnings are listed. Interfaces changed: none of watane's own WIT.
+- Constraints: an object never outlives a restart; `toolset` still never crosses; `session` keeps
+  its one hand-off; streams stay bytes only. Cost measured by the probe: about 15 µs a relayed call.
+- Reference: `probes/objects/relay/` (a working relay on Wasmtime 51.0.1, no Rust type for the
+  object).
+- Beside S521 (PR #771), which edits `host/TECHNICAL.md` 9.2: edit `host/TECHNICAL.md` only in the slice's last task, after #771 merges and main is merged in; no other file is shared.
+- Done 2026-12-16 (PR #775; builder Codex, reviewer Claude, 4 rounds: r3 and r4 approve). Mod-defined objects cross links as stand-ins in their maker's store; withdrawal and maker loss fence admitted calls; checked methods answer `gone`, others trap the holder; pkg lists methods without `gone` and the install plan warns. Limits recorded: R1/R3.1 (a wait on the maker's destructor), R3.3 (teardown-drop leaks, probe in S525), R4.1 (#795), and R2 (an object passed as a parameter has no grant origin; the human, 2026-12-16: record it, no universal fence; trust levels go to the vision as a proposal). Polish #796 #797. Merged main's capability spec split into the branch's host, app and pkg spec edits on 2026-12-16.

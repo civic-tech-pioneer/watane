@@ -1,0 +1,852 @@
+//! Store-local object handles and recursive wire values for mod links (TECHNICAL 6.6).
+//!
+//! The actor owns its store. Routing and withdrawal admission are added at the
+//! actor boundary; this module only converts values while that store is entered.
+
+use super::Ctx;
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use wasmtime::AsContextMut;
+use wasmtime::component::{ResourceAny, ResourceDynamic, ResourceType, Val};
+
+/// A value that can cross stores. ResourceAny itself is never sent as a value.
+#[derive(Debug)]
+pub(crate) enum Wire {
+    Plain(Val),
+    Object {
+        entry: u64,
+        generation: u64,
+        own: bool,
+        borrowed_hand: Option<u32>,
+    },
+    List(Vec<Self>),
+    Tuple(Vec<Self>),
+    Record(Vec<(String, Self)>),
+    Variant(String, Option<Box<Self>>),
+    Option(Option<Box<Self>>),
+    Result(Result<Option<Box<Self>>, Option<Box<Self>>>),
+}
+
+#[derive(Debug)]
+struct Entry {
+    maker: String,
+    origin: Option<ObjectOrigin>,
+    handle: ResourceAny,
+    payload: u32,
+    generation: u64,
+    store_epoch: u64,
+    flights: Arc<Flights>,
+}
+
+#[derive(Debug, Default)]
+struct Flights {
+    count: Mutex<usize>,
+    drained: Condvar,
+}
+
+/// Held from admission until the maker result has been lowered in the holder.
+pub(crate) struct MethodFlight(Arc<Flights>);
+
+impl Drop for MethodFlight {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock().expect("relay flight lock poisoned");
+        *count -= 1;
+        if *count == 0 {
+            self.0.drained.notify_all();
+        }
+    }
+}
+
+pub(crate) struct Drain(Vec<Arc<Flights>>);
+
+impl Drain {
+    pub(crate) fn wait(self) {
+        for flights in self.0 {
+            let mut count = flights.count.lock().expect("relay flight lock poisoned");
+            while *count != 0 {
+                count = flights
+                    .drained
+                    .wait(count)
+                    .expect("relay flight lock poisoned");
+            }
+        }
+    }
+}
+
+type ObjectOrigin = (String, watane_pkg::InterfaceName);
+type MethodMaker = (String, u64, Option<ObjectOrigin>);
+
+#[derive(Clone, Debug)]
+struct Hand {
+    entry: u64,
+    generation: u64,
+    holder: String,
+    holder_epoch: u64,
+}
+
+/// The caller must fence and drain calls before changing an entry's generation.
+#[derive(Debug, Default)]
+pub(crate) struct Relay {
+    entries: HashMap<u64, Entry>,
+    call_flights: HashMap<(ObjectOrigin, String), Arc<Flights>>,
+    hands: HashMap<u32, Hand>,
+    next_entry: u64,
+    next_hand: u32,
+    maker_epochs: HashMap<String, u64>,
+}
+
+impl Relay {
+    /// Admission is serialized with grant changes by the caller's catalog lock.
+    pub(crate) fn admit_call(&mut self, origin: ObjectOrigin, maker: String) -> MethodFlight {
+        let flights = self.call_flights.entry((origin, maker)).or_default();
+        *flights.count.lock().expect("relay flight lock poisoned") += 1;
+        MethodFlight(Arc::clone(flights))
+    }
+    pub(crate) fn maker_epoch(&self, maker: &str) -> u64 {
+        *self.maker_epochs.get(maker).unwrap_or(&0)
+    }
+    /// Resolve a method receiver from the host's hand table, never from a guest field.
+    pub(crate) fn method_maker(&self, receiver: &Wire) -> wasmtime::Result<MethodMaker> {
+        let Wire::Object {
+            entry, generation, ..
+        } = receiver
+        else {
+            wasmtime::bail!("method has no relay receiver");
+        };
+        let entry = self
+            .entries
+            .get(entry)
+            .ok_or_else(|| wasmtime::Error::msg("relay method receiver is gone"))?;
+        if entry.generation != *generation {
+            wasmtime::bail!("relay method receiver was withdrawn");
+        }
+        Ok((entry.maker.clone(), entry.store_epoch, entry.origin.clone()))
+    }
+    pub(crate) fn admit_method(&mut self, receiver: &Wire) -> wasmtime::Result<MethodFlight> {
+        let Wire::Object {
+            entry, generation, ..
+        } = receiver
+        else {
+            wasmtime::bail!("method has no relay receiver");
+        };
+        let saved = self
+            .entries
+            .get(entry)
+            .ok_or_else(|| wasmtime::Error::msg("relay method receiver is gone"))?;
+        if saved.generation != *generation {
+            wasmtime::bail!("relay method receiver was withdrawn");
+        }
+        *saved
+            .flights
+            .count
+            .lock()
+            .expect("relay flight lock poisoned") += 1;
+        Ok(MethodFlight(Arc::clone(&saved.flights)))
+    }
+    /// Called after the catalog withdrawal is published. Admission holds the
+    /// catalog lock, so no new flight can enter while these generations change.
+    pub(crate) fn withdraw_origin(
+        &mut self,
+        identity: &str,
+        interface: &watane_pkg::InterfaceName,
+    ) -> Drain {
+        let mut flights = Vec::new();
+        for entry in self.entries.values_mut() {
+            if entry
+                .origin
+                .as_ref()
+                .is_some_and(|origin| origin.0 == identity && &origin.1 == interface)
+            {
+                entry.generation = entry
+                    .generation
+                    .checked_add(1)
+                    .expect("relay generation overflow");
+                flights.push(Arc::clone(&entry.flights));
+            }
+        }
+        self.call_flights.retain(|(origin, _), in_flight| {
+            if origin.0 == identity && &origin.1 == interface {
+                flights.push(Arc::clone(in_flight));
+                false
+            } else {
+                true
+            }
+        });
+        Drain(flights)
+    }
+    /// Fence every object made by this identity while admission is excluded by
+    /// the catalog lock. The caller waits on the returned drain after unlocking.
+    pub(crate) fn withdraw_maker(&mut self, maker: &str) -> Drain {
+        let mut flights = Vec::new();
+        self.call_flights.retain(|(_, target), in_flight| {
+            if target == maker {
+                flights.push(Arc::clone(in_flight));
+                false
+            } else {
+                true
+            }
+        });
+        for entry in self
+            .entries
+            .values_mut()
+            .filter(|entry| entry.maker == maker)
+        {
+            entry.generation = entry
+                .generation
+                .checked_add(1)
+                .expect("relay generation overflow");
+            flights.push(Arc::clone(&entry.flights));
+        }
+        Drain(flights)
+    }
+    pub(crate) fn record_origin(
+        &mut self,
+        value: &Wire,
+        origin: &(String, watane_pkg::InterfaceName),
+    ) {
+        match value {
+            Wire::Object { entry, .. } => {
+                if let Some(saved) = self.entries.get_mut(entry)
+                    && saved.origin.is_none()
+                {
+                    saved.origin = Some(origin.clone());
+                }
+            }
+            Wire::List(values) | Wire::Tuple(values) => {
+                for value in values {
+                    self.record_origin(value, origin);
+                }
+            }
+            Wire::Record(fields) => {
+                for (_, value) in fields {
+                    self.record_origin(value, origin);
+                }
+            }
+            Wire::Variant(_, Some(value)) | Wire::Option(Some(value)) => {
+                self.record_origin(value, origin)
+            }
+            Wire::Result(Ok(Some(value)) | Err(Some(value))) => self.record_origin(value, origin),
+            _ => {}
+        }
+    }
+    pub(crate) fn advance_maker_epoch(&mut self, maker: &str) -> u64 {
+        let epoch = self.maker_epochs.entry(maker.to_owned()).or_default();
+        *epoch = epoch.checked_add(1).expect("maker epoch overflow");
+        let epoch = *epoch;
+        self.entries.retain(|_, entry| entry.maker != maker);
+        epoch
+    }
+    /// One dynamic type per defining interface and resource name. The maker
+    /// cannot be known when the holder's linker is constructed.
+    pub(crate) fn payload(&mut self, resource: &str) -> u32 {
+        static PAYLOADS: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
+        let mut payloads = PAYLOADS.lock().expect("relay payload lock poisoned");
+        let next = u32::try_from(payloads.len() + 1).expect("relay payload overflow");
+        *payloads.entry(resource.to_owned()).or_insert(next)
+    }
+
+    pub(crate) fn dynamic_type(&mut self, resource: &str) -> ResourceType {
+        ResourceType::host_dynamic(self.payload(resource))
+    }
+
+    /// Remove one stand-in. The returned owned handle must be dropped in its
+    /// maker's actor; dropping it in the holder's store would be invalid.
+    pub(crate) fn standin_dropped(&mut self, rep: u32) -> Option<(String, u64, ResourceAny)> {
+        let hand = self.hands.remove(&rep)?;
+        if self.hands.values().any(|other| other.entry == hand.entry) {
+            return None;
+        }
+        let entry = self.entries.remove(&hand.entry)?;
+        Some((entry.maker, entry.store_epoch, entry.handle))
+    }
+
+    /// Store teardown does not invoke host-resource destructors. Release its
+    /// hands explicitly before the next instance of this holder starts.
+    pub(crate) fn release_holder(
+        &mut self,
+        holder: &str,
+        epoch: u64,
+    ) -> Vec<(String, u64, ResourceAny)> {
+        let reps: Vec<_> = self
+            .hands
+            .iter()
+            .filter_map(|(rep, hand)| {
+                (hand.holder == holder && hand.holder_epoch == epoch).then_some(*rep)
+            })
+            .collect();
+        reps.into_iter()
+            .filter_map(|rep| self.standin_dropped(rep))
+            .collect()
+    }
+
+    /// A failed send never gives the destination actor a chance to lower
+    /// moved owns. Reclaim entries whose source hands were already lifted.
+    pub(crate) fn discard_wire(&mut self, values: Vec<Wire>) -> Vec<(String, u64, ResourceAny)> {
+        let mut drops = Vec::new();
+        for value in values {
+            match value {
+                Wire::Object {
+                    entry, own: true, ..
+                } => {
+                    if !self.hands.values().any(|hand| hand.entry == entry)
+                        && let Some(saved) = self.entries.remove(&entry)
+                    {
+                        drops.push((saved.maker, saved.store_epoch, saved.handle));
+                    }
+                }
+                Wire::List(values) | Wire::Tuple(values) => drops.extend(self.discard_wire(values)),
+                Wire::Record(fields) => {
+                    drops.extend(self.discard_wire(fields.into_iter().map(|(_, v)| v).collect()))
+                }
+                Wire::Variant(_, Some(value)) | Wire::Option(Some(value)) => {
+                    drops.extend(self.discard_wire(vec![*value]))
+                }
+                Wire::Result(Ok(Some(value)) | Err(Some(value))) => {
+                    drops.extend(self.discard_wire(vec![*value]))
+                }
+                _ => {}
+            }
+        }
+        drops
+    }
+
+    fn lift_resource(
+        &mut self,
+        mut store: impl AsContextMut<Data = Ctx>,
+        holder: &str,
+        resource: ResourceAny,
+        exports: &[(ResourceType, u32)],
+    ) -> wasmtime::Result<Wire> {
+        if let Some((_, payload)) = exports.iter().find(|(ty, _)| *ty == resource.ty()) {
+            if !resource.owned() {
+                wasmtime::bail!("cannot move a borrowed maker resource");
+            }
+            self.next_entry = self
+                .next_entry
+                .checked_add(1)
+                .expect("relay entry overflow");
+            let entry = self.next_entry;
+            self.entries.insert(
+                entry,
+                Entry {
+                    maker: holder.to_owned(),
+                    origin: None,
+                    handle: resource,
+                    payload: *payload,
+                    generation: 0,
+                    store_epoch: *self.maker_epochs.get(holder).unwrap_or(&0),
+                    flights: Arc::default(),
+                },
+            );
+            return Ok(Wire::Object {
+                entry,
+                generation: 0,
+                own: true,
+                borrowed_hand: None,
+            });
+        }
+        let dynamic =
+            ResourceDynamic::try_from_resource_any(resource, &mut store).map_err(|error| {
+                wasmtime::Error::msg(format!(
+                    "relay source resource {:?} differs from maker exports {:?}: {error}",
+                    resource.ty(),
+                    exports
+                ))
+            })?;
+        let rep = dynamic.rep();
+        let hand = if dynamic.owned() {
+            self.hands.remove(&rep)
+        } else {
+            self.hands.get(&rep).cloned()
+        }
+        .ok_or_else(|| wasmtime::Error::msg("unknown relay stand-in"))?;
+        Ok(Wire::Object {
+            entry: hand.entry,
+            generation: hand.generation,
+            own: dynamic.owned(),
+            borrowed_hand: (!dynamic.owned()).then_some(rep),
+        })
+    }
+
+    /// Lift each nested object before leaving the source actor's store.
+    pub(crate) fn lift_value(
+        &mut self,
+        mut store: impl AsContextMut<Data = Ctx>,
+        holder: &str,
+        value: Val,
+        exports: &[(ResourceType, u32)],
+    ) -> wasmtime::Result<Wire> {
+        let mut store = store.as_context_mut();
+        Ok(match value {
+            Val::Resource(resource) => self.lift_resource(&mut store, holder, resource, exports)?,
+            Val::List(values) => Wire::List(
+                values
+                    .into_iter()
+                    .map(|v| self.lift_value(&mut store, holder, v, exports))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Val::Tuple(values) => Wire::Tuple(
+                values
+                    .into_iter()
+                    .map(|v| self.lift_value(&mut store, holder, v, exports))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Val::Record(fields) => Wire::Record(
+                fields
+                    .into_iter()
+                    .map(|(name, v)| Ok((name, self.lift_value(&mut store, holder, v, exports)?)))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Val::Variant(name, value) => Wire::Variant(
+                name,
+                value
+                    .map(|v| {
+                        self.lift_value(&mut store, holder, *v, exports)
+                            .map(Box::new)
+                    })
+                    .transpose()?,
+            ),
+            Val::Option(value) => Wire::Option(
+                value
+                    .map(|v| {
+                        self.lift_value(&mut store, holder, *v, exports)
+                            .map(Box::new)
+                    })
+                    .transpose()?,
+            ),
+            Val::Result(value) => Wire::Result(match value {
+                Ok(v) => Ok(v
+                    .map(|v| {
+                        self.lift_value(&mut store, holder, *v, exports)
+                            .map(Box::new)
+                    })
+                    .transpose()?),
+                Err(v) => Err(v
+                    .map(|v| {
+                        self.lift_value(&mut store, holder, *v, exports)
+                            .map(Box::new)
+                    })
+                    .transpose()?),
+            }),
+            plain => Wire::Plain(plain),
+        })
+    }
+
+    /// Lower into the destination actor. Returning home reuses the real handle.
+    pub(crate) fn lower_value(
+        &mut self,
+        mut store: impl AsContextMut<Data = Ctx>,
+        holder: &str,
+        value: Wire,
+    ) -> wasmtime::Result<Val> {
+        let mut store = store.as_context_mut();
+        Ok(match value {
+            Wire::Object {
+                entry,
+                generation,
+                own,
+                borrowed_hand,
+            } => {
+                let saved = self
+                    .entries
+                    .get(&entry)
+                    .ok_or_else(|| wasmtime::Error::msg("relay object is gone"))?;
+                if saved.generation != generation {
+                    wasmtime::bail!("relay object was withdrawn");
+                }
+                if saved.maker == holder {
+                    let handle = saved.handle;
+                    if own {
+                        self.entries.remove(&entry);
+                    }
+                    Val::Resource(handle)
+                } else {
+                    let payload = saved.payload;
+                    let dynamic = if own {
+                        self.next_hand =
+                            self.next_hand.checked_add(1).expect("relay hand overflow");
+                        let rep = self.next_hand;
+                        self.hands.insert(
+                            rep,
+                            Hand {
+                                entry,
+                                generation,
+                                holder: holder.to_owned(),
+                                holder_epoch: self.maker_epoch(holder),
+                            },
+                        );
+                        ResourceDynamic::new_own(rep, payload)
+                    } else {
+                        let rep = borrowed_hand.ok_or_else(|| {
+                            wasmtime::Error::msg("borrowed relay object lacks a source hand")
+                        })?;
+                        ResourceDynamic::new_borrow(rep, payload)
+                    };
+                    Val::Resource(dynamic.try_into_resource_any(&mut store)?)
+                }
+            }
+            Wire::List(values) => Val::List(
+                values
+                    .into_iter()
+                    .map(|v| self.lower_value(&mut store, holder, v))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Wire::Tuple(values) => Val::Tuple(
+                values
+                    .into_iter()
+                    .map(|v| self.lower_value(&mut store, holder, v))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Wire::Record(fields) => Val::Record(
+                fields
+                    .into_iter()
+                    .map(|(name, v)| Ok((name, self.lower_value(&mut store, holder, v)?)))
+                    .collect::<wasmtime::Result<_>>()?,
+            ),
+            Wire::Variant(name, value) => Val::Variant(
+                name,
+                value
+                    .map(|v| self.lower_value(&mut store, holder, *v).map(Box::new))
+                    .transpose()?,
+            ),
+            Wire::Option(value) => Val::Option(
+                value
+                    .map(|v| self.lower_value(&mut store, holder, *v).map(Box::new))
+                    .transpose()?,
+            ),
+            Wire::Result(value) => Val::Result(match value {
+                Ok(v) => Ok(v
+                    .map(|v| self.lower_value(&mut store, holder, *v).map(Box::new))
+                    .transpose()?),
+                Err(v) => Err(v
+                    .map(|v| self.lower_value(&mut store, holder, *v).map(Box::new))
+                    .transpose()?),
+            }),
+            Wire::Plain(plain) => plain,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> wasmtime::Store<Ctx> {
+        super::super::linker::async_store(
+            &super::super::engine().unwrap(),
+            &super::super::limits::Limits::default(),
+            std::sync::Arc::new(crate::CallInterrupt::new()),
+        )
+    }
+
+    #[test]
+    fn s524_nested_plain_values_round_trip() {
+        let mut relay = Relay::default();
+        let mut store = store();
+        let value = Val::Record(vec![(
+            "choice".into(),
+            Val::Variant(
+                "some".into(),
+                Some(Box::new(Val::Tuple(vec![
+                    Val::List(vec![Val::Option(Some(Box::new(Val::U32(7))))]),
+                    Val::Result(Err(Some(Box::new(Val::String("gone".into()))))),
+                ]))),
+            ),
+        )]);
+        let expected = format!("{value:?}");
+        let wire = relay.lift_value(&mut store, "maker", value, &[]).unwrap();
+        let lowered = relay.lower_value(&mut store, "holder", wire).unwrap();
+        assert_eq!(format!("{lowered:?}"), expected);
+    }
+
+    #[test]
+    fn s524_object_moves_through_holder_and_back_home() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        assert_eq!(
+            relay.dynamic_type("mods:counter/api@0.1.0.counter"),
+            ResourceType::host_dynamic(payload)
+        );
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let standin = relay.lower_value(&mut holder, "holder", wire).unwrap();
+        let forwarded = relay
+            .lift_value(&mut holder, "holder", standin, &[])
+            .unwrap();
+        let returned = relay.lower_value(&mut maker, "maker", forwarded).unwrap();
+        let Val::Resource(returned) = returned else {
+            panic!("real handle")
+        };
+        assert_eq!(
+            ResourceDynamic::try_from_resource_any(returned, &mut maker)
+                .unwrap()
+                .rep(),
+            7
+        );
+        assert!(relay.entries.is_empty());
+        assert!(relay.hands.is_empty());
+    }
+
+    #[test]
+    fn s524_holder_lends_object_to_third_mod_for_one_call() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let mut third = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(owned) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in")
+        };
+        let rep = ResourceDynamic::try_from_resource_any(owned, &mut holder)
+            .unwrap()
+            .rep();
+        let borrowed = ResourceDynamic::new_borrow(rep, payload)
+            .try_into_resource_any(&mut holder)
+            .unwrap();
+        let wire = relay
+            .lift_value(&mut holder, "holder", Val::Resource(borrowed), &[])
+            .unwrap();
+        let Val::Resource(lent) = relay.lower_value(&mut third, "third", wire).unwrap() else {
+            panic!("borrowed stand-in")
+        };
+        let dynamic = ResourceDynamic::try_from_resource_any(lent, &mut third).unwrap();
+        assert!(!dynamic.owned());
+        assert_eq!(dynamic.rep(), rep);
+        assert_eq!(relay.hands.len(), 1);
+        assert_eq!(relay.entries.len(), 1);
+    }
+
+    #[test]
+    fn s524_borrow_returned_home_keeps_owned_entry() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(9, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(owned) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in")
+        };
+        let rep = ResourceDynamic::try_from_resource_any(owned, &mut holder)
+            .unwrap()
+            .rep();
+        let borrowed = ResourceDynamic::new_borrow(rep, payload)
+            .try_into_resource_any(&mut holder)
+            .unwrap();
+        let wire = relay
+            .lift_value(&mut holder, "holder", Val::Resource(borrowed), &[])
+            .unwrap();
+        let Val::Resource(back) = relay.lower_value(&mut maker, "maker", wire).unwrap() else {
+            panic!("real handle")
+        };
+        assert!(back.owned());
+        assert_eq!(relay.entries.len(), 1);
+        assert_eq!(relay.hands.len(), 1);
+        assert_eq!(
+            ResourceDynamic::try_from_resource_any(back, &mut maker)
+                .unwrap()
+                .rep(),
+            9
+        );
+    }
+
+    #[test]
+    fn s524_withdraw_drains_admitted_object_creation() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let interface: watane_pkg::InterfaceName = "mods:counter/api@0.1.0".parse().unwrap();
+        let origin = (String::from("holder"), interface.clone());
+        let flight = relay.admit_call(origin.clone(), String::from("maker"));
+        let drain = relay.withdraw_origin(&origin.0, &interface);
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(20)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+        let next_flight = relay.admit_call(origin, String::from("maker"));
+        let maker_drain = relay.withdraw_maker("maker");
+        let (maker_tx, maker_rx) = mpsc::channel();
+        let maker_waiter = std::thread::spawn(move || {
+            maker_drain.wait();
+            maker_tx.send(()).unwrap();
+        });
+        assert!(maker_rx.recv_timeout(Duration::from_millis(20)).is_err());
+        drop(next_flight);
+        maker_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        maker_waiter.join().unwrap();
+    }
+
+    #[test]
+    fn s524_withdraw_waits_for_admitted_method() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let interface: watane_pkg::InterfaceName = "mods:counter/api@0.1.0".parse().unwrap();
+        relay.record_origin(&wire, &(String::from("holder"), interface.clone()));
+        let flight = relay.admit_method(&wire).unwrap();
+        let drain = relay.withdraw_origin("holder", &interface);
+        assert!(relay.admit_method(&wire).is_err());
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
+        started_rx.recv().unwrap();
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn s524_maker_fence_waits_and_refuses_new_methods() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let flight = relay.admit_method(&wire).unwrap();
+        let drain = relay.withdraw_maker("maker");
+        assert!(relay.admit_method(&wire).is_err());
+        relay.method_maker(&wire).unwrap_err();
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            drain.wait();
+            done_tx.send(()).unwrap();
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        drop(flight);
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        waiter.join().unwrap();
+    }
+
+    #[test]
+    fn s524_payload_is_stable_across_linkers_and_makers() {
+        let name = "mods:counter/api@0.1.0.counter";
+        let other = "mods:other/api@0.1.0.counter";
+        let mut first = Relay::default();
+        let mut second = Relay::default();
+        assert_eq!(first.dynamic_type(name), second.dynamic_type(name));
+        assert_ne!(first.dynamic_type(name), second.dynamic_type(other));
+    }
+
+    #[test]
+    fn s524_last_standin_drop_returns_maker_handle_once() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(standin) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in expected");
+        };
+        let rep = ResourceDynamic::try_from_resource_any(standin, &mut holder)
+            .unwrap()
+            .rep();
+        let (maker_name, epoch, handle) = relay.standin_dropped(rep).unwrap();
+        assert_eq!(maker_name, "maker");
+        assert_eq!(epoch, 0);
+        assert_eq!(handle.ty(), ResourceType::host_dynamic(payload));
+        assert!(relay.standin_dropped(rep).is_none());
+    }
+
+    #[test]
+    fn s524_replacement_store_forgets_old_standins() {
+        let mut relay = Relay::default();
+        let mut maker = store();
+        let mut holder = store();
+        assert_eq!(relay.advance_maker_epoch("maker"), 1);
+        let payload = relay.payload("mods:counter/api@0.1.0.counter");
+        let real = ResourceDynamic::new_own(7, payload)
+            .try_into_resource_any(&mut maker)
+            .unwrap();
+        let wire = relay
+            .lift_value(
+                &mut maker,
+                "maker",
+                Val::Resource(real),
+                &[(ResourceType::host_dynamic(payload), payload)],
+            )
+            .unwrap();
+        let Val::Resource(standin) = relay.lower_value(&mut holder, "holder", wire).unwrap() else {
+            panic!("stand-in expected");
+        };
+        let rep = ResourceDynamic::try_from_resource_any(standin, &mut holder)
+            .unwrap()
+            .rep();
+        assert_eq!(relay.advance_maker_epoch("maker"), 2);
+        assert!(relay.standin_dropped(rep).is_none());
+    }
+}

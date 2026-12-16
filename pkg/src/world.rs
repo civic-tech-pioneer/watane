@@ -36,6 +36,7 @@ pub(crate) struct Contract {
     pub nested_calls: bool,
     pub providers: BTreeMap<Slug, ProviderWorld>,
     pub own_package_copy: bool,
+    pub object_methods_without_gone: Vec<String>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ProviderWorld {
@@ -455,6 +456,34 @@ fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     }
 }
 
+fn gone_error(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth >= 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => gone_error(resolve, *inner, depth + 1),
+        TypeDefKind::Enum(e) => e.cases.iter().any(|case| case.name == "gone"),
+        TypeDefKind::Variant(v) => v
+            .cases
+            .iter()
+            .any(|case| case.name == "gone" && case.ty.is_none()),
+        _ => false,
+    }
+}
+
+fn method_reports_gone(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth >= 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => method_reports_gone(resolve, *inner, depth + 1),
+        TypeDefKind::Result(result) => result.err.is_some_and(|err| gone_error(resolve, err, 0)),
+        _ => false,
+    }
+}
+
 fn scan_signature(
     resolve: &Resolve,
     ty: Type,
@@ -598,6 +627,15 @@ fn validate_mod_interface(
                 continue;
             }
         }
+        if shape.guest_resource && shape.async_value {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: an object link holds no future or stream"),
+            );
+            continue;
+        }
         if plain_payload.is_some()
             && (shape.async_value || shape.host_resource || shape.guest_resource)
         {
@@ -622,13 +660,6 @@ fn validate_mod_interface(
                 rule,
                 "wit/world.wit",
                 format!("{label}: a toolset never crosses a link"),
-            );
-        } else if shape.guest_resource {
-            violation(
-                violations,
-                rule,
-                "wit/world.wit",
-                format!("{label}: a mod-defined resource never crosses a link"),
             );
         } else if shape.host_resource
             && (function.params.iter().any(|param| {
@@ -1386,6 +1417,30 @@ pub(crate) fn read(
             );
         }
     }
+    let mut object_methods_without_gone = BTreeSet::new();
+    for (key, item) in wit_world.imports.iter().chain(&wit_world.exports) {
+        let WorldItem::Interface { id, .. } = item else {
+            continue;
+        };
+        let name = resolve.name_world_key(key);
+        if !name.starts_with("mods:") {
+            continue;
+        }
+        for (method, function) in &resolve.interfaces[*id].functions {
+            if !method.starts_with("[method]") || function.kind.resource().is_none() {
+                continue;
+            }
+            if !function
+                .result
+                .is_some_and(|result| method_reports_gone(&resolve, result, 0))
+            {
+                let display = method
+                    .strip_prefix("[method]")
+                    .expect("method prefix checked");
+                object_methods_without_gone.insert(format!("{name}.{display}"));
+            }
+        }
+    }
     Ok(Some(Contract {
         slug,
         version,
@@ -1402,6 +1457,7 @@ pub(crate) fn read(
         nested_calls,
         providers,
         own_package_copy,
+        object_methods_without_gone: object_methods_without_gone.into_iter().collect(),
     }))
 }
 
