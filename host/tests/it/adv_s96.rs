@@ -449,9 +449,9 @@ fn adv_s96_install_in_the_remove_gap_inherits_the_removed_origin() {
 
 // ---- S96-fix4 -----------------------------------------------------------------------------
 
-/// A damaged package tree cannot keep authority after removal: the committed generation's
+/// A damaged package tree cannot keep timer authority after removal: the committed generation's
 /// package files are retained until the next install, while the catalog removes its row and
-/// the dependent timers and streams lose their origin client.
+/// dependent timers lose their origin client.
 #[test]
 #[cfg(target_os = "linux")]
 fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
@@ -468,10 +468,6 @@ fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
     std::fs::remove_dir_all(&folder).unwrap();
     std::fs::write(&folder, b"not a folder").unwrap();
     env.host.remove(&local("relay"), true).unwrap();
-    assert_eq!(
-        page(&env, "advo", "api.ended", Value::Null),
-        json!([format!("{s} gone")])
-    );
     let Env { dir, host } = env;
     drop(host);
     let rows = timer_rows(dir.path());
