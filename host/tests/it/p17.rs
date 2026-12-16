@@ -556,8 +556,8 @@ fn ac5_the_linker_table_the_import_list_and_the_wit_carry_identity_sign() {
         allowed.contains("identity-sign"),
         "allowed-import list has no identity-sign entry"
     );
-    let wit =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/wit/v0.2.0/host.wit")).unwrap();
+    let wit = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/wit/v0.2.0/host.wit"))
+        .unwrap();
     assert!(wit.contains("interface identity-sign {"));
     assert_eq!(watane_host::ASYNC_HOST_WIT, wit);
 }

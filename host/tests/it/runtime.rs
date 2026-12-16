@@ -4,7 +4,10 @@
 fn ac1_host_wit_is_the_canonical_package() {
     let expected = watane_host::ASYNC_HOST_WIT;
     assert!(expected.starts_with("package watane:host@0.2.0;"));
-    assert_eq!(std::fs::read("wit/v0.2.0/host.wit").unwrap(), expected.as_bytes());
+    assert_eq!(
+        std::fs::read("wit/v0.2.0/host.wit").unwrap(),
+        expected.as_bytes()
+    );
 }
 
 use std::fs;

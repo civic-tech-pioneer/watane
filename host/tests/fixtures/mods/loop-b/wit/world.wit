@@ -1,4 +1,4 @@
 package mods:loop-b@0.1.0;
-interface api {  count: func() -> u32; }
-interface events { ping: func(n: u32); }
-world loop-b { import watane:host/state@0.1.0; import events; export api; export mods:loop-a/events@0.1.0; }
+interface api {  count: async func() -> u32; }
+interface events { use watane:host/refusal@0.2.0.{code}; ping: async func(n: u32) -> result<_, code>; }
+world loop-b { import watane:host/state@0.2.0; import events; export api; export mods:loop-a/events@0.1.0; }
