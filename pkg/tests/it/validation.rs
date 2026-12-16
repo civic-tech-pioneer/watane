@@ -471,7 +471,7 @@ fn ac3_grants_elaborated_type_imports() {
 #[test]
 fn ac3_grants_base_wasi_and_caller() {
     let dir = temporary("reading-list");
-    let mut imports = String::from("import watane:host/caller@0.1.0;");
+    let mut imports = String::from("import watane:host/caller@0.2.0;");
     for pkg in ["cli", "clocks", "filesystem", "io", "random", "sockets"] {
         put(
             dir.path(),

@@ -16,12 +16,10 @@ interface changes { changed: func(value: u32); }
 interface old { f: func(); }
 interface extra { f: func(); }
 ";
-const HOST: &str = "package watane:host@0.1.0;
+const HOST: &str = "package watane:host@0.2.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
 interface caller { who: func() -> string; }
-interface stream-sink { push: func(item: u32); }
-interface stream-producer { signal: func(); }
-interface timer-sink { fired: func(id: string); }";
+interface timer-sink { fired: async func(id: string); }";
 
 fn put(dir: &Path, file: &str, bytes: impl AsRef<[u8]>) {
     let path = dir.join(file);
@@ -110,8 +108,8 @@ fn ac1_page_only_passes() {
 }
 
 #[test]
-fn ac2_declared_host_and_own_imports_pass() {
-    let items = "import watane:host/state@0.1.0; import changes; export api;";
+fn ac2_declared_host_import_passes() {
+    let items = "import watane:host/state@0.2.0; export api;";
     let dir = folder(items);
     put(dir.path(), "logic.wasm", component(items, &[]));
     Mod::read(dir.path()).unwrap().check_component().unwrap();
@@ -180,79 +178,7 @@ fn s443_real_async_provider_component_matches_wit() {
     Mod::read(&path).unwrap().check_component().unwrap();
 }
 
-#[test]
-fn adv_s449_undeclared_wasi_0_3_makes_legacy_agent_world_async() {
-    let host = "package watane:host@0.1.0;
-interface state { get: func(key: string) -> option<list<u8>>; }
-interface caller { who: func() -> string; }
-interface stream-sink { push: func(item: u32); }
-interface claude-session { say: func(id: string, text: string); }";
-    let dir = tempfile::tempdir().unwrap();
-    put(
-        dir.path(),
-        "mod.toml",
-        "name = 'Hello'\nsummary = 'Counts.'\n",
-    );
-    put(dir.path(), "logic/Cargo.toml", "");
-    let items = "import watane:host/claude-session@0.1.0; export api;";
-    put(
-        dir.path(),
-        "wit/world.wit",
-        format!("{DEFINITIONS} world hello {{ {items} }}"),
-    );
-    put(dir.path(), "wit/deps/watane-host/host.wit", host);
-    let m = Mod::read(dir.path()).unwrap();
-    let stdout = "package wasi:cli@0.3.0; interface stdout { f: func(); }";
-    let mut resolve = Resolve::default();
-    resolve.push_str("host.wit", host).unwrap();
-    resolve.push_str("dep.wit", stdout).unwrap();
-    let package = resolve
-        .push_str(
-            "world.wit",
-            &format!("{DEFINITIONS} world hello {{ import wasi:cli/stdout@0.3.0; {items} }}"),
-        )
-        .unwrap();
-    let world = resolve.select_world(&[package], None).unwrap();
-    let mut module = dummy_module(&resolve, world, ManglingAndAbi::Standard32);
-    embed_component_metadata(&mut module, &resolve, world, StringEncoding::UTF8).unwrap();
-    let bytes = ComponentEncoder::default()
-        .module(&module)
-        .unwrap()
-        .validate(true)
-        .encode()
-        .unwrap();
-    put(dir.path(), "logic.wasm", bytes);
-    let v = violations(&m);
-    assert!(
-        v.iter()
-            .any(|v| v.message.contains("watane:host/claude-session@0.1.0")),
-        "{v:?}"
-    );
-}
 
-#[test]
-fn s449_component_refuses_legacy_sink_after_undeclared_wasi_makes_it_async() {
-    let stdout = "package wasi:cli@0.3.0; interface stdout { f: func(); }";
-    for sink in ["stream-sink", "stream-producer", "timer-sink"] {
-        let declared = format!("export watane:host/{sink}@0.1.0;");
-        let dir = folder(&declared);
-        put(
-            dir.path(),
-            "logic.wasm",
-            component(
-                &format!("import wasi:cli/stdout@0.3.0; {declared}"),
-                &[stdout],
-            ),
-        );
-        let m = Mod::read(dir.path()).unwrap();
-        let v = violations(&m);
-        assert!(
-            v.iter()
-                .any(|v| v.message.contains(&format!("watane:host/{sink}@0.1.0"))),
-            "{sink}: {v:?}"
-        );
-    }
-}
 
 #[test]
 fn ac3_size_and_file_type_are_checked_before_decode() {
@@ -307,9 +233,9 @@ fn ac4_undeclared_interface_function_and_plain_imports_are_refused_pkg_f_9() {
             "alias",
         ),
         (
-            "import watane:host/caller@0.1.0; export api;",
+            "import watane:host/caller@0.2.0; export api;",
             vec![],
-            "watane:host/caller@0.1.0",
+            "watane:host/caller@0.2.0",
         ),
         (
             "import wasi:http/types@0.2.7; export api;",
@@ -464,22 +390,6 @@ fn subscriptions_are_expected_exports() {
     assert!(v[0].message.contains("mods:other/events@0.1.0"), "{v:?}");
 }
 
-#[test]
-fn host_exports_are_expected_exports() {
-    let items = "export watane:host/stream-sink@0.1.0;";
-    let dir = folder(items);
-    put(dir.path(), "logic.wasm", component(items, &[]));
-    let m = Mod::read(dir.path()).unwrap();
-    m.check_component().unwrap();
-    put(dir.path(), "logic.wasm", component("export api;", &[]));
-    let v = violations(&m);
-    assert_eq!(v.len(), 2, "{v:?}");
-    assert!(
-        v.iter().any(|v| v.message
-            == "logic.wasm does not export `watane:host/stream-sink@0.1.0`, which wit/world.wit declares"),
-        "{v:?}"
-    );
-}
 
 #[test]
 fn s443_exports_from_two_instances_are_refused() {

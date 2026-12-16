@@ -29,7 +29,7 @@ fn folder(import: bool, table: Option<&str>) -> tempfile::TempDir {
         &format!(
             "package mods:hello@0.1.0; interface api {{ count: func() -> u32; }} world hello {{ {} export api; }}",
             if import {
-                "import watane:host/env@0.1.0;"
+                "import watane:host/env@0.2.0;"
             } else {
                 ""
             }
@@ -38,7 +38,7 @@ fn folder(import: bool, table: Option<&str>) -> tempfile::TempDir {
     put(
         dir.path(),
         "wit/deps/watane-host/host.wit",
-        "package watane:host@0.1.0; interface env { get: func(name: string) -> option<string>; names: func() -> list<string>; }",
+        "package watane:host@0.2.0; interface env { get: func(name: string) -> option<string>; names: func() -> list<string>; }",
     );
     dir
 }
