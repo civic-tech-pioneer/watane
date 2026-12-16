@@ -518,10 +518,8 @@ install. Memoization that preserves the depth refusal is upkeep.
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
 `deps.json lists mods:<slug> but wit/world.wit imports none of its interfaces`.
-An async 0.2.0 mod with no linked calls may list a local provider built against `watane:host@0.1.0` as a preview sidecar in
-`deps.json` without copying its WIT into the consumer. This keeps a 0.1.0
-provider beside the async mod without asking wit-bindgen to resolve both
-versions of `watane:host` in one guest. It creates no linked call.
+Every listed provider is a linked provider. `add_provider` copies its WIT into
+the consumer and checks for a conflicting host package before writing.
 For a member equal to the mod's own slug, it is exactly
 `deps.json lists this mod itself as mods:<slug>`. The own-package case emits
 one violation, even when the world exports its own interfaces.
@@ -564,11 +562,9 @@ reported. Other I/O errors stay `ModError::Io`.
 ### 4.8 `add_provider`
 
 `add_provider(dir, provider, publisher)` makes `provider` usable by the mod
-in `dir`. When `publisher` is `null`, the local provider is built against
-`watane:host@0.1.0`, and the consumer passes `Mod::read` as an async 0.2.0 mod with no
-linked calls, the provider is a preview sidecar: only step 4 runs and the function returns `true`. Otherwise it returns `false` and
-the function does not require the consumer to pass `Mod::read`, and the WIT
-copy steps below run as before.
+in `dir`. It copies the provider's WIT and returns `false`. A `null`
+publisher still identifies a local provider. The function checks conflicts
+and completes the WIT copy steps below before writing `deps.json`.
 
 1. For each entry `E` of `<provider>/wit/deps/` (as the walk of 4.7 sees
    it): if `<dir>/wit/deps/E` exists and its files or bytes differ, refuse

@@ -546,15 +546,11 @@ impl Mod {
                         );
                     }
                 }
-                for (slug, publisher) in deps.iter() {
+                for (slug, _) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
                     } else if !used.contains(slug.as_str())
                         && !workflow_providers.contains(&slug)
-                        && !(publisher.is_none()
-                            && c.async_model
-                            && !c.nested_calls
-                            && !c.providers.contains_key(slug))
                     {
                         Some(format!(
                             "deps.json lists mods:{slug} but wit/world.wit imports none of its interfaces"
