@@ -224,7 +224,7 @@ fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
     assert!(output.status.success(), "{stderr}");
     assert!(
         stderr.contains(
-            "watane: collect mods:menu/menu@0.1.0.ask of menu from item-bad failed: Trap: "
+            "watane: collect mods:menu/menu@0.1.0.ask of menu from item-bad failed: trap: "
         ),
         "{stderr}"
     );
@@ -271,7 +271,7 @@ fn ac4_s39_harness_collect_is_the_fake_or_empty_host_f_48() {
     let harness = Harness::open(&fixture("item-a"), Fakes::new()).unwrap();
     assert_eq!(
         harness.deliver("menu.ask", json!({})).unwrap().value,
-        json!(["a"])
+        json!({"ok":["a"]})
     );
 }
 

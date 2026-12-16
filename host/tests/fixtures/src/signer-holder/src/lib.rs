@@ -2,7 +2,7 @@
 wit_bindgen::generate!({ path: "../../mods/signer-holder/wit", world: "signer-holder", generate_all });
 struct Guest;
 impl exports::mods::signer_holder::api::Guest for Guest {
-    fn key() -> String {
+    async fn key() -> String {
         match watane::host::identity_sign::own_public_key() {
             Ok(key) => format!("{{\"ok\":\"{key}\"}}"),
             Err(error) => format!("{{\"err\":\"{}\"}}", error_text(error)),
@@ -12,7 +12,7 @@ impl exports::mods::signer_holder::api::Guest for Guest {
         show_signed(watane::host::identity_sign::sign(purpose, bytes).await)
     }
     #[allow(clippy::empty_loop)]
-    fn spin() {
+    async fn spin() {
         loop {}
     }
     /// One signature, then a spin: the consent wait has its own bound.
