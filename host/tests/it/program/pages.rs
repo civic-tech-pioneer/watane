@@ -277,7 +277,8 @@ async fn ac1_watane_js_is_the_host_library_with_page_headers() {
         assert_eq!(watane_host::WATANE_JS.as_bytes(), source);
         assert_eq!(response.bytes().await.unwrap().as_ref(), source);
         let spec =
-            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md")).unwrap();
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("edge/TECHNICAL.md"))
+                .unwrap();
         let source_in_spec = spec
             .split("### 8.5 `watane.js`")
             .nth(1)

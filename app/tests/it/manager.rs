@@ -482,15 +482,15 @@ fn ac1_s81_library_main_marker_dom_app_f_63() {
 }
 
 #[test]
-// APP-F-93 (part): consent shows both named and any-host words and withholds either independently; not host grant enforcement.
-fn ac1_s481_any_host_install_consent_dom_app_f_93() {
+// APP-F-93, F-RUN-7 and F-RUN-10 (part): consent shows both named and any-host words and withholds either independently; host enforcement is tested in host/tests/it/https_stream.rs.
+fn ac1_s481_any_host_install_consent_dom_app_f_93_f_run_7_f_run_10() {
     dom_test("tests/support/consent_dom.mjs", "s481");
 }
 
 #[test]
-// APP-F-93 (part): mod details show both kinds, withdraw and give the broad kind by its own key; not host revocation.
+// APP-F-93, F-RUN-7 and F-RUN-10 (part): mod details show both kinds, withdraw and give the broad kind by its own key; host revocation is tested in host/tests/it/https_stream.rs.
 // APP-F-23 (part): checks the existing details controls dispatch distinct keys; not the host action.
-fn ac2_s481_any_host_details_and_withdraw_dom_app_f_93_app_f_23() {
+fn ac2_s481_any_host_details_and_withdraw_dom_app_f_93_app_f_23_f_run_7_f_run_10() {
     dom_test("tests/support/manager_dom.mjs", "s481");
 }
 
@@ -635,8 +635,8 @@ fn ac4_s81_disable_remove_warning_distinguishes_connections_app_f_67() {
 
 #[test]
 fn ac5_s81_words_and_focus_are_documented_at_their_facts() {
-    let technical = include_str!("../../TECHNICAL.md");
-    let functional = include_str!("../../FUNCTIONAL.md");
+    let technical = support::app_spec("TECHNICAL.md");
+    let functional = support::app_spec("FUNCTIONAL.md");
     let library = technical
         .split("### 5.3 Main window")
         .nth(1)
@@ -656,7 +656,7 @@ fn ac5_s81_words_and_focus_are_documented_at_their_facts() {
         .split("### 6.3 The consent page")
         .nth(1)
         .unwrap()
-        .split("## 7.")
+        .split("### 6.4")
         .next()
         .unwrap();
     assert!(consent.contains("<name> opens when watane starts, in place of the manager."));

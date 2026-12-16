@@ -432,7 +432,7 @@ impl Client {
     }
 
     pub fn releases(&self) -> Result<Value, Problem> {
-        self.request("releases", None, Duration::from_secs(2))
+        self.request("releases", None, status_timeout())
     }
 
     pub fn publish_with_links(

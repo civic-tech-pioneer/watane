@@ -20,14 +20,16 @@ pub(crate) const LAUNCH: &str = r#"{"version":1,"workspace":"scratch"}"#;
 fn regress_s220_not_protected_names_local_addresses_of_the_shell_allowlist() {
     let doc =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/TECHNICAL.md")).unwrap();
+    let claude =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/claude/TECHNICAL.md"))
+            .unwrap();
     let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let s14 = &doc
-        [doc.find("## 14. Security properties").unwrap()..doc.find("## 15. Build plan").unwrap()];
+    let s14 = &doc[doc.find("## 14. Security properties").unwrap()..doc.find("## 16. ").unwrap()];
     assert!(
         !flat(&s14[s14.find("Not protected (spec §6)").unwrap()..])
             .contains("whether that sandbox blocks loopback is not yet probed")
     );
-    let s193 = flat(&doc[doc.find("### 19.3 Claude Code").unwrap()..doc.find("### 19.4").unwrap()]);
+    let s193 = flat(&claude[claude.find("## 19.3 Claude Code").unwrap()..]);
     assert!(s193.contains("local address"));
 }
 

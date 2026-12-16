@@ -43,7 +43,7 @@ The fast checks are `cargo test -p watane-install --test it clean_mac::`.
    clean-Mac run, not `cargo test`.
 6. A clean machine is proved by the assertions of TECHNICAL.md 12.4, not
    by the account it runs in.
-7. Build the stages of TECHNICAL.md 11 in order.
+7. Each task (its brief in `../factory/tasks/`) ends green.
 
 ## Reading the specs
 
@@ -60,8 +60,8 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When blocked by a missing sibling
 
-- Stage 2 needs `watane-node --version` from `node`; the bundle needs
-  `app` to build with `cargo tauri build`. Never edit a sibling's code
-  beyond what the stage lists: record what is missing in TECHNICAL.md 13.
+- The bundle needs `app` to build with `cargo tauri build`. Never edit a
+  sibling's code beyond what the task lists: record what is missing in
+  TECHNICAL.md 13.
 
 Find a pinned requirement by translating `INST-F-10` to `inst_f_10`: `cargo test --test it -- --list | rg 'inst_f_10(_|:|$)'`; run the full listed name with `cargo test --test it <full-name> -- --include-ignored --exact` (INST-F-8, 9, 11 and 22 have only ignored tests). INST-F-13 is pinned in `dev/tests/it/builder.rs`.

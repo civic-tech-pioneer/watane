@@ -980,13 +980,10 @@ fn ac5_s81_consent_renders_first_signature_line_app_f_54() {
 
 #[test]
 fn ac7_s81_specs_record_machine_wording() {
-    let technical = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md"),
-    )
-    .unwrap()
-    .split_whitespace()
-    .collect::<Vec<_>>()
-    .join(" ");
+    let technical = support::app_spec("TECHNICAL.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     for text in [
         "This machine: <short> · anchor",
         "This machine: <short> · <full|light> of <anchor short>",

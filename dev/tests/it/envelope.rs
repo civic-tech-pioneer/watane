@@ -300,8 +300,7 @@ watane.on((message) => {
         fs::read_to_string(temp.path().join("hello/ui/app.js")).unwrap(),
         expected
     );
-    let spec =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md")).unwrap();
+    let spec = crate::support::dev_technical();
     assert!(spec.contains(&format!("`template/ui/app.js`:\n```js\n{expected}```")));
 }
 
@@ -332,7 +331,7 @@ fn ac4_ignored_tests_explain_their_cost_or_refusal() {
 #[test]
 fn ac5_scenario_map_covers_every_scenario_and_names_existing_tests() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let spec = fs::read_to_string(root.join("TECHNICAL.md")).unwrap();
+    let spec = crate::support::dev_technical();
     let map = spec
         .split("### 15.2")
         .nth(1)
@@ -465,8 +464,7 @@ fn ac5_argument_errors_name_every_command_in_text_and_json() {
 
 #[test]
 fn ac8_s39_recovery_contract_is_documented() {
-    let spec =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md")).unwrap();
+    let spec = crate::support::dev_technical();
     for (section, phrases) in [
         (
             "### 2.2",
@@ -514,8 +512,7 @@ fn ac8_s39_recovery_contract_is_documented() {
 
 #[test]
 fn ac6_s39_specs_cover_paths_derivation_fake_and_argument_errors() {
-    let spec =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("TECHNICAL.md")).unwrap();
+    let spec = crate::support::dev_technical();
     for (section, marker) in [
         ("### 2.3", "error[usage.args]: <message>"),
         ("## 3.", "x/../h (x does not exist)"),

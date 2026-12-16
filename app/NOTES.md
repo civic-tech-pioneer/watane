@@ -1869,3 +1869,101 @@ S197 (2026-11-29, fix2): the consent Call-line rewording is withdrawn; the windo
 - A configuration save nobody answered is now error `dist` ("Nothing was signed: <cause> (saving this configuration).") instead of `null`; `null` stays the person's own no.
 - A mod's `identity-sign.sign` still gets WIT `refused` when nobody answered: host 6.12 has no cause field, and S442-2 allows no wire change. The cause goes to the app's log with the asker's name.
 - In this cloud container, `support_selftest` fails because the fixture cannot bind IPv6 loopback, and one xvfb window test timed out. Both are environmental and unrelated to signing; CI runs them.
+
+# Moved from TECHNICAL.md (2026-12-14)
+
+The build plan and the answered questions, kept as written; the contracts say what holds today.
+
+### 12. Build plan
+
+
+| Stage | Builds | Needs | Fake until then | Done when |
+|---|---|---|---|---|
+| A Shell | sections 1, 3 (no host), 5, 6, 7 (stage A rows), 10, 14; `ui/`; unit, static, `gui_shell`, `gui_isolation` | nothing | `src/fake.rs`: Core reads a catalog from env `WATANE_APP_FAKE` (JSON `{"mods": [ModView]}`); `tests/support` serves the fixture pages on `http://<local>.localhost:<port>` (127.0.0.1 and ::1) with the stand-in CSP `default-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'`; requests come from the driver's `ask`; `--home` is required and `--port` defaults to 0 | `cargo test --features driver` passes S1 and S3 to S8 on macOS |
+| B Host | `core.rs` on host, `HostConfirm`, `words.rs`, the stage B commands, `j2.rs`; delete `fake.rs` | host stages 1 to 6 (section 15); dev step 1 to build the fixtures | committed fixture components, rebuilt manually with `tests/fixtures/build.sh` | J2 passes; S6 to S8 pass against the real host |
+| C Dist | sections 8.1 and 9; the stage C commands; `DistConfirm`; `tests/it/api.rs`, `j3.rs` | dist and log step 3; host stage 8 (`Source::Release`) | none: the sign view is tested in A through `ask` | J3 passes; `tests/it/api.rs` passes |
+| D Find | Built (S25/S29): APP-F-37 to APP-F-40, APP-F-43 to APP-F-46; sections 8.2, 9.5, 9.6, the release/index/search commands, and the `list`, `include`, `unlist` consent details and titles | dist S6 (index, search); dist refresh/fetch/withdraw and host updates (done) | none: `tests/it/find.rs` makes the indexes with `watane_dist` | `tests/it/find.rs` and the whole `tests/it/j4.rs` (with index) pass; `static_config` lists the new commands |
+| E Build on | 8.1 providers, 8.3, 9.4 steps 3 and 5, 9.7; `Request::Pick`, `Answer::Pick`, `Candidate`; `PlanMod.origin` and `binds`; `HitView.origin`; the `origin` argument of `search`; `tests/it/build_on.rs`, `tests/it/j5.rs` | host stage 9 (binds); dist S7 (provider bases, `Fetched.link`, `Query.origin`); dev stage 9 (J5 only) | none: a pick request is tested in stage A through the driver's `ask` | S23 to S27 and J5 pass |
+| G Own machines (step 8) | 9.8; 3 (`Node::open`); 6.2 `Join`, `Reach`; the stage G commands; the router on `node` (8); `HitView.from`; the replica identity view; `tests/it/machines.rs`, `tests/it/j8.rs` | node stages 2 and 3 (and through them net N4, dist S8, log L6) | none: the `Join` and `Reach` views are tested in stage A through the driver's `ask` | S28 to S36 and J8 pass; every earlier suite passes with own machines off; `static_config` lists the new commands |
+| I Manager (W36) | 5.3 from stage I, 5.4; the stage I commands and `ModView` fields; the menu; the drop handler on `main`; `tests/it/manager.rs` with a fixture `desk` (`main = true`, a page) | pkg stage 10 (`Mod::main`) | `proposesMain` false until pkg stage 10 | S37 to S42 pass; every earlier suite passes; `static_config` lists the new commands |
+| J Own manager (step 10) | 17.2 to 17.4; `HostConfirm::{manage, reduced}`; the consent page's `manage` request and `asked_by` line; `tests/it/manage.rs`, `tests/it/j10.rs`, the fixture `desk-ui` | host stage 11 (and through it pkg stage 11); app stage I (S74: the main mod, the menu); app stage D (a chosen index) | none: the `Manage` request is tested in stage A style through the driver's `ask` | S43 to S48 and J10 pass; every earlier suite passes |
+| K Look (W37) | 5.3 from W37 (5.3.1 to 5.3.7) in `ui/` (`index.html`, `app.js`, `manager.js`, `words.js`, `style.css`); section 4's short form (`GrantLine.short`, `grant_short`); `Status.checkedAt`, `ChannelRow.readAt`; 5.4's `HostConfirm::installed`, separators and the `Edit` and `Window` menus; the drag-drop handler's `dropping` scripts (5.3.2); the driver ops `menu_items` and `theme`; `tests/it/look.rs`, `tests/it/static_style.rs`, the W37 rows of `manager.rs`; the changed window tests | host stage 12 (`Confirm::installed`) for S51 only | until host stage 12: the stage I per-command adoption stays, and S51 is `#[ignore = "waits for host stage 12"]` | every W37 row passes; every earlier suite passes; a screenshot of each view (Library with the panel, the confirm panel, the installed note, first start, Find, Updates, Settings) in light and dark sits in `spec/design/manager/` beside its board |
+| L Agent layer (step 11) | 19.1 to 19.5: `src/accounts.rs`, `src/chatgpt.rs`, `src/claude_bin.rs`, `ui/settings-agents.js`; the `AccountSource` implementation; `Request::Agent` and its words; `ModView.consents`, `.judge`, `PlanMod.agents_via`; the two grant rows of 4; the commands of 19.5; `tests/it/agent.rs` | host stages A3 (consents), A4 (`openai`), A5 (`judge`) (host 19); pkg for `Grant::ClaudeCode` and `Grant::ClaudeCodeShell`; dev 18 (`ScriptedResponses`, `fake-claude`) for S65 | the host's `AccountSource` and `Confirm::consent` are test doubles until host A3 to A5 land; the issuer, the browser and `claude --version` are stand-ins (19.6) | S54 to S68 pass; every earlier suite passes; `static_config` lists the commands |
+| H Extension points (step 9) | the step 9 text of the subscription row (4); `tests/it/j9.rs` with the host fixtures `menu` and `item-*` (host 13.1) | host stage 10; dev stage 12 to build the fixtures | none | J9 passes |
+| F Linux | arm64 Linux in Docker (Debian, GTK 3, WebKitGTK 4.1), via `scripts/linux-test.sh` under `xvfb-run` | Docker | — | default and driver suites, including J2, pass; front tests compile but do not run; hidden scheduling and `*.localhost` resolution findings in `NOTES.md`; x86_64 only if arm64 hides a gap (deputy decision) |
+
+#### 17.6 Build plan
+
+Stage J is listed in section 12; its row is repeated here for reference:
+
+| Stage | Builds | Needs | Fake until then | Done when |
+|---|---|---|---|---|
+| J Own manager (step 10) | 17.2 to 17.4; `HostConfirm::{manage, reduced}`; the consent page's `manage` request and `asked_by` line; `tests/it/manage.rs`, `tests/it/j10.rs`, the fixture `desk-ui` | host stage 11 (and through it pkg stage 11); app stage I (S74: the main mod, the menu); app stage D (a chosen index) | none: the `Manage` request is tested in stage A style through the driver's `ask` | S43 to S48 and J10 pass; every earlier suite passes |
+
+#### 19.7 Build plan
+
+Stage L is listed in section 12; its row is repeated here for reference:
+
+| Stage | Builds | Needs | Fake until then | Done when |
+|---|---|---|---|---|
+| L Agent layer (step 11) | 19.1 to 19.5; the `AccountSource` implementation; `Request::Agent`; `ModView.consents`, `.judge`, `PlanMod.agents_via`; the two grant rows; Settings groups `ChatGPT` and `Claude Code`; `tests/it/agent.rs` and the rows of 19.6 | host stages A3 (consents), A4 (`openai`), A5 (`judge`) of host 19; pkg for the two grants; dev 18 for S65 | the host's `AccountSource` and `Confirm::consent` are driven by test doubles until host A3 to A5 land | S54 to S68 pass; every earlier suite passes; `static_config` lists the commands |
+
+### 16. Questions for spec/
+
+
+Each answer is the one this spec uses.
+
+1. **Grant words** (spec/TECHNICAL.md section 9, step 2) are not designed.
+   Answer: section 4 of this file. Point section 9 here.
+2. **F-APP-5 "origin"** can mean the page origin or the release a mod
+   derives from. Answer: the details show both; the release as "Made from"
+   (step 5, 9.7, W24).
+3. **Owner of the dist routes of the local API.** Section 5 says
+   `watane-dev` asks the home host to publish, search and fetch, but `host`
+   cannot depend on `dist`. Answer: the app owns these routes (section 8)
+   and hands them to `host.serve` (HOST-F-38). Name the app in section 5.
+4. **One error body for the local API.** Decided (D-A5):
+   `{"error": {"code", "message"}}` for host's and the app's routes.
+5. **Where journey tests live** (section 9, any step). Answer: J2, J3 and
+   J4 in `app/tests/`, because they drive the app; J1 in `dev`.
+6. **"Uses only the subsystems in its Depends on cell"** (section 2).
+   Answer: `pkg` and `log` types come through host's and dist's re-exports.
+7. **`*.localhost` resolves to `::1` first on macOS.** Moved to host: it
+   listens on `127.0.0.1` and `::1` (host 8.1).
+8. **A confirmation with no answer.** Decided (W19): it is a no. Closing
+   the consent view, quitting, or 600 s without an answer denies
+   (APP-F-18, section 6.1, host 12.1).
+9. **F-INST-2 and partial approval.** Host S21 approves a plan with one
+   grant withheld. Answer: the consent view has a checkbox per grant,
+   checked at load. F-INST-2 should say that the participant can withhold
+   each grant.
+10. **How the app shows own machines** (net Q3, step 8). Answer: the
+    machines view of 9.8: each machine's short key, role, this machine and
+    anchor marks, online or last seen for other machines, and the last pull
+    from it, from `net`'s events in memory. No heads count per machine: `net` gives none
+    in D1, and the last pull says how current a machine keeps this one.
+11. **Turning own machines on is no consent request.** W32 asks for a
+    consent per endpoint that someone else runs. Answer: the relay and the
+    DHT go through the consent view (`Request::Reach`); turning on, which
+    reaches only the local network and paired machines, is a switch in
+    `main` under the text of `node` 7, like a grant give-back (host 4.4).
+12. **The registered client of Sign in with ChatGPT** (19.1). Closed (S210):
+    no registration by anyone. OpenAI's self-serve flow issues a client to
+    each install at its first sign-in (19.1, Registration); the issuer,
+    `SCOPES`, `RESOURCE` and the registration constants are in `chatgpt.rs`,
+    and tests replace the issuer with the stand-in of 19.6.
+13. **Which mod is a checked provider** (19.4). agentic-harness 5 and 10
+    say the judge key is entered on the manager page of "that checked
+    provider", but gave no mark by which the app can tell a checked provider
+    from an unchecked one: both are `mods:claude-code` and hold a Claude Code
+    grant. Answer (S241, collective-stack P11, D005): the mark is a top-level
+    `judge = true` in `mod.toml` (pkg 4.2). The rule of 19.4 is
+    `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`
+    and `show_section = kept_key || can_enter_or_replace`, so a mod that is
+    not a Claude Code provider can hold a judge key, and providers made
+    before the mark keep the section. A section on a mod that never asks for the `judge`
+    account (host 19.4) widens nothing the participant did not enter.
+    Narrowed by the human (D005, 2026-12-01): the mark is for the one mod
+    that keeps a judge key (a judge mod, such as the Jev mod); a mod that
+    uses a judge carries no mark, holds no key and calls the judge mod's
+    interface with a `Call` grant (pkg 4.5). The host is unchanged.

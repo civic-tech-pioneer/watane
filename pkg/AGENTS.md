@@ -21,7 +21,7 @@ cargo fmt --check
 
 ## Rules that matter most here
 
-- Build in the stages of `TECHNICAL.md` section 12; each stage ends green.
+- Each task (its brief in `../factory/tasks/`) ends green.
 - Write the test first, with its expectation from the spec (golden hex,
   tables, literals). Never compute an expected value with the code under test.
 - Do not change a byte format, a grammar or a public signature without
@@ -48,9 +48,8 @@ word for word. Follow their intent, and do not ask whether to.
 ## When blocked
 
 - `pkg` needs no sibling to build or test. If a sibling's need is missing
-  from `TECHNICAL.md` section 13, add it to section 15 ("Questions for spec/")
-  with a proposed signature, use the proposal, and go on.
+  from `TECHNICAL.md` section 13, add it there with its signature and go on.
 - If the spec is unclear, decide the simplest answer that keeps the formats
-  stable, record it in section 15, and go on.
+  stable, write it into the document that owns the fact, and go on.
 
 Find a pinned requirement by translating `PKG-F-16` to `pkg_f_16`: `cargo test --test it -- --list | rg 'pkg_f_16(_|:|$)'`; run the full listed name with `--exact`.

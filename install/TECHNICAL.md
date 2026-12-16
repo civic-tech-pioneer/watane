@@ -2,17 +2,17 @@
 
 How `install` does what `FUNCTIONAL.md` says. Requirements are cited as
 `INST-F-<n>`, scenarios as `INST-S-<n>`; a sibling's sections as `dev 6.1`,
-`app 12`. Section 15 lists the decisions made here, section 14 the
-questions left open. Names that this document fixes (the script, the
+`app 12`. Section 15 lists the decisions made here, section 14 what is
+not designed yet; the options weighed for each decision are in `NOTES.md`, a record. Names that this document fixes (the script, the
 archives, the paths, the flags, the variables, the exit codes, the texts)
 are cited elsewhere and defined only here.
-
-Stage 1 of section 11 is built (S50b-1: `install.sh` and `tests/it/script.rs`); `NOTES.md` records where the build differed from the first draft.
 
 A saved configuration belongs to the home, app and dist contracts; the OS
 installer does not read it or grant consent (F-CONF-2; app 9.4.1).
 
 ## 1. What `install` owns
+
+Realises: F-GET-1, INST-F-13.
 
 | Item | Value |
 |---|---|
@@ -47,18 +47,18 @@ install/
 
 `install` depends on no other subsystem's code. It packs the programs of
 `host` (`watane`), `dev` (`watane-dev`, its allowlist vendor folder),
-`node` (`watane-node`), `app` (the app) and, from S425, `dist` (`watane-fetch`).
+`node` (`watane-node`), `app` (the app) and `dist` (`watane-fetch`).
 
 ## 2. Where things are
 
 Realises: F-BUILD-5, INST-F-2.
 
-The paths are fixed (the human's decision, 2026-11-18); a test moves them by moving `HOME`. `~` is `$HOME`.
+The paths are fixed (IN-2); a test moves them by moving `HOME`. `~` is `$HOME`.
 
 | What | Path | Why there |
 |---|---|---|
 | the original CLI programs | `~/.local/bin/watane`, `watane-dev`, `watane-node` | per-user, no root; `watane-dev` finds `watane` beside itself (`dev/src/preview.rs` `find_watane`: `current_exe().with_file_name("watane")`) |
-| the S425 fetch helper | `~/.local/bin/watane-fetch` | dist 5.7.1. Dev finds it beside its verified executable (dev 10.3.1). Uses the same path, ownership, staging and upgrade checks as the other programs. |
+| the fetch helper | `~/.local/bin/watane-fetch` | dist 5.7.1. Dev finds it beside its verified executable (dev 10.3.1). Uses the same path, ownership, staging and upgrade checks as the other programs. |
 | the crate allowlist | `~/.local/share/watane-dev/vendor/` | `dev/src/allowlist.rs` `vendor_dir`: `<folder of executable>/../share/watane-dev/vendor`; this is why `bin/` and `share/` are siblings |
 | the script, version and receipt | `~/.local/share/watane/install.sh`, `VERSION`, `receipt` | so a person uninstalls and asks the status without the network |
 | the app | `~/Applications/watane.app` | per-user Applications folder, which Launchpad and Spotlight read; no root |
@@ -78,9 +78,11 @@ ships (`otool -L` lists only `/usr/lib` and `/System`, asserted in 12.4).
 `git` is needed by `publish` and `new --from`, and the allowlist's build
 needs a host linker (`cc`): both come with the macOS command line tools.
 The script checks only whether they are installed (`xcode-select -p`) and
-prints the command that installs them (3.9); it never runs it (IN-30, Q10).
+prints the command that installs them (3.9); it never runs it (IN-30, IN-16).
 
 ## 3. The script `install.sh`
+
+Realises: INST-F-1, INST-F-3, INST-F-4, INST-F-5, INST-F-6, INST-F-7, INST-F-8, INST-F-9, INST-F-10, INST-F-11, INST-F-12, INST-F-14, INST-F-15, INST-F-17, INST-F-18, INST-F-19, INST-F-20, INST-F-24, INST-F-25, INST-F-26, F-GET-2, F-GET-3.
 
 ### 3.1 Where it is served
 
@@ -290,7 +292,7 @@ by another path, and a stale lock or leftover, status also omits the lock or
 leftover `Next:` advice.
 This is an accepted limit. The person moves the files aside. Rebasing a copied
 receipt could replace a person's file (INST-S-35); ownership bound to content
-is the design if this is seen in use (S200 option C). Terminal control text in
+is the design if this is seen in use. Terminal control text in
 a receipt's `path` lines is not protected against another program of the same
 user, which can write that receipt (spec/TECHNICAL 6, Not protected).
 A path that is foreign only by 8.5 rule 4 (the receipt lists it, but its
@@ -329,7 +331,7 @@ after that first line, so the first line of stderr is the script's. Curl's reaso
 ### 3.6 Replacing the paths
 
 The paths are the entries of 8.1: `<prefix>/bin/watane`, `watane-dev`,
-`watane-node` and, for S425 archives, `watane-fetch`;
+`watane-node` and, when the archive holds it, `watane-fetch`;
 `<prefix>/share/watane-dev/vendor`;
 `<prefix>/share/watane/install.sh`, `VERSION`; `~/Applications/watane.app`;
 and, as the last entry, the receipt `<prefix>/share/watane/receipt`. The swap
@@ -397,7 +399,7 @@ files (INST-F-20, INST-S-14, 32, 33).
    rename, the commit point, the file `receipt` is the old receipt; had it
    been moved aside, a kill just before the commit would leave no receipt,
    and the next run's step 6, which comes before step 0, would find every
-   swapped path foreign (exit 8, against INST-S-33; S50a user-sim, dry run).
+   swapped path foreign (exit 8, against INST-S-33).
 4. **Undo.** Any failure in steps 1 to 3, and `HUP`, `INT`, `PIPE` or `TERM` while
    they run (the trap, 3.8), undoes the swap from the journal, or, if the
    failure came before the journal was written, from the `.new` names alone:
@@ -455,7 +457,7 @@ files (INST-F-20, INST-S-14, 32, 33).
    that existed before the run (IN-47). Just before each `rmdir` the exit trap resolves
    the folder again (`cd <folder> && pwd -P`) and removes it, by that resolved path, only when it
    is not a link and still resolves inside the resolved home (the rule of 8.5): a link swapped
-   in since step 1 is never followed out of the home. Decided limit (S89-fix1): if
+   in since step 1 is never followed out of the home. Decided limit: if
    another program of the same user swaps a parent that existed (`~/.local`) during the
    run for a link to another folder inside the home that already holds an empty folder of
    the same name, that empty folder is removed; section 6 of `spec/TECHNICAL.md` does not
@@ -924,10 +926,12 @@ Add it, then open a new terminal:
 The file is `~/.zshrc` for `SHELL` ending in `/zsh`, `~/.bash_profile`
 for `/bash`, and for any other shell the line `export PATH=...` alone with
 `add it to your shell's startup file`. The script edits no file (INST-F-15,
-Q5). In this run, the lines of `Next:` give the full path
+IN-10). In this run, the lines of `Next:` give the full path
 (`~/.local/bin/watane-dev doctor`).
 
 ## 4. The archive
+
+Realises: INST-F-1, INST-F-2.
 
 ### 4.1 Names
 
@@ -955,10 +959,10 @@ watane-0.1.0-aarch64-apple-darwin/
     watane                        host/src/bin/watane.rs (release build)
     watane-dev                    dev (release build)
     watane-node                   node (release build)
-    watane-fetch                  dist (release build, required from S425)
-    watane-release-inspect        dist (release build, required from S444; release proof only)
-    watane-release-sign           dist (release build, required from S444; release proof only)
-    watane-release-control        dist (release build, required from S444; release proof only)
+    watane-fetch                  dist (release build)
+    watane-release-inspect        dist (release build; release proof only)
+    watane-release-sign           dist (release build; release proof only)
+    watane-release-control        dist (release build; release proof only)
   share/
     watane-dev/vendor/            the output of dev/scripts/vendor.sh: one folder <crate>-<version> for each crate of dev/allowlist/Cargo.lock
     watane/
@@ -969,7 +973,7 @@ watane-0.1.0-aarch64-apple-darwin/
       Contents/_CodeSignature/    CodeDirectory, CodeRequirements, CodeResources, CodeSignature (when codesign is on PATH)
 ```
 
-The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only. S425 adds `bin/watane-fetch` to both existing release archives. Archives before that addition and their receipts retain the three-program layout. From S444 both archives also carry `bin/watane-release-inspect`, `bin/watane-release-sign` and `bin/watane-release-control` (the release build of `dist/src/bin/`), so that the release proof can pin all its tool digests from one archive (`dist/release-proof/README.md`, "Release tools gate"). `install.sh` does not install them: they are not on a person's PATH, its `RELS` list and the receipt are unchanged, and `SHA256SUMS` stays one line per archive.
+The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only. Both archives hold `bin/watane-fetch`; an archive of an older version and its receipt hold only the three other programs, and stay valid. Both archives also carry `bin/watane-release-inspect`, `bin/watane-release-sign` and `bin/watane-release-control` (the release build of `dist/src/bin/`), so that the release proof can pin all its tool digests from one archive (`dist/release-proof/README.md`, "Release tools gate"). `install.sh` does not install them: they are not on a person's PATH, its `RELS` list and the receipt are unchanged, and `SHA256SUMS` stays one line per archive.
 
 For pinned maker CI, extract the existing archive for the target into a
 private staging directory and use its CLI files directly, with no app
@@ -982,14 +986,14 @@ the top `VERSION` is what step 9 of 3.4 checks. `bin/` and `share/` keep
 the sibling layout that `vendor_dir` needs. The vendor folder is about
 26 MB and is part of the archive because the maker tools build offline
 (F-QUAL-1, `dev 6.2`): a first `watane-dev test` must not fetch crates
-(Q9). Each program is one executable, statically linked
+(IN-51). Each program is one executable, statically linked
 Rust, linked only against system libraries.
 
 `package.sh <target> <version> <out-dir>` assembles it from
-`target/release/{watane,watane-dev,watane-node,watane-fetch}` and, from S444, the three release tools `watane-release-{inspect,sign,control}`, the bundle at
+`target/release/{watane,watane-dev,watane-node,watane-fetch}` and the three release tools `watane-release-{inspect,sign,control}`, the bundle at
 `target/release/bundle/macos/watane.app`, `dev/scripts/vendor.sh` and
 `install/install.sh` (with `@RELEASE@` replaced), checks the layout
-(`VERSION`, each required executable including `watane-fetch` from S425 and the three release tools from S444, the vendor folder non-empty,
+(`VERSION`, each required executable including `watane-fetch` and the three release tools, the vendor folder non-empty,
 `Info.plist`), runs `codesign --force --sign -` on the programs and
 `codesign --force --deep --sign -` on the app, then `codesign --verify
 --deep --strict` on each (ad hoc: Apple silicon will not run an unsigned
@@ -1008,6 +1012,8 @@ only when the tool is on `PATH`. When `codesign` runs, the bundle also holds
 `_CodeSignature` entry is expected in the fake bundle.
 
 ## 5. Checksums
+
+Realises: INST-F-3, F-GET-2.
 
 `SHA256SUMS` is made by `package.sh` (4.2), in the job that makes the
 archive, with `cd <out-dir> && shasum -a 256 <archive file name> > SHA256SUMS`
@@ -1032,13 +1038,15 @@ GitHub and the repository's owner at that moment); a certificate authority
 that the person's Mac trusts and that is misused; a compromised Mac. It is
 not a signature: nobody vouches for the release's author. The trust is
 stated in `spec/TECHNICAL.md` 6 ("Install" row and the not-protected list).
-Q2 lists the stronger options and what each costs.
+Stronger options are not designed yet (14).
 
 ## 6. Gatekeeper
 
+Realises: INST-F-16, F-GET-5.
+
 ### 6.1 What happens and what the script does
 
-Facts that the design rests on (checked on a clean Mac in INST-S-23, Q1):
+Facts that the design rests on (checked on a clean Mac in INST-S-23, IN-50):
 macOS Gatekeeper checks a file that carries the extended attribute
 `com.apple.quarantine`; `curl` and `tar` do not set it, and a browser
 download does. The programs are ad-hoc signed (4.2), which Apple silicon
@@ -1075,8 +1083,8 @@ route that macOS 15 and later leaves (a control-click "Open" no longer
 bypasses), and the `xattr` line is one command that does the same for the
 file. Both are the person's own act on a file they chose to download. The
 text says the app is unsigned and why, so no one is led to think it is
-notarised. It is the human's decision (2026-11-15) and S50a's reading of
-"as few and as calm steps as macOS allows".
+notarised. It is the human's decision: "as few and as calm steps as macOS
+allows" (IN-7).
 
 What removing the quarantine mark gives up: macOS's check that Apple's
 notary service has seen the app, which watane cannot have. What it keeps:
@@ -1084,7 +1092,9 @@ the SHA-256 check of 5, and the person's own decision to run the line.
 
 ## 7. The release workflow
 
-`.github/workflows/release.yml`, implemented in S50c-2.
+Realises: F-GET-1.
+
+`.github/workflows/release.yml`.
 
 ### 7.1 Trigger and runner
 
@@ -1105,8 +1115,8 @@ write to the repository:
 |---|---|---|---|
 | `package-macos` | `macos-15` (Apple silicon) | `contents: read` | steps 1 to 7 of 7.2; uploads the archive, `SHA256SUMS` and `install.sh` as a workflow artifact |
 | `package-linux` | `ubuntu-latest` | `contents: read` | builds the three CLI programs and packages the Linux archive without an app |
-| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner for PRs and hand runs, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at pinned S493 commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job); skipped for tag pushes |
-| `release` | `ubuntu-latest` | `contents: write`, environment `release` for a full version and `prerelease` for a tag with a `-` (Q16) | only on a tag push, after both packages; no checkout, no `cargo`, no script of the repository: it downloads both artifacts, combines checksums and publishes both archives |
+| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner for PRs and hand runs, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at the pinned commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job); skipped for tag pushes |
+| `release` | `ubuntu-latest` | `contents: write`, environment `release` for a full version and `prerelease` for a tag with a `-` (IN-28) | only on a tag push, after both packages; no checkout, no `cargo`, no script of the repository: it downloads both artifacts, combines checksums and publishes both archives |
 
 Why: the build compiles every dependency's build script, `tauri-cli` and
 the vendored crates; any of them that is hostile runs with the job's token
@@ -1129,7 +1139,7 @@ unattended and only an exact pin reaches it. A tag whose commit is not on `main`
 refused (7.2 step 2). That check guards against a mistake, not an
 attacker: a tag push runs the `release.yml` of the tagged commit, so a
 person who may push a `v*` tag on a commit of their own can delete the
-check in that commit. What stops an unreviewed full release is Q16: the `v*`
+check in that commit. What stops an unreviewed full release is the `v*`
 tag ruleset and the `release` environment's required reviewer (IN-28); a
 prerelease is stopped only by the tag ruleset.
 
@@ -1145,7 +1155,7 @@ prerelease is stopped only by the tag ruleset.
    --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main` succeeds (the full
    ref name: with `fetch-depth: 0` every tag is fetched, and a tag named
    `origin/main` would win the short name); otherwise the job
-   fails before it builds (Q7).
+   fails before it builds (IN-13).
 3. Rust: the runner's stable toolchain (at least the `rust-version` of
    `host/Cargo.toml` and `dev/Cargo.toml`); no Wasm target, since the job
    builds and tests no mod. **No cache** (`actions/cache`,
@@ -1166,8 +1176,8 @@ prerelease is stopped only by the tag ruleset.
    Not protected: `app/tauri.conf.json`'s `beforeBuildCommand` could rebuild
    `watane-dev` after the feature check. Extra Tauri build arguments, a `cargo`
    wrapper on `GITHUB_PATH`, or `.cargo/config.toml` or `CARGO_HOME` changes
-   could do the same; a later slice (#682) decides how to check the built
-   binary before packaging.
+   could do the same; how to check the built binary before packaging is not
+   designed yet (14, watane#682).
 5. The app (7.3).
 6. `install/package.sh aarch64-apple-darwin <version> dist-out/`.
 7. **Smoke**: `sh install/tests/clean_mac.sh --from "$PWD/dist-out" --fresh-home`
@@ -1176,7 +1186,7 @@ prerelease is stopped only by the tag ruleset.
    `watane-dev --version`, `watane-node --version`, `otool -L`. The
    runner has no terminal, so the toolchain is not installed; the runner's own rustup is hidden by the
    `PATH` of the test.
-8. Linux: `package-linux` builds the other programs of 4.2 with `--release --locked`, then builds `watane-dev` last with `--no-default-features --features fake-claude` and immediately runs the same feature guard as step 4 (dev 1.1, 18.1). It packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` and `wasm32-wasip3` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at pinned S493 commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job). On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
+8. Linux: `package-linux` builds the other programs of 4.2 with `--release --locked`, then builds `watane-dev` last with `--no-default-features --features fake-claude` and immediately runs the same feature guard as step 4 (dev 1.1, 18.1). It packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` and `wasm32-wasip3` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at the pinned commit `acf98f0d0627de4a8dcae9f8727250c8cf8a12f0` (bumped deliberately in the job). On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
 9. Release (the `release` job, tag runs only): `gh release create v<version>
    --draft --title "watane <version>" --notes-file release-notes.md
    watane-<version>-aarch64-apple-darwin.tar.gz
@@ -1242,11 +1252,13 @@ mod page loads, `app 12`), the icon, and the version of
 Tauri's `custom-protocol` feature, which a plain `cargo build --release`
 does not. `package.sh` then re-signs ad hoc (4.2). The bundle's
 executable name is whatever Tauri gives; no document or script depends on
-it. If this route fails on the runner, the fallback (Q6) is to assemble
+it. If this route fails on the runner, the fallback (IN-12) is to assemble
 `Contents/MacOS`, `Contents/Info.plist` and `Contents/Resources` by hand
 in `package.sh`; the tree of 4.2 does not change.
 
 ## 8. Version, upgrade, uninstall
+
+Realises: INST-F-18, INST-F-19, INST-F-20, INST-F-21, INST-F-22, INST-F-23, F-GET-4.
 
 ### 8.1 Version and the receipt
 
@@ -1256,7 +1268,7 @@ A person learns the version with:
 |---|---|
 | `watane --version` | `watane 0.1.0` (exists: `host/src/bin/watane.rs`) |
 | `watane-dev --version` | `watane-dev 0.1.0` (exists: clap `version`) |
-| `watane-node --version` | `watane-node 0.1.0` (stage 2 adds it) |
+| `watane-node --version` | `watane-node 0.1.0` |
 | the app | `Info.plist` `CFBundleShortVersionString` = `0.1.0`; Finder's Get Info shows it |
 | `sh ~/.local/share/watane/install.sh --status` | the receipt, below |
 
@@ -1343,7 +1355,7 @@ Older receipts can contain optional `created <folder> <inode>` lines.
 The reader ignores them. Inode equality alone cannot authorize directory
 removal.
 
-A pre-S425 receipt omits `path <prefix>/bin/watane-fetch`; it remains valid for upgrade or removal.
+A receipt of an older version may omit `path <prefix>/bin/watane-fetch`; it remains valid for upgrade or removal.
 Status shows that entry when present. Earlier receipts lack the path and
 remain readable. The helper is installed or removed with the same receipt
 transaction as the other binaries.
@@ -1369,7 +1381,7 @@ needs a newer home format; each program handles its own home (`host`,
 
 None. watane never checks (VISION). The release page is the notice; a
 person who wants to know runs `--status` and compares. An in-app notice
-is a feature of `app`, not of `install` (Q11).
+is a feature of `app`, not of `install` (IN-18).
 
 ### 8.4 Uninstall
 
@@ -1412,7 +1424,7 @@ is a feature of `app`, not of `install` (Q11).
 4. Print what it kept, one line each (the home's line comes after step 5,
    and only when the home exists: `deleted: <home>`, or
    `kept: ~/.watane (your home: identity, mods, channels)`, or the kept line
-   of a home that may not be deleted, below):
+   of a home that the script does not delete, below):
    `kept: ~/Library/Caches/watane-dev (maker cache; safe to delete)` when
    it exists, `kept: ~/.rustup and ~/.cargo (the Rust toolchain; remove
    with rustup self uninstall)` when they exist.
@@ -1438,7 +1450,7 @@ is a feature of `app`, not of `install` (Q11).
    NUL included (`de\0lete`, for example), keeps the home. Then print
    `deleted: ~/.watane` only after deletion. Anything else, an end of
    file and no terminal keep it (INST-S-15 to 17). No flag, variable or file answers this
-   question (Q12). Ctrl-C at the question leaves the home intact and prints
+   question (IN-17). Ctrl-C at the question leaves the home intact and prints
    `watane 0.1.0 was uninstalled; the watane home was kept.` (or
    `watane 0.1.0 was partly uninstalled; the watane home was kept.`).
    Tests type the answer on a pseudo-terminal (12.1).
@@ -1498,26 +1510,28 @@ to.
 
 ## 9. Linux (TC-7, second)
 
+Realises: INST-F-7.
+
 The release builds the CLI-only `x86_64-unknown-linux-gnu` archive on `ubuntu-latest` to run mod gates. The installer remains macOS only. A Linux desktop installation is deferred because:
 - the app on Linux is only tested in an arm64 Docker image under `xvfb`,
-  with the front tests not run (`app 12` stage F, `app/NOTES.md`); a Linux
+  with the front tests not run (`app/NOTES.md`); a Linux
   app that nobody has seen on a desktop is not something to hand a person;
 - it needs system packages (GTK 3, WebKitGTK 4.1) that the script cannot
   install without root, which it never uses;
-- the desktop app and Linux installation have no clean-machine test in this slice;
+- the desktop app and Linux installation have no clean-machine test;
 - the first journey is Alice on a Mac (VISION).
 
 The script stops on Linux with exit 2 and `unsupported platform: Linux
 <arch>` and, on the next line, `watane installs on macOS 14.0 or later, on
 Apple silicon.` (the same second line for every refusal of step 4's platform
 check, INST-S-20). The design leaves room: a target in
-4.1, a platform case in step 4, a second runner in 7.1. Stage 6 of the
-build plan is the CLI-only Linux archive (`watane`, `watane-dev`,
-`watane-node`, `watane-fetch` from S425, the three release tools from S444, vendor), with no app, on
-`ubuntu-latest`;
-Q14.
+4.1, a platform case in step 4, a second runner in 7.1. The Linux archive
+is CLI-only (`watane`, `watane-dev`, `watane-node`, `watane-fetch`, the
+three release tools, vendor), with no app, built on `ubuntu-latest` (IN-9).
 
 ## 10. Security
+
+Realises: INST-F-5, INST-F-6, INST-F-24.
 
 | Property | Enforced by | Test |
 |---|---|---|
@@ -1531,8 +1545,8 @@ Q14.
 | The home is never deleted without a typed `delete`, and never when it is `/`, `$HOME` or a folder above it | 8.4 | INST-S-15 to 17, 28 |
 | The version cannot steer the download to another path or repository | the version check of 3.2 | INST-S-26 |
 | An uninstall or upgrade removes only what watane installs, whatever the receipt says | the rule of 8.5 | INST-S-27 |
-| No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | four jobs, `persist-credentials: false`, no cache, no dispatch input; pull requests run only read-only package and gate jobs, while the tag publisher never runs attitudes code; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and Q16's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; Q16 is a setting, not testable here |
-| Not protected: a deliberate edit of `release.yml` that keeps the rule's text or hides text from a line check (YAML escapes) | INST-S-29 is a line check; Q16 reviews the workflow and controls tags and release approval | Q16; review of the workflow change |
+| No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | four jobs, `persist-credentials: false`, no cache, no dispatch input; pull requests run only read-only package and gate jobs, while the tag publisher never runs attitudes code; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and IN-28's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; IN-28 is a setting, not testable here |
+| Not protected: a deliberate edit of `release.yml` that keeps the rule's text or hides text from a line check (YAML escapes) | INST-S-29 is a line check; the settings of IN-28 review the workflow and controls tags and release approval | IN-28; review of the workflow change |
 | The programs run only what is in the person's own folders | the archive's tree (4.2) | package test; 12.4 `otool` |
 
 **Trust in the download.** TLS to `github.com` (certificate checked by
@@ -1569,31 +1583,13 @@ not-protected line. Rustup, if the person says yes, is rustup's own trust
   network; the question names its origin).
 - a program input of `package.sh` that is a symbolic link: it is followed and its target packed
   as a regular file (the archive still holds no link member, IN-34); this needs a same-user
-  change to the builder's own inputs, outside the install boundary (S444 r1, accepted).
-
-## 11. Build plan
-
-S50b is stages 1 to 3, S50c stages 4 and 5; stages 6 and 7 are later. Sizes: S is under
-a day for an agent, M is a day.
-
-| Stage | Build | Touches (folders) | Needs | Done when |
-|---|---|---|---|---|
-| 1 Script | `install.sh` (3), the crate `watane-install` with `tests/it/script.rs`, `tests/support/`, `tests/fakes/`; add `install` to the root `Cargo.toml` members and run `cargo hakari generate` | `install/`, root `Cargo.toml`, `workspace-hack/` (generated) | none | INST-S-1 to INST-S-22, INST-S-26 to 28, 30 and 31 pass in `cargo test`; the swap of 3.6 is built whole. Size M |
-| 2 Versions | `watane-node --version`; `--version` of each of the four programs (`watane`, `watane-dev`, `watane-node`, `watane-fetch`) in the applicable 4.2 layout prints `<name> <version>` and exits 0 (a test each); the three release tools of S444 are not held to it | `node/` (bin and its `program.rs` test), `host/` and `dev/` only if a test finds a difference | none | `watane-node --version` prints `watane-node 0.1.0`. Size S |
-| 3 Packer | `package.sh` (4), `tests/it/package.rs` | `install/` | stage 1 (the script copy) | the tree of 4.2 is made from fake programs; refused when a part is missing; INST-S-32 to 35 pass in `cargo test`. Size S |
-| 4 Workflow | `.github/workflows/release.yml` (7); the bundle step (7.3); README line with the one-liner; a dry run on `macos-15` | `.github/`, `install/`, `README.md`; `app/` only if the bundle needs a field of `tauri.conf.json` or `Info.plist` | stages 1 to 3 | INST-S-29 passes in `cargo test`; a `workflow_dispatch` dry run uploads an archive that stage 5's test installs. Size M |
-| 5 Clean Mac | `tests/clean_mac.sh` and `tests/vm_mac.sh` (12.3, 12.4); the Tart VM (the human approves the tool and image); the first real release `v0.1.0` cut by the human | `install/`; the human | stage 4 | INST-S-1, 23, 24, 25 pass in the VM against the real release. Size M, local |
-| 6 App notice | the app shows the one-liner and the Gatekeeper text where `app` shows its first start (optional) | `app/` | stage 5 | not required for S50b |
-| 7 Linux | the CLI-only archive (9) | `install/`, `.github/`, `dev/` if a path differs | S50b | a Linux clean-machine run; not scheduled |
-
-Stages 1 and 2 are independent; 3 waits for 1; 4 for 1 to 3; 5 for 4.
-S50b (the script and its archive) is stages 1 to 3; S50c ("a person
-installs watane on a clean Mac") is stages 4 and 5; the human is needed
-for stage 5 only.
+  change to the builder's own inputs, outside the install boundary (an accepted limit).
 
 ## 12. Test plan
 
-### 12.1 In `cargo test` (stage 1 and 3)
+Realises: –
+
+### 12.1 In `cargo test`
 
 **Levels** (factory/README.md, "Test pyramid" and "Time and value"). The cost of a test here is
 process starts, not CPU: one run of `install.sh` is about 40 of them (about 55 ms each on a Mac), so
@@ -1653,7 +1649,7 @@ neither waits on it nor holds it (`spawn_free`, or a `Gate` of its own), and the
 for their six modes at the same time, with the production limits asserted from the source. The guest
 bridge of `vm_two_machines.sh` (`clean_mac::ac3_guest_bridge_...`) runs under `bash --posix` off
 macOS, because the guest's `/bin/sh` is bash 3.2, where a background `{ cat; } <&0 &` keeps the stdin
-it names, and dash gives every background command `/dev/null`; the lock test of S50c plants the
+it names, and dash gives every background command `/dev/null`; the lock test plants the
 `pid` file in the lock to make its write fail (a folder without write permission fails nothing for
 root).
 
@@ -1667,15 +1663,14 @@ Tests run on Linux and macOS; signing is skipped when `codesign` is absent.
 `clean_mac::ac1_ac2_fresh_home_real_release` (macOS, `#[ignore]`) packages the
 release that the builds of 7.2 left in `target/release`. When anything that
 `package.sh` needs from there is missing, with the checks `package.sh` makes
-(`watane`, `watane-dev`, `watane-node`, `watane-fetch` and, from S444, the three release tools as executable files;
+(`watane`, `watane-dev`, `watane-node`, `watane-fetch` and the three release tools as executable files;
 `bundle/macos/watane.app` as a folder with `Contents/Info.plist`), it prints
 on stderr `skipped: no release build at <path>; run cargo build --release -p
 watane-host -p watane-dev -p watane-node -p watane-dist` (for a program) or `skipped: no
 release build at <path>; run cargo tauri build (install/TECHNICAL.md 7.3)`
 (for the app), and returns, so `factory/check.sh` passes in a fresh
 worktree; the check is the helper `missing_release_build`, tested on every
-OS. The real run is the product owner's, on a Mac. (S55 left it failing in
-that case.)
+OS. The real run is the product owner's, on a Mac.
 
 Test support uses one 600-second deadline for marker, state and request waits,
 and a process-wide gate limits live plain, pseudo-terminal and package runs
@@ -1794,12 +1789,12 @@ programs actually executing on Apple silicon; the app launching; and
 `wasm32-wasip2` target and the vendored crates. These need a Mac, a
 network and a published release.
 
-### 12.3 Where a clean Mac comes from (S50c's test)
+### 12.3 Where a clean Mac comes from
 
-The clean Mac is a **macOS virtual machine on the human's Mac** (the human,
-2026-11-18; S55 reuses it as its second machine). Not a second macOS user:
+The clean Mac is a **macOS virtual machine on the human's Mac** (IN-16;
+the two-machine run of 12.6 uses it as its second machine). Not a second macOS user:
 a second user shares the machine's command line tools, `/Applications` and
-Homebrew, so it cannot show J7 on a Mac without the tools (Q10).
+Homebrew, so it cannot show J7 on a Mac without the tools.
 
 | Option | Is | Shows |
 |---|---|---|
@@ -1835,7 +1830,7 @@ nothing of Tart. For each of the two images, `vm_mac.sh`:
    `~/Applications`" is checked as the guest rule below, since a live macOS
    session writes its own files during the run (`~/Library/Assistant/...`,
    `~/Pictures/Photos Library.photoslibrary/...`,
-   `~/Music/Music/Music Library.musiclibrary/...` in S50c's runs);
+   `~/Music/Music/Music Library.musiclibrary/...`);
    `cargo test`'s INST-S-1 proves the whole rule in a hermetic home;
 4. prints the guest's output, then `tart stop` and `tart delete` the run's
    VM on every exit (a trap), so nothing of a run survives it.
@@ -1868,7 +1863,7 @@ CLI flags and the `admin` credentials were checked with `gh api` against
 `openai/tart` at `a8d03d4a1ae34705e153a376437cee3b4f6c4f63`:
 `docs/quick-start.md` and `Sources/tart/Commands/{Clone,Run,IP,Stop,Delete}.swift`.
 The quick-start lists Tahoe, Sequoia and Sonoma images; the
-golden-gate image is a public ghcr package as well (checked 2026-11-19).
+golden-gate image is a public ghcr package as well.
 
 `tests/clean_mac.sh [--from <dir>] [--fresh-home | --part clean | --part clt]` does the whole run
 with no person at the keyboard; each answer is typed on a pseudo-terminal by the same `script(1)` method as 12.1:
@@ -1976,14 +1971,14 @@ what they need beside themselves.
 | INST-S-1 to INST-S-22, INST-S-26 to 35; the package test | `cargo test` of `watane-install`, anywhere (Linux, macOS, cloud): the rules a function decides at the shell unit level (`unit.rs`), the behaviours of a whole run in `script.rs` and the regression files |
 | the slow set: signal and fault sweeps over whole runs, the pseudo-terminal questions, the failing steps of the two-machine driver | `cargo test -p watane-install -- --include-ignored`, anywhere; at most 11,000 process starts (12.1) |
 | the workflow's dry run and its smoke (12.3 `--fresh-home`, INST-S-1 and the 12.4 assertions) | GitHub `macos-15`, by `workflow_dispatch` |
-| J3 between two machines (S55, 12.6) | this Mac and a fresh Tart clone, `sh tests/vm_two_machines.sh [--from <release-dir>]` |
+| J3 between two machines (12.6) | this Mac and a fresh Tart clone, `sh tests/vm_two_machines.sh [--from <release-dir>]` |
 | INST-S-23 to INST-S-25 and the full 12.4 | the clean Mac (the Tart VM of 12.3, `tests/vm_mac.sh`), against a real release |
 
 `factory/check.sh` runs the first row for a task of `install`. The rows
 that need a Mac are `#[ignore = "slow: ..."]` or a shell test and are run
 by the human or the local foreman, as the `real_github` tests are.
 
-### 12.6 Two machines (S55)
+### 12.6 Two machines
 
 `sh tests/vm_two_machines.sh [--from <release-dir>]` runs J3 with Alice on
 this Mac and Bob in a fresh clone of `watane-clean`. It uses the shared
@@ -2024,8 +2019,8 @@ In order, the host driver:
    <alice home>/dist/site`. The bind address is the VM bridge address,
    read as the guest's default gateway with `route -n get default`.
    `PYTHONUNBUFFERED=1` lets the host read the selected port from the log.
-   Stock Apple-signed Python can listen through the host firewall
-   (probed 2026-11-19); the site directory is populated by Alice's test.
+   Stock Apple-signed Python can listen through the host firewall;
+   the site directory is populated by Alice's test.
 6. Runs `cargo test -p watane-app --features driver --test it
    two_machines:: -- --ignored` with the three variables below. It prints
    the test output and requires `two_machines::ac1_j3_two_machines` to
@@ -2076,7 +2071,7 @@ publication, verified installation/use and refusal of tampered bytes. It
 does not prove NAT across the internet or the release app's consent
 window. Bob uses a debug `driver` build: the consent floor requires a
 click; with SIP on and no Accessibility grant, the host cannot script a
-click on the release app in the guest (probed 2026-11-19). Driver support
+click on the release app in the guest. Driver support
 is absent from the release build (app 10). The real VM run by the foreman
 is the AC3 check; the offline fixtures in `tests/it/clean_mac.rs` check
 preflight, lifecycle, cleanup, bridge transport, syntax and lint without
@@ -2084,66 +2079,54 @@ starting an app window or reaching the internet.
 
 ## 13. Provides to, and needs from, other subsystems
 
+Realises: –
+
 | To | What |
 |---|---|
 | a person, J7 | `install.sh`, the archive, the release page (sections 3, 4) |
-| `app` | nothing in code; stage 6 may show the one-liner |
+| `app` | nothing in code |
 
 | From | What |
 |---|---|
 | `host` | `watane --version` (exists); the program `watane` built with `--release --locked` |
 | `dev` | `watane-dev --version` (exists); `scripts/vendor.sh [<out>]` and the `<exe>/../share/watane-dev/vendor` lookup (`dev 6.2`); `doctor --json` for 12.4; DEV-F-13 unchanged |
-| `node` | `watane-node --version` (stage 2) |
-| `dist` | from S444, the release build of `dist/src/bin/`: `target/release/watane-release-inspect`, `watane-release-sign` and `watane-release-control`, packed into `bin/` of both archives (4.2) and not installed by `install.sh` |
+| `node` | `watane-node --version` |
+| `dist` | the release build of `dist/src/bin/`: `target/release/watane-release-inspect`, `watane-release-sign` and `watane-release-control`, packed into `bin/` of both archives (4.2) and not installed by `install.sh` |
 | `app` | the buildable bundle: `cargo tauri build --bundles app` with the config override of 7.3; `Info.plist`; the same `version` in `tauri.conf.json` and `Cargo.toml` |
 | `spec` | TC-7; `factory/check.sh` for the gate |
 
-## 14. Questions
+## 14. Not designed yet
 
-Each has the options, a recommendation, and the cost to undo each. The
-answer used in this document is the recommendation, unless the human says
-otherwise.
-
-| # | Question | Options | Recommendation and used here | Cost to undo |
-|---|---|---|---|---|
-| Q1 | Does a macOS prompt appear for a `curl`-installed app? Facts hold that `curl` sets no quarantine mark, but the S50b author has not seen it on the macOS that the human runs, and Apple changes Gatekeeper between versions (macOS 15 removed the control-click bypass). | (a) Keep 6: no prompt expected; remove the mark anyway; print the text always. (b) Print the text only when `xattr -p` finds a mark. (c) Ask the person to open the app once while the script waits. | (a). INST-S-23 settles it on the clean Mac; if a prompt shows, the text is already there and the one-line `xattr` fixes it. | (a) to (b): remove a few lines of `install.sh`; a text change. |
-| Q2 | Trust beyond TLS and a checksum from the same release. | (a) TLS plus `SHA256SUMS` (5). (b) Also publish GitHub build attestations and, for a person who has `gh`, document `gh attestation verify`; the script does not call it. (c) Sign `SHA256SUMS` with a watane release key (an ed25519 key like `log`'s) whose public half is in `install.sh`, verified in the script with `openssl`/`ssh-keygen -Y verify`. (d) `cargo-vet`-style reproducible builds. | (a) now, (b) when a person asks (a workflow line, no script change). (c) needs a tool that stock macOS may not have (LibreSSL's `openssl` lacks ed25519 verification on some versions; `ssh-keygen -Y verify` exists) and a key that someone must hold, which `watane` otherwise has none for releases; decide with the human before building. | (a) to (b): one workflow step. (a) to (c): a key, a release process, a script change, and every installed copy of the old script stays unsigned. (d): months. |
-| Q3 | Intel Macs. | (a) Unsupported: exit 2 (TC-7: aarch64 first). (b) A second archive `x86_64-apple-darwin` built on `macos-13`, or a universal binary. | (a). A person on an Intel Mac gets a clear stop. | (a) to (b): a target in 4.1, a runner in 7.1, a case in step 4, a second clean machine for the test (cannot be tested on Apple silicon except under Rosetta). |
-| Q4 | The oldest macOS. **S50c: GitHub retired the `macos-14` runner on 2026-11-02, so the release builds on `macos-15` with the deployment target still 14.0: 14.0 is built for, not tested (the VM runs a newer macOS). Raise the floor to 15.0 if an untested 14 is not wanted (one number in `install.sh`, `release.yml`, the fake `sw_vers` tests).** | (a) 14.0, the runner's own, tested. (b) 13 or 12, `MACOSX_DEPLOYMENT_TARGET` lower, untested. | (a). An older number is a claim nobody tests. | Change one number in `install.sh`, `release.yml`; a lower number needs an older test machine. |
-| Q5 | Should the script put `~/.local/bin` on the `PATH` itself? | (a) Print the line only (3.10). (b) Ask y/N and append to `~/.zshrc`. (c) Append silently. | (a): no silent edit of a shell file (VISION), and the app and `watane-dev` work from the full path in the printed `Next:` lines. | (a) to (b): a question and an append; a later uninstall must then know the line it added (receipt gains `edit` entries). |
-| Q6 | How `watane.app` is bundled. | (a) `cargo tauri build --bundles app` with a config override (7.3). (b) Assemble the bundle by hand in `package.sh`. (c) Set `bundle.active: true` in `tauri.conf.json`. | (a); it needs `tauri-cli` on the runner (an exact version, not cached, 7.3). Fall back to (b) if the override does not behave. (c) changes `app`'s config for every `cargo tauri dev` and is not needed. | (a) to (b): a day, `package.sh` only; the tree is unchanged. |
-| Q7 | Where the version comes from. Crates each say `0.1.0` today. | (a) The tag, checked equal to five places (7.2 step 2). (b) A `[workspace.package] version` that every crate inherits. (c) Computed from the tag, written into the files by the workflow. | (a) now, (b) as its own small slice if five places hurt. | (a) to (b): every `Cargo.toml` of the workspace, hakari, the lock; mechanical. |
-| Q8 | Where `install.sh` is served. | (a) A release asset with the version baked in (3.1). (b) `raw.githubusercontent.com/.../main/install/install.sh`. (c) A short URL on a domain that watane owns. | (a): pinned to a release, no moving `main`, no domain. The cost is a long URL, shown once in the README. | (a) to (c): a domain and a redirect; old URLs must keep working. |
-| Q9 | The 26 MB vendor folder in the archive. | (a) In the archive (4.2): the first `watane-dev test` builds offline. (b) A second asset `watane-dev-vendor-<v>.tar.gz`, fetched by the script. (c) `watane-dev` fetches it on first use. | (a). One download, one checksum, no first-use network (F-QUAL-1, DEV-F-14). | (a) to (b): a second file, a second checksum, a script step. (c) puts network and a trust step into `dev`. |
-| Q10 | **Answered (S50c): (b), the Tart VM of 12.3, for every clean-Mac run, with an image without and one with the tools.** Which machine proves J7 ("`watane-dev new` straight after") on a Mac with no command line tools? The allowlist needs a host linker: `dev/allowlist/Cargo.lock` holds `proc-macro2` (a build script), `serde_derive` and `wit-bindgen-rust-macro` (proc macros), which rustc links for macOS with `cc`, and `cc` without the tools is only Apple's stub that asks to install them (`wasm32-wasip2` itself links with `rust-lld`); `publish` and `new --from` also need `git`. The design prints `xcode-select --install` when `xcode-select -p` fails and never runs it (3.9, IN-30). A second macOS user shares the machine's tools and a fresh `HOME` does not remove them, so neither shows what happens without them; GitHub's `macos-15` runner has them. Not yet seen on a Mac (S50a user-sim, from the lock). | (a) Accept: S50b runs the clean-user run (12.3) and reports that J7's `watane-dev test` after the install is proved only with the tools present; the printed line is the remedy. (b) A VM (Tart, UTM) with a fresh macOS and no command line tools, snapshot per run: proves the whole of J7 including the line and the first build. (c) A second physical Mac, or a wiped one. (d) Remove the tools on the human's Mac (`sudo rm -rf /Library/Developer/CommandLineTools`): needs root, breaks the human's own `git` and `cc`, and Xcode may supply them anyway. | (b) once, as a one-time proof for S50b (a day), then (a) for later runs; if the human has no time for a VM, (a) and S50b says so in its report. (d) is not recommended. | (a) to (b): a VM image (15 to 20 GB, macOS licence terms for VMs) and one test script; (c): a machine; (d): reinstalling the tools. |
-| Q11 | Telling a person that a new version exists. | (a) Never, from `install` (VISION). (b) The app shows a link to the release page when the person asks. (c) The app checks GitHub in the background. | (a); (b) is `app`'s decision later. (c) contradicts "no auto-update behind the person's back" unless the person turns it on, as `net` is. | (b) is new `app` work; (c) a switch and a consent text. |
-| Q12 | How the home is deleted on uninstall. | (a) A typed `delete` on a real terminal, no flag, variable or file (8.4). (b) A flag `--delete-home` for scripts. (c) Never: the person deletes `~/.watane` by hand. | (a): the question is one deliberate act on a terminal, and a script or an agent without a terminal cannot answer it. It is not a protection against a program of the same user, which can delete `~/.watane` itself (spec/TECHNICAL 6, not protected); the identity is not recoverable without a backup (F-APP-6), which is why the act is slow. | (a) to (b): a flag; (c): remove the question. |
-| Q13 | A Homebrew tap or a `.pkg` as well. | (a) No. (b) A tap later. | (a): the human chose the one-liner; a tap is another place a version lives. | (b) is an additive stage; nothing here changes. |
-| Q14 | Linux. | (a) Out of scope (9). (b) A CLI-only archive. (c) Archive and app. | (b) for mod gates in S267; Linux installation and app remain deferred. | (a) to (b): a target, a runner, a platform case, a Linux clean machine. |
-| Q15 | Where the receipt and script copy live (`~/.local/share/watane/`). | (a) There (2). (b) Inside the app. (c) `~/.watane` (the home). | (a): the home holds the person's data and an uninstall must not need it. | Change the path in 3 places of this document and the script. |
-| Q16 | Repository settings that the human sets before S50b's first release; nothing in the repository's files can set them. (1) Who can create a `v*` tag, since a tag push starts a release. (2) Who can run the workflow by hand and approve the publishing job. (3) Whether `main` is reviewed, since the workflow publishes only a tag on `main` (7.2 step 2). | (1) (a) a tag ruleset on `refs/tags/v*` (Settings, Rules): restrict creation, update and deletion to the maintainer role, no bypass but admin; (b) the legacy "protected tags" list; (c) nothing. (2) (a) a GitHub environment `release` (Settings, Environments) with required reviewers (the human) and deployment tags `v*` only, named by the `release` job (7.1), plus an environment `prerelease` with no reviewer and deployment tags `v*-*` only, which the job names for a tag with a `-` (added 2026-12-06 by the human, so prereleases go out unattended); the dry run publishes nothing, so `workflow_dispatch` stays with whoever has write access; (b) restrict Actions to the repository's own and pinned actions, and the default `GITHUB_TOKEN` to read-only (Settings, Actions); (c) nothing. (3) (a) a branch ruleset on `main` that requires a pull request and blocks force pushes; (b) none. | (1) (a), (2) (a) with (b)'s read-only default token and "approve runs from outside collaborators", (3) (a). Without them anyone with write access can publish a release that `latest/download` serves; the checksums do not help, as they ride in the same release (5). S50b lists them in its report and does not cut the first release until the human says they are set. | Each is a setting that can be changed at any time; the cost of a missing one is a release that is already public: delete it and the tag (a published `latest` is then served by the previous release) and tell people. |
-| Q17 | **For a later `dev` slice, not S50b.** Two fix texts of `watane-dev` suit a build machine and not an installed one: the toolchain fix `Install rustup with your package manager, then run: rustup default stable` (`env.toolchain`, `dev 3`; an installed person has no package manager to ask and the installer offers rustup), and the missing-vendor fix `'<abs dev>/scripts/vendor.sh' '<path>'` (`env.allowlist`), whose `<abs dev>` is the compile-time path of the build machine's checkout (`CARGO_MANIFEST_DIR`) and does not exist on an installed Mac, where the vendor folder is `~/.local/share/watane-dev/vendor` from the archive. The installer cannot change what `watane-dev` prints (INST-F-13). | (a) Leave as is: `watane-dev doctor` tells an installed person to run a script that is not there. (b) Change `dev`'s texts to point at the installer: the toolchain fix prints the rustup command of 3.7 (still a printed command, DEV-F-13 holds), the vendor fix says `Reinstall watane: curl -fsSL <one-liner> \| sh` when the executable lives in a folder with `../share/watane-dev` (an installed layout) and keeps `vendor.sh` for a checkout. (c) Have the installer set `WATANE_DEV_VENDOR`: it cannot, it edits no shell file. | (b), as its own `dev` slice after S50b, with INST-S-25's literal fix text changed with it (INST-S-25 names dev's text today). | (a) to (b): `dev/src` text in two places, `dev/TECHNICAL.md` 3 and 6.2, and the tests that check the fix strings; a day. |
+- A release key that signs `SHA256SUMS`, verified by the script with a
+  stock macOS tool (IN-8).
+- `watane-dev` fix texts that point an installed person at the installer
+  instead of a checkout's `vendor.sh` and a package manager (IN-32).
+- An installer and a desktop app for Linux, and Intel Macs (9, IN-9, IN-19).
+- A check of the built `watane-dev` before packaging against a rebuild by
+  `beforeBuildCommand`, a `cargo` wrapper or Cargo configuration (7.2 step 4).
 
 ## 15. Decisions of this subsystem
+
+Realises: –
 
 | # | Decision | Reason |
 |---|---|---|
 | IN-1 | One archive per platform with the executables and vendor folder of 4.2 and the app on macOS, plus `SHA256SUMS` and `install.sh`, as assets of one GitHub release. | One download, one checksum, and the layout `vendor_dir` and `find_watane` need (2). |
-| IN-2 | Per-user paths only: `~/.local/{bin,share}` and `~/Applications`. No root. | V5; INST-F-5. The human decided the two folders (2026-11-18). |
-| IN-3 | `curl ... | sh` with the script as a release asset and the version baked in; the script is plain POSIX `sh` on stock macOS tools. | The human's decision; no dependency to install first (3.1, 3.3). |
+| IN-2 | Per-user paths only: `~/.local/{bin,share}` and `~/Applications`. No root. | V5; INST-F-5. The human decided the two folders. |
+| IN-3 | `curl ... | sh` with the script as a release asset and the version baked in, not a moving `main` URL or an own domain; the script is plain POSIX `sh` on stock macOS tools. | The human's decision; no dependency to install first (3.1, 3.3). |
 | IN-4 | A receipt of absolute paths, written last; upgrade and uninstall touch exactly its paths. | The script never guesses what it owns (8.1). |
-| IN-5 | The toolchain is offered, y/N, default N, only on an answer typed on the terminal (`/dev/tty`); with no terminal the answer is N and the commands are printed. | The human's decision (2026-11-18); DEV-F-13; F-MAKE-5. |
+| IN-5 | The toolchain is offered, y/N, default N, only on an answer typed on the terminal (`/dev/tty`); with no terminal the answer is N and the commands are printed. | The human's decision; DEV-F-13; F-MAKE-5. |
 | IN-6 | rustup is installed with `--profile minimal --no-modify-path -t wasm32-wasip2`. | Smallest that `watane-dev` needs; no shell file edit; `watane-dev` finds rustup in `~/.cargo/bin` (`dev 6.1`). |
 | IN-7 | The programs and the app are ad-hoc signed (`codesign --sign -`), and the script removes the quarantine mark and prints the Gatekeeper text. | Apple silicon needs a signature to run; there is no Apple account; the human's "few, calm steps" (6). |
-| IN-8 | The checksum is the only integrity check; its limits are stated (5, 10); no signing key in this version. | No release key exists, and the stock tools cannot verify one (Q2). |
-| IN-9 | Linux is out of scope for this version. | 9. |
-| IN-10 | The script edits no shell file; it prints the line (3.10). | VISION: nothing behind the person's back (Q5). |
+| IN-8 | The checksum is the only integrity check; its limits are stated (5, 10); no signing key in this version. | No release key exists, and the stock tools cannot verify one . |
+| IN-9 | Linux gets a CLI-only archive for mod gates; installing on Linux and a Linux app are not offered. | The Linux app has not been seen on a desktop and needs system packages that a root-free script cannot install (9). |
+| IN-10 | The script edits no shell file; it prints the line (3.10). | VISION: nothing behind the person's back . |
 | IN-11 | The workflow runs on a tag and by hand; a release is a draft until all files are uploaded; a hand run is a dry run. | `latest/download` must never serve a half release (7). |
-| IN-12 | `bundle.active` stays `false`; the workflow asks for the bundle with `--config`. | No change to `app` for a release's sake (7.3, Q6). |
-| IN-13 | The version is the tag, and the workflow checks it equals the crates' and `tauri.conf.json`'s. | A release whose programs print a different number is a bug (7.2, Q7). |
+| IN-12 | `bundle.active` stays `false`; the workflow asks for the bundle with `--config`. | No change to `app` for a release's sake (7.3). |
+| IN-13 | The version is the tag, and the workflow checks it equals the crates' and `tauri.conf.json`'s. | A release whose programs print a different number is a bug (7.2). |
 | IN-14 | A crate `watane-install`, tests only. | The tests must be in `cargo test` and the gate (1). |
 | IN-15 | Tests fake the platform with fake tools first on `PATH`, and the network with `WATANE_RELEASE_BASE`; every answer (the offer and the uninstall question) is typed on a pseudo-terminal, and a test with no terminal runs in a new session. | The real script runs unchanged, with no test-only branch other than the two variables `WATANE_RELEASE_BASE` and `WATANE_RUSTUP_URL` (3.2, 12.1). |
-| IN-16 | "Clean Mac" is a fresh Tart VM of macOS on the human's Mac, cloned per run from a vanilla image (with and without the command line tools), plus an asserted `env -i` environment (12.3, 12.4). Changed in S50c from a second macOS user. | A second user shares the machine's tools and cannot show J7 without them (Q10); a clone per run is clean by construction and S55 reuses it; the assertion, not the machine, is still the proof. |
+| IN-16 | "Clean Mac" is a fresh Tart VM of macOS on the human's Mac, cloned per run from a vanilla image (with and without the command line tools), plus an asserted `env -i` environment (12.3, 12.4). | A second user shares the machine's tools and cannot show J7 without them; a clone per run is clean by construction and the two-machine run (12.6) reuses it; the assertion, not the machine, is still the proof. |
 | IN-41 | Two runs at once are excluded by a `mkdir` lock `~/.watane-install.lock` taken before the receipt is read; the script removes only its own lock, and a lock it finds stops it (exit 5) with the `rm -rf` to run (3.6.2). | Breaking a stale lock cannot be made safe with the tools of 3.3 (pid reuse; two runs breaking one lock). After a `SIGKILL` the person removes it once. Undo: drop the lock; the journal check stays. |
 | IN-42 | The receipt records each install folder's resolved path, and a removal read from a receipt is skipped when its folder now resolves elsewhere (8.5 rule 4). | A same-user link made after the install inside the home must not let a receipt line empty another folder. Added before the first release, when the receipt format cost nothing to change. |
 | IN-44 | With `WATANE_RUSTUP_URL` set, the "install it later" command of offer A names that URL, as the question did. | The command and the question must name the one place the download comes from (3.7). |
@@ -2155,20 +2138,20 @@ otherwise.
 | IN-43 | The undo restores `receipt.old.<pid>` only with its `moved` line; step 0 does nothing when the receipt's own path is not allowed. | A `cp -p` cut short must not replace a whole receipt with a part of it; stale names are evidence while a journal may exist. |
 | IN-17 | The home is deleted on uninstall only by the typed word `delete` on a real terminal; no flag, variable or file answers it. | A deliberate act, since an identity cannot be restored without a backup (F-APP-6). It does not stop a same-user program from deleting the home (spec/TECHNICAL 6). |
 | IN-18 | Nothing checks for a new version and nothing runs after the script ends. | VISION; INST-F-23. |
-| IN-19 | The oldest macOS is 14.0 and the platform is Apple silicon only; since S50c built on `macos-15`, so 14.0 itself is untested (Q4). | What the runner builds and tests (Q3, Q4). |
+| IN-19 | The oldest macOS is 14.0 and the platform is Apple silicon only; the release builds on `macos-15` with deployment target 14.0, so 14.0 itself is untested. Intel Macs stop with exit 2. | GitHub has no `macos-14` runner; a lower number would be a claim nobody tests; an Intel Mac gets a clear stop. |
 | IN-20 | The one-liner is the `latest` URL; a pinned URL exists for a person or an agent who wants one version. | 3.1. |
-| IN-21 | The version is checked against a fixed pattern before it reaches a URL, a file name or the receipt. | curl collapses `..` in a URL path; a version must not choose the repository (3.2; S50a adversary). |
-| IN-22 | Every removal checks the path against the rule of 8.5, not against a prefix; the home question is never asked for `/`, `$HOME` or a folder above it. | The receipt and `WATANE_HOME` are inputs, not proofs (8.4, 8.5; S50a adversary). |
-| IN-23 | The release workflow builds with a read-only token, no persisted credentials and no cache, publishes from a second job that runs no repository code, only for a tag on `main`; a hand run has no input that publishes. | A hostile build dependency must not get a token that writes to the repository (7.1, 7.2; S50a adversary). |
+| IN-21 | The version is checked against a fixed pattern before it reaches a URL, a file name or the receipt. | curl collapses `..` in a URL path; a version must not choose the repository (3.2). |
+| IN-22 | Every removal checks the path against the rule of 8.5, not against a prefix; the home question is never asked for `/`, `$HOME` or a folder above it. | The receipt and `WATANE_HOME` are inputs, not proofs (8.4, 8.5). |
+| IN-23 | The release workflow builds with a read-only token, no persisted credentials and no cache, publishes from a second job that runs no repository code, only for a tag on `main`; a hand run has no input that publishes. | A hostile build dependency must not get a token that writes to the repository (7.1, 7.2). |
 | IN-24 | There is no `--toolchain` flag, and no variable or file says yes. With no terminal the script installs no toolchain and prints the commands. | The human decided the offer is y/N and never silent; an agent that wants the toolchain runs the printed command itself (F-GET-3, 3.7). `--no-toolchain` stays, to skip the question. |
 | IN-25 | The script has no test seam for answers: the toolchain offer and the uninstall question read `/dev/tty` alone. Tests type answers on a pseudo-terminal (`script(1)`, 12.1) and run a no-terminal case in a new session. | A file or variable that answers the offer lets an agent with no terminal install rustup, against F-GET-3 and "never silent"; one that answers the deletion question would be worse. Replaces the earlier seam `WATANE_INSTALL_TTY`, which no longer exists. |
 | IN-26 | A first install, or an upgrade onto a path that no receipt lists, stops with exit 8 if the path exists, and changes nothing; there is no flag that overwrites. | INST-F-19: the script replaces only what it installed (3.4.2). |
 | IN-27 | `~/.local/bin`, `~/.local/share` and `~/Applications` must resolve, with links followed, inside the home; else exit 2. | INST-F-5's intent: write only under the person's home, even if a link would lead elsewhere (3.4.1). |
-| IN-28 | S50b does not cut the first release before the human has set the repository settings of Q16 (tag ruleset for `v*`, environment `release` with a required reviewer, read-only default token, `main` reviewed). | The workflow's own rules (7) assume them; the repository, not the repository's files, enforces who may start a release. |
+| IN-28 | A release is cut only with these repository settings, which the human sets: a tag ruleset on `refs/tags/v*` that restricts creation, update and deletion to the maintainer role; an environment `release` with the human as required reviewer and deployment tags `v*`, and an environment `prerelease` with no reviewer and deployment tags `v*-*`; Actions restricted to the repository's own and pinned actions, with a read-only default `GITHUB_TOKEN`; a branch ruleset on `main` that requires a pull request and blocks force pushes. | The workflow's own rules (7) assume them; the repository, not the repository's files, enforces who may start a release. |
 | IN-29 | The receipt is the last entry of one swap and its move is the commit point; before it the old version and receipt can be put back whole (a journal and `.old.<pid>` names, undone on failure, on `HUP`/`INT`/`TERM` and by the next run after a `SIGKILL`); what only the old receipt held and the `.old` names are removed after it. | A rollback's exit 5 must be true, and a re-run must not meet its own half-swapped files as foreign (exit 8) (3.6, INST-S-14, 32, 33). |
-| IN-30 | The script checks `xcode-select -p` and, when the command line tools are missing, prints `xcode-select --install` with one line of why; it never runs it and prints nothing when the tools are present. | The maker tools need `cc` and `git`; macOS opens its own dialog, and the install is the person's to start (3.9, INST-S-34; Q10 asks the human how J7 is proved without them). |
+| IN-30 | The script checks `xcode-select -p` and, when the command line tools are missing, prints `xcode-select --install` with one line of why; it never runs it and prints nothing when the tools are present. | The maker tools need `cc` and `git`; macOS opens its own dialog, and the install is the person's to start (3.9, INST-S-34; IN-16 asks the human how J7 is proved without them). |
 | IN-31 | The app is built with `cargo tauri build ... -- --locked`, and INST-S-29 checks the workflow line. | A release must build the app from the reviewed lock, as the programs are (7.3). |
-| IN-32 | Dev's fix texts for the toolchain and the vendor folder are not changed in this design; a later `dev` slice points them at the installer (Q17). | `install` changes no code of another subsystem and INST-F-13 keeps `watane-dev` as it is. |
+| IN-32 | Dev's fix texts for the toolchain and the vendor folder are not changed in this design; pointing them at the installer is not designed yet (14). | `install` changes no code of another subsystem and INST-F-13 keeps `watane-dev` as it is. |
 | IN-33 | A live journal of another pid stops the run (exit 5); the message names the journal file to remove when that pid was reused by an unrelated program. The script never removes it itself, since it cannot tell a reused pid from a running install. | Undo: drop the line; or later add a lock with the start time. |
 | IN-34 | An archive with any symbolic-link or hard-link member is refused (exit 5) before it is unpacked, and `package.sh` refuses to make an archive with such a member (a link inside the app bundle or the vendor folder); a program input that is itself a link is followed, not refused (10, Not protected). | A link to a file outside the tree would make `chmod` or a copy touch it; a watane archive has none. Undo: drop the check. |
 | IN-35 | `journal.<pid>` and `receipt.new.<pid>` are created only where nothing exists, under noclobber. | A link planted at a predictable name must not be written through. Undo: drop the check and `set -C`. |
@@ -2177,3 +2160,7 @@ otherwise.
 | IN-38 | 8.5 rule 3 resolves the holding folder against its install folder, and rule 2 refuses a `bin/` name ending in `.mine`. | A link inside an install folder must not lead a removal into the rest of the home. |
 | IN-39 | An install folder must resolve strictly below the resolved home, in 3.4.1, in 8.5 rule 3 and for the closing `rmdir`; a link to the home itself is refused, a link to another folder below it still works. | A link `~/.local/bin -> ~` made the removal rule reach `~/watane-x` and the home's top level. |
 | IN-40 | The archive tree includes the bundle’s `_CodeSignature` folder and its four files when `codesign` is on `PATH`; fake bundles have none without it. | Ad-hoc signing adds these files on macOS; the same tree test must also pass on Linux without signing tools (4.2, 12.1). |
+| IN-50 | No Gatekeeper prompt is expected for a `curl`-installed app; the script removes the quarantine mark anyway and always prints the text of 6.2. | `curl` sets no quarantine mark, and Apple changes Gatekeeper between versions; INST-S-23 checks it on a clean Mac. |
+| IN-51 | The vendor folder is in the archive (4.2). | One download, one checksum, and the first `watane-dev test` builds offline (F-QUAL-1, DEV-F-14). |
+| IN-52 | No Homebrew tap and no `.pkg`. | The human chose the one-liner; a tap is another place a version lives. |
+| IN-53 | The receipt and the script copy live in `~/.local/share/watane/`, not in the app or the home. | The home holds the person's data, and an uninstall must not need it (2). |

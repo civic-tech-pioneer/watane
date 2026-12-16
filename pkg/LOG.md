@@ -2,6 +2,28 @@
 
 Newest entries first; records explain changes, while TECHNICAL holds the contract.
 
+## 2026-12-14: pkg VISION in charter form (proposal)
+
+Proposed for Merlijn's approval with the rollout PR.
+
+- proposed for VISION: the statement "`pkg` is the one place that says what a mod is, what it may ask for, and what bytes stand for it" (the existing words of Why), Role, Responsibilities (7 lines), Secrets and Collaborators, all new.
+- proposed for VISION: "Boundaries: pkg never" becomes Never lines pkg:VB1 to pkg:VB4, each with its owner; "keeps a second list of grants" moved into a responsibility; "depends on another watane subsystem" moved to Collaborators.
+- proposed for VISION: Goals served and Success without technology or section numbers ("WIT world" is "contract"; "on macOS and Linux" is "every platform"; "no rule coded twice" is "accept and refuse exactly the same").
+- Reviewed by two fresh reviewers against the template; the second found one departure (a Never line without an owner), removed.
+
+## 2026-12-14: pkg documents state what holds today
+
+Form, by the rollout of the spec structure. No rule changes meaning except where listed for Merlijn in the PR.
+
+- History out: step, stage, slice, plan-item and question references removed from FUNCTIONAL and TECHNICAL; "until A4" and "from release R" notes now state today's rule (0.1.0 and 0.2.0 both accepted) and the refusal of 0.1.0 sits under FUNCTIONAL Later.
+- FUNCTIONAL areas regrouped by what pkg does, each with `serves`; "shall" written as "must"; requirement ids unchanged.
+- TECHNICAL: `Realises:` on every section (inferred, for review). Records moved to NOTES.md: section 12 (build plan) and section 15 (questions for spec/).
+- split check: none (coupling: the most common change, a new grant, touches classification 4.5, types 5.1 and the release encoding 7.2 together; a split along those lines would separate requirements that always change together).
+
+## 2026-12-14: adopted by spec-adopt
+
+Merlijn approved rolling the spec structure out to every watane subsystem and mod (thread "Restructure watane project, pkg, log, dist, install specs"). `factory/config.toml` gains `[spec]` with levels, subsystems and records (`S[0-9]{3}`, the slice ids); spec-lint findings are errors from here on.
+
 ## 2026-12-09: review round 1 pipe payload admission
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):

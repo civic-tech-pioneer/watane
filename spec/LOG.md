@@ -2,6 +2,33 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-14: project VISION in template form (proposal)
+
+Proposed for Merlijn's approval with the rollout PR; nothing here is decided until they answer.
+
+- Sections now follow the project VISION template: statement, Why, Goals, Non-goals, Trade-offs, Priorities, Success, Later. "Order of work" became Priorities, ranked outcomes without step numbers; "Each step must work before the next one starts" and "a question that only a later step needs waits" left the vision (scheduling belongs to the plan).
+- proposed for VISION: statement without "the watane maker tools" and with "unlike an app store or a platform".
+- proposed for VISION: Why and why-now without technology ("a runtime that connects mods through typed interfaces", "isolated runtimes and signed publication").
+- proposed for VISION: V1, V2, V4, V5, V7 reworded as outcomes for a person without parts or technology; V5's device-use sentence moved to VB5; V7's last sentence moved to VB4, which says it carries what people want, believe and know (dist does move mods between people).
+- proposed for VISION: VB1 to VB5 ids; VB2 reworded without part names.
+- proposed for VISION: Priorities 1 to 9 as observable outcomes; Success 6 to 9 added for priorities 6 to 9; Later without the first-version wording.
+- Reviewed by three fresh reviewers against the template; the last found no departures.
+
+## 2026-12-14: project documents state what holds today
+
+Form, by the rollout of the spec structure (M12, M3). No rule changes meaning; where a record was the only place a rule was stated, the rule now sits in TECHNICAL and the story in NOTES.md.
+
+- History out: step, stage, slice, review and plan-item ids (P16, P17, P21, P22), dates and "built in A3, until then" notes removed from FUNCTIONAL and TECHNICAL. Each "until then" note that describes a 0.1.0 mod now reads "For a 0.1.0 mod: ..."; TECHNICAL states the 0.2.0 rule in its body.
+- FUNCTIONAL areas renamed from build steps to what they do, each with `serves` (inferred from the goals each area's requirements name).
+- TECHNICAL: `Realises:` on every section (inferred, for review); section 7 renamed "Decisions"; section 8 now holds only where journeys are tested; section 9 holds only what is not designed yet; section 11 has no open question.
+- Records moved to NOTES.md: the build order (section 8), the design status per step (section 9), the settled O-2, and PEERS section 11.
+- Rules extracted from those records: W35 gains the six manager answers, W38 the restart detection and ask-resolved answers, TC-8 the three host parts that stay, section 4 the durable workflow library, and a new decision W44 holds the vault and gateway rules.
+- split check: none (code: the project's requirements are already split by subsystem; a capability of the project would not match one code unit).
+
+## 2026-12-14: adopted by spec-adopt
+
+Merlijn approved rolling the spec structure out to every watane subsystem and mod (thread "Restructure watane project, pkg, log, dist, install specs"). `factory/config.toml` gains `[spec]` with levels, subsystems and records (`S[0-9]{3}`, the slice ids); spec-lint findings are errors from here on.
+
 ## 2026-12-13: objects cross between mods
 
 The human, in the sync session, after weighing the rule "only host resources cross links" against the gateway:
