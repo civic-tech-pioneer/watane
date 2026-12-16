@@ -329,7 +329,7 @@ fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
     );
 
     let nope = w.manager("api.disable", json!({"local":"nope"}));
-    assert_eq!(nope["err"]["code"], "no_mod");
+    assert_eq!(nope["err"]["failure"]["code"], "no_mod");
     assert_eq!(w.app.reduced.lock().unwrap().len(), 3);
     // Without a question: the app was never asked a request.
     assert!(w.app.requests.lock().unwrap().is_empty());
@@ -384,7 +384,7 @@ fn ac3_s82_open_page_refuses_invalid_targets_without_effects() {
         ("Bad!", "bad_request"),
     ] {
         let result = w.manager("api.open-page", json!({"local":name}));
-        assert_eq!(result["err"]["code"], code, "{name}: {result}");
+        assert_eq!(result["err"]["failure"]["code"], code, "{name}: {result}");
         assert!(w.app.reduced.lock().unwrap().is_empty());
     }
 }
@@ -456,7 +456,9 @@ fn ac5_s82_manager_component_exports_open_page() {
     assert_eq!(function.params, vec![("local".into(), "string".into())]);
     assert_eq!(
         function.result.as_deref(),
-        Some("result<_, record { code: string, message: string }>")
+        Some(
+            "result<_, variant { failure(record { code: string, message: string }), refused(enum { bad-request, no-mod, no-function, disabled, not-granted, conflict, cancelled, trap, internal, limit-memory, limit-handles, limit-inbound, limit-depth, limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls }) }>"
+        )
     );
 }
 
@@ -485,7 +487,7 @@ fn ac3_s42_a_request_is_pending_then_decided_by_the_app_host_f_51() {
     // The app acts, not the host: the grant is still withdrawn.
     assert_eq!(w.code("recs", "api.suggest"), CallCode::NotGranted);
     assert_eq!(
-        w.manager("api.request-enable", json!({"local":"counter"}))["err"]["code"],
+        w.manager("api.request-enable", json!({"local":"counter"}))["err"]["failure"]["code"],
         "bad_request"
     );
     assert_eq!(w.state("0123456789abcdef0123456789abcdef"), Value::Null);
@@ -596,7 +598,7 @@ fn ac5_s44_one_request_at_a_time_host_f_51() {
         ),
     ] {
         let second = w.manager(function, args);
-        assert_eq!(second["err"]["code"], "request_open");
+        assert_eq!(second["err"]["failure"]["code"], "request_open");
         assert!(second["err"]["message"].as_str().unwrap().contains(&id));
     }
     assert_eq!(w.app.requests.lock().unwrap().len(), 1);
@@ -615,7 +617,7 @@ fn ac5_s44_one_request_at_a_time_host_f_51() {
 fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future_host_f_53() {
     let w = World::standard();
     let id = w.manager("api.request-enable", json!({"local":"counter"}));
-    assert_eq!(id["err"]["code"], "bad_request");
+    assert_eq!(id["err"]["failure"]["code"], "bad_request");
     w.manager("api.disable", json!({"local":"counter"}));
     let _gate = w.app.gate();
     let id = w.manager("api.request-enable", json!({"local":"counter"}))["ok"]
@@ -676,7 +678,7 @@ fn ac8_s47_a_preview_refuses_requests_but_reduces_host_f_55() {
             .unwrap()
     };
     let refused = call("api.request-enable", json!({"local":"counter"}));
-    assert_eq!(refused["err"]["code"], "refused");
+    assert_eq!(refused["err"]["failure"]["code"], "refused");
     assert_eq!(
         call("api.disable", json!({"local":"counter"})),
         json!({"ok":null})
@@ -720,7 +722,7 @@ fn ac8_s47_a_home_with_no_app_refuses_requests_but_reduces_host_f_55() {
             .unwrap()
     };
     let refused = call("api.request-enable", json!({"local":"counter"}));
-    assert_eq!(refused["err"]["code"], "refused");
+    assert_eq!(refused["err"]["failure"]["code"], "refused");
     assert_eq!(
         call("api.disable", json!({"local":"counter"})),
         json!({"ok":null})
@@ -886,7 +888,7 @@ fn ac9_s5_3_a_component_that_imports_manage_without_the_world_is_refused() {
     copy(&fixture("manager"), &manager);
     fs::write(
         manager.join("wit/world.wit"),
-        "package mods:manager@0.1.0;\ninterface api { who: func() -> string; }\nworld manager { import watane:host/caller@0.1.0; export api; }\n",
+        "package mods:manager@0.1.0;\ninterface api { who: func() -> string; }\nworld manager { import watane:host/caller@0.2.0; export api; }\n",
     )
     .unwrap();
     let home = tempfile::tempdir().unwrap();

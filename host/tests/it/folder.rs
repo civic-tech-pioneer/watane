@@ -385,5 +385,5 @@ fn folder_manager_withdraw_keeps_files_and_cannot_request_grant() {
         json!({"local":"folder-holder", "grant":"picked-folder"}),
     );
     assert!(matches!(refused, Ok(Value::Object(_))));
-    assert_eq!(refused.unwrap()["err"]["code"], "not_declared");
+    assert_eq!(refused.unwrap()["err"]["failure"]["code"], "not_declared");
 }

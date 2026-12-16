@@ -92,15 +92,13 @@ fn env_prefix_exact_and_host_owned() {
         },
     )
     .unwrap();
-    assert_eq!(
-        host.call(
+    let err = host
+        .call(
             &Caller::Page,
             &local,
             "items.env-get",
-            json!({"name":"WATANE_VAULT_JEV_KEY"})
+            json!({"name":"WATANE_VAULT_JEV_KEY"}),
         )
-        .unwrap_err()
-        .code,
-        watane_host::CallCode::NotGranted
-    );
+        .unwrap_err();
+    assert_eq!(err.code, watane_host::CallCode::NotGranted, "{err:?}");
 }
