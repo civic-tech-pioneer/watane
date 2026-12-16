@@ -599,6 +599,117 @@ async fn s574_refusal_stores_no_consent_and_a_later_open_asks_again() {
     assert_eq!(app.asked.lock().unwrap().len(), 2);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s574_manage_grant_drops_toolset_names_and_requires_new_consent() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::default());
+    let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
+    let host = Host::open(
+        dir.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["toolbox", "manager"]
+                .iter()
+                .map(|name| watane_host::Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        host.install(plan, watane_host::Requester::App),
+    )
+    .await
+    .expect("install manager fixtures")
+    .unwrap();
+    let manage = watane_host::watane_pkg::Grant::Manage;
+    host.revoke(&local("manager"), &manage).unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("m").unwrap(),
+        vec!["manager:api".into()],
+    )
+    .unwrap();
+
+    let caller = Arc::clone(&host);
+    let first = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox"),
+                "api.probe".into(),
+                json!({"toolsets": ["m"]}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while app.asked.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("manager toolset consent");
+    let names = app.asked.lock().unwrap()[0].functions.clone();
+    assert!(!names.is_empty());
+    assert_eq!(app.asked.lock().unwrap()[0].origin, local("toolbox"));
+    app.held.lock().unwrap()[0]
+        .take()
+        .unwrap()
+        .send(ConsentAnswer::Granted)
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(8), first)
+        .await
+        .expect("first manager describe")
+        .unwrap()
+        .unwrap();
+    assert!(result.as_str().unwrap().contains("manager_api_who"));
+    let stored = &host.get(&local("toolbox")).unwrap().consents;
+    assert!(!stored.is_empty());
+
+    host.grant(&local("manager"), &manage).unwrap();
+    let stored = &host.get(&local("toolbox")).unwrap().consents;
+    assert_eq!(
+        stored,
+        &[Consent::Toolset {
+            toolset: "m".into(),
+            functions: vec![]
+        }]
+    );
+
+    let caller = Arc::clone(&host);
+    let second = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox"),
+                "api.probe".into(),
+                json!({"toolsets": ["m"]}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while app.asked.lock().unwrap().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("new consent after manage grant");
+    assert_eq!(app.asked.lock().unwrap()[1].functions, names);
+    app.held.lock().unwrap()[1]
+        .take()
+        .unwrap()
+        .send(ConsentAnswer::Granted)
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(8), second)
+        .await
+        .expect("renewed manager describe")
+        .unwrap()
+        .unwrap();
+    assert!(result.as_str().unwrap().contains("manager_api_who"));
+}
+
 #[test]
 #[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s448_borrowed_authority_refuses_v2_toolset_open() {
