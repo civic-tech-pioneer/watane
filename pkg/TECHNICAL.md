@@ -288,13 +288,11 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `watane:host/env@0.2.0` | read names and values under `[env] prefix`, after host-owned exclusions (host 6.15) | `Env { prefix }` |
 | import | `watane:host/identity-sign@0.2.0` | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
 | import | `watane:host/manage@0.2.0` | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
-| import | `watane:host/streams@0.1.0` | 0.1.0 only: open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
 | import | `watane:host/reader-stream@0.2.0` | a provider-owned channel, actual page-reader attachment and bounded writes across call instances (host 6.6, `spec/design/S460.md`) | none |
 | import | `watane:host/claude-types@0.2.0` | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
 | import | `watane:host/claude-code@0.2.0` | start Claude Code, unchecked (host 19.3) | `ClaudeCode` |
 | import | `watane:host/claude-code-shell@0.2.0` | start Claude Code with shell and web, unchecked (host 19.3) | `ClaudeCodeShell` |
 | import | `watane:host/claude-session@0.2.0` | say, answer, interrupt and compact on the stream a mod consumes (host 19.3) | none |
-| import | `watane:host/https-stream@0.1.0` | 0.1.0 only: an HTTPS request as a stream (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | `watane:host/accounts@0.2.0` (`spec/design/S434.md` 1.3) | send a request with an account that the host holds, as `sending`: `progress` and a `future` of the response (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | `watane:host/agent-tools@0.2.0` | open, describe, call and close toolsets (host 19.5) | none |
 | import | `watane:host/timers@0.2.0` | per-mod timers (host 19.6) | none |
@@ -314,13 +312,12 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 
 The workflow interface has the exact methods, variants, parameter names and result types of `wit/workflow.wit` (`spec/design/S434.md` 4.3). `Mod::read` refuses a changed copy under rule `import` or `export`, including extra methods. A workflow provider named by `deps.json` must have exactly one world, as for an ordinary Call provider.
 | export | `watane:host/timer-sink@0.2.0` | the host calls the mod with the fired timers of host 19.6; `fired` is an `async func`; host-only: no other mod calls it | none |
-| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0`, `watane:host/timer-sink@0.1.0` | 0.1.0, refused in an async-model world: the host calls a synchronous legacy mod with items, producer signals and timers; host-only | none |
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
 The `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the 0.2.0 page and provider fixtures. The 0.2.0 host interfaces include Claude, agent-tools, agent-access and accounts. `wasi:http@0.3` is accepted under `Http` grants, and `watane:workflow@0.1.0` is accepted under a Call grant to its provider.
 
-> The `watane:host@0.1.0` rows stand beside `@0.2.0`; `accounts`, `wasi:http@0.3` and `watane:workflow@0.1.0` are accepted.
+> Only `watane:host@0.2.0` is accepted; `watane:workflow@0.1.0` is a separate package and remains accepted.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -409,11 +406,13 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 
-**Accepted versions of `watane:host` (C1).** `Mod::read` accepts `watane:host@0.1.0` and
-`@0.2.0`. A mod that names any other version is rule `wit`, message `watane:host@<v> is not
-accepted; the version is 0.2.0`. A release that accepts only `0.2.0` refuses `0.1.0` with rule
-`wit`, message `watane:host@0.1.0 is not accepted; build against watane:host@0.2.0`; that release
-is not made yet (FUNCTIONAL, Later).
+**Accepted versions of `watane:host` (C1).** `Mod::read` accepts only
+`watane:host@0.2.0`. An imported or exported host interface at another version
+is refused under rule `import` or `export`, naming the interface and telling the
+maker to move to `watane:host@0.2.0`. `check_component` applies the same rule
+to decoded component imports and exports, including those absent from the
+declared world, under rule `component`. `watane:workflow@0.1.0` is separate and
+remains accepted.
 
 **One instance (`spec/design/S434.md` 2.2).** The host starts one instance for each mod, so
 `check_component` (4.9) refuses a component whose exports come from more than one instance, rule
@@ -456,20 +455,10 @@ When a mod has both a nested call and an async own outlet, this nested-caller
 message applies. Otherwise an async outlet with a sync entry is refused with
 `<interface>.<function>: a mod with an async outlet must expose only async entry functions`.
 `check_component` checks the decoded import and export async ABI against the
-WIT, and also applies the rule when the component uses WASI 0.3. Existing
-0.1.0 synchronous nested calls remain accepted.
+WIT, and also applies the rule when the component uses WASI 0.3.
 
-An async-model world cannot import the 0.1.0 agent interfaces `streams`,
-`claude-types`, `claude-code`, `claude-code-shell`, `claude-session`,
-`agent-tools`, `agent-access`, `https-stream`, `timers` or `host-info`.
-`Mod::read` refuses each such import with rule `import` and the message
-`<interface>: a 0.1.0 agent import cannot be used in the async model`.
-It also refuses the legacy exports `stream-sink`, `stream-producer` and
-`timer-sink` with rule `export` and the message
-`<interface>: a 0.1.0 sink export cannot be used in the async model`.
-An otherwise synchronous 0.1.0 world keeps these imports.
-The async-model check uses the decoded component's imports too, so an
-undeclared base WASI 0.3 import cannot bypass these refusals.
+Every host interface at 0.1.0 is refused by C1, whether the world or decoded
+component otherwise selects the async model.
 
 **Async outlet rule.** An async-model world may import its own
 `mods:*` event or collect outlet only in the error-bearing C10 form. The

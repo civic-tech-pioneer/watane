@@ -194,35 +194,6 @@ pub(crate) fn async_model_interface(name: &str) -> bool {
                 .is_some_and(|(_, version)| version.starts_with("0.3."))
 }
 
-pub(crate) fn legacy_agent_import(name: &str) -> bool {
-    name.strip_prefix("watane:host/")
-        .and_then(|name| name.strip_suffix("@0.1.0"))
-        .is_some_and(|name| {
-            matches!(
-                name,
-                "streams"
-                    | "claude-types"
-                    | "claude-code"
-                    | "claude-code-shell"
-                    | "claude-session"
-                    | "agent-tools"
-                    | "agent-access"
-                    | "https-stream"
-                    | "timers"
-                    | "host-info"
-            )
-        })
-}
-
-pub(crate) fn legacy_sink_export(name: &str) -> bool {
-    matches!(
-        name,
-        "watane:host/stream-sink@0.1.0"
-            | "watane:host/stream-producer@0.1.0"
-            | "watane:host/timer-sink@0.1.0"
-    )
-}
-
 #[derive(Default)]
 struct SignatureShape {
     async_value: bool,
@@ -1080,6 +1051,15 @@ pub(crate) fn read(
                 }
             };
             let (ns, pkg) = (interface.namespace(), interface.package());
+            if ns == "watane" && pkg == "host" && interface.version().to_string() != "0.2.0" {
+                violation(
+                    violations,
+                    if import { Rule::Import } else { Rule::Export },
+                    "wit/world.wit",
+                    format!("{text} is not accepted; move to watane:host@0.2.0"),
+                );
+                continue;
+            }
             if text == "watane:workflow/workflow@0.1.0" {
                 if !workflow_interface_exact(&resolve, *id) {
                     violation(
@@ -1150,10 +1130,7 @@ pub(crate) fn read(
             if !import
                 && matches!(
                     text.as_str(),
-                    "watane:host/stream-sink@0.1.0"
-                        | "watane:host/stream-producer@0.1.0"
-                        | "watane:host/timer-sink@0.1.0"
-                        | "watane:host/timer-sink@0.2.0"
+                    "watane:host/timer-sink@0.2.0"
                 )
             {
                 world.host_exports.push(interface);
@@ -1162,54 +1139,25 @@ pub(crate) fn read(
             let accepted = import
                 && match ns {
                     "watane" => match text.as_str() {
-                        "watane:host/state@0.1.0" => {
-                            world.storage = true;
-                            true
-                        }
                         "watane:host/state@0.2.0" => {
                             world.storage = true;
-                            true
-                        }
-                        "watane:host/manage@0.1.0" => {
-                            world.manage = true;
                             true
                         }
                         "watane:host/manage@0.2.0" => {
                             world.manage = true;
                             true
                         }
-                        "watane:host/https-stream@0.1.0" => {
-                            world.http = true;
-                            true
-                        }
                         "watane:host/accounts@0.2.0" => {
                             world.http = true;
-                            true
-                        }
-                        "watane:host/identity-sign@0.1.0" => {
-                            identity_sign = Some(text.clone());
                             true
                         }
                         "watane:host/identity-sign@0.2.0" => {
                             identity_sign = Some(text.clone());
                             true
                         }
-                        "watane:host/agent-access@0.1.0" | "watane:host/agent-access@0.2.0" => {
+                        "watane:host/agent-access@0.2.0" => {
                             slug.as_str() == "agent"
                         }
-                        "watane:host/caller@0.1.0"
-                        | "watane:host/claude-code@0.1.0"
-                        | "watane:host/claude-code-shell@0.1.0"
-                        | "watane:host/followed-keys@0.1.0"
-                        | "watane:host/followed-read@0.1.0"
-                        | "watane:host/env@0.1.0"
-                        | "watane:host/picked-folder@0.1.0"
-                        | "watane:host/streams@0.1.0"
-                        | "watane:host/claude-types@0.1.0"
-                        | "watane:host/claude-session@0.1.0"
-                        | "watane:host/agent-tools@0.1.0"
-                        | "watane:host/timers@0.1.0"
-                        | "watane:host/host-info@0.1.0" => true,
                         "watane:host/caller@0.2.0"
                         | "watane:host/claude-types@0.2.0"
                         | "watane:host/claude-code@0.2.0"
@@ -1296,28 +1244,6 @@ pub(crate) fn read(
             .get(&outlet.to_string())
             .is_some_and(|functions| functions.values().any(|is_async| *is_async))
     });
-    if async_model {
-        for name in import_functions.keys() {
-            if legacy_agent_import(name) {
-                violation(
-                    violations,
-                    Rule::Import,
-                    "wit/world.wit",
-                    format!("{name}: a 0.1.0 agent import cannot be used in the async model"),
-                );
-            }
-        }
-        for name in export_functions.keys() {
-            if legacy_sink_export(name) {
-                violation(
-                    violations,
-                    Rule::Export,
-                    "wit/world.wit",
-                    format!("{name}: a 0.1.0 sink export cannot be used in the async model"),
-                );
-            }
-        }
-    }
     for (key, item) in &wit_world.imports {
         let (WorldKey::Interface(_), WorldItem::Interface { id, .. }) = (key, item) else {
             continue;
