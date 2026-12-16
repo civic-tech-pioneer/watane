@@ -13,10 +13,7 @@ use tempfile::TempDir;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use watane_host::{
-    Answer, Caller, Confirm, ConsentAnswer, ConsentRequest, Host, InstallRequest, Limits,
-    LocalName, Mode, Requester, Source, TestClock, TestConsumer, TestStream,
-};
+use watane_host::{Caller, Host, Limits, LocalName, Mode, TestConsumer, TestStream};
 
 pub(crate) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -304,22 +301,6 @@ pub(crate) async fn serve_relay() -> Served {
         origin,
     }
 }
-async fn serve_agent() -> Served {
-    let env = Env::new(&["latch", "relay", "agent"]);
-    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
-    let client = Client::builder()
-        .no_proxy()
-        .resolve("agent.localhost", ([127, 0, 0, 1], served.port).into())
-        .build()
-        .unwrap();
-    let origin = format!("http://agent.localhost:{}", served.port);
-    Served {
-        _env: env,
-        served,
-        client,
-        origin,
-    }
-}
 async fn serve_s448_agent() -> Served {
     let env = Env::new(&["s448-agent"]);
     let served = env.host.serve(0, axum::Router::new()).await.unwrap();
@@ -390,60 +371,6 @@ async fn s448_agent_access_stream_holds_and_releases_manage_lease() {
         w.host().profile_manager_leases().is_empty()
     });
     w.served.shutdown().await;
-}
-struct PendingConsent;
-impl Confirm for PendingConsent {
-    fn install(
-        &self,
-        request: InstallRequest,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Answer> + Send>> {
-        let digest = request.digest;
-        Box::pin(async move {
-            Answer::Approve {
-                digest,
-                withhold: vec![],
-            }
-        })
-    }
-    fn consent(
-        &self,
-        _: ConsentRequest,
-    ) -> std::pin::Pin<Box<dyn Future<Output = ConsentAnswer> + Send>> {
-        Box::pin(std::future::pending())
-    }
-}
-async fn serve_pending_agent() -> Served {
-    let dir = tempfile::tempdir().unwrap();
-    let host = Host::open(
-        dir.path(),
-        Mode::Home {
-            app: Some(Arc::new(PendingConsent)),
-        },
-        Limits::default(),
-    )
-    .unwrap();
-    let plan = host
-        .plan(
-            ["latch", "relay", "agent"]
-                .iter()
-                .map(|name| Source::Folder(fixture(name)))
-                .collect(),
-        )
-        .unwrap();
-    host.install(plan, Requester::App).await.unwrap();
-    let served = host.serve(0, axum::Router::new()).await.unwrap();
-    let client = Client::builder()
-        .no_proxy()
-        .resolve("agent.localhost", ([127, 0, 0, 1], served.port).into())
-        .build()
-        .unwrap();
-    let origin = format!("http://agent.localhost:{}", served.port);
-    Served {
-        _env: Env { dir, host },
-        served,
-        client,
-        origin,
-    }
 }
 impl Served {
     pub async fn call(&self, function: &str, args: Value, connection: Option<&str>) -> Value {
@@ -541,11 +468,11 @@ impl Channel {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 // HOST-F-62 (part): checks a channel message that names another connection's id is answered `bad_request`; not the delivery of streams, the queue or the close (siblings).
 async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids_host_f_62() {
-    let served = serve_pending_agent().await;
+    let served = serve_s448_agent().await;
     let mut first = Channel::open(&served).await;
     let second = Channel::open(&served).await;
     first
-        .send_raw(r#"{"id":"x","fn":"api.connection","args":5}"#)
+        .send_raw(r#"{"id":"x","fn":"api.post-cancel-started","args":5}"#)
         .await;
     let x = tokio::time::timeout(Duration::from_secs(2), first.next())
         .await
@@ -554,7 +481,8 @@ async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids_host_f_62() {
     assert_eq!(x["error"]["code"], "bad_request");
     first
         .send_raw(
-            &json!({"id":"y","fn":"api.connection","args":null,"connection":second.id}).to_string(),
+            &json!({"id":"y","fn":"api.post-cancel-started","args":null,"connection":second.id})
+                .to_string(),
         )
         .await;
     let y = tokio::time::timeout(Duration::from_secs(2), first.next())
@@ -563,15 +491,17 @@ async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids_host_f_62() {
     assert_eq!(y["id"], "y");
     assert_eq!(y["error"]["code"], "bad_request");
     first
-        .send_raw(&json!({"id":"v".repeat(128),"fn":"api.connection","args":null}).to_string())
+        .send_raw(
+            &json!({"id":"v".repeat(128),"fn":"api.post-cancel-started","args":null}).to_string(),
+        )
         .await;
     let valid = tokio::time::timeout(Duration::from_secs(2), first.next())
         .await
         .expect("a 128-character id must settle");
     assert_eq!(valid["id"], "v".repeat(128));
-    assert_eq!(valid["value"], first.id);
+    assert_eq!(valid["value"], false);
     for (id, extra) in [("z".to_owned(), true), ("q".repeat(129), false)] {
-        let mut call = json!({"id":id,"fn":"api.connection","args":null});
+        let mut call = json!({"id":id,"fn":"api.post-cancel-started","args":null});
         if extra {
             call["unexpected"] = json!(true);
         }
@@ -597,267 +527,23 @@ async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids_host_f_62() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac85_a_binary_frame_is_ignored_and_the_channel_stays_open() {
-    let served = serve_pending_agent().await;
+    let served = serve_s448_agent().await;
     let mut page = Channel::open(&served).await;
-    let call = json!({"id":"b","fn":"api.connection","args":null}).to_string();
+    let call = json!({"id":"b","fn":"api.post-cancel-started","args":null}).to_string();
     page.socket
         .send(Message::Binary(call.into_bytes().into()))
         .await
         .unwrap();
-    page.send_raw(&json!({"id":"t","fn":"api.connection","args":null}).to_string())
+    page.send_raw(&json!({"id":"t","fn":"api.post-cancel-started","args":null}).to_string())
         .await;
     let reply = tokio::time::timeout(Duration::from_secs(2), page.next())
         .await
         .expect("the channel must stay open after a binary frame");
     assert_eq!(reply["id"], "t");
-    assert_eq!(reply["value"], page.id);
+    assert_eq!(reply["value"], false);
 }
 
-async fn agent_result(w: &Served, stream: &str) -> String {
-    for _ in 0..200 {
-        let value = w.call("api.read-result", json!({"sid":stream}), None).await;
-        if let Some(text) = value["value"].as_str() {
-            return text.to_owned();
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("agent access stream had no result");
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S457 full WASM stream lifecycle"]
-async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
-    let w = serve_agent().await;
-    let mut page = Channel::open(&w).await;
-    assert_eq!(
-        page.call("api.connection", Value::Null).await["value"],
-        page.id
-    );
-    assert_eq!(
-        w.call("api.connection", Value::Null, None).await["value"],
-        Value::Null
-    );
-    assert_eq!(
-        w.call("api.manage", Value::Null, None).await["value"],
-        json!({"err":"not-page"})
-    );
-    assert_eq!(
-        call_as(
-            w.host(),
-            Caller::Mod(local("agent")),
-            "agent",
-            "api.manage",
-            Value::Null
-        )
-        .unwrap(),
-        json!({"err":"not-page"})
-    );
-    page.call("api.after", Value::Null).await;
-    assert_eq!(agent_result(&w, "timer-result").await, "not-page");
-    let unknown = page
-        .call(
-            "api.allow",
-            json!({"client":"local/missing","profile":"p","reach":"read"}),
-        )
-        .await;
-    assert_eq!(unknown["value"], json!({"err":"no-mod"}));
-    assert_eq!(
-        page.call(
-            "api.allow",
-            json!({"client":"local/agent","profile":"p","reach":"read"})
-        )
-        .await["value"],
-        json!({"err":"no-mod"})
-    );
-    assert_eq!(
-        page.call("api.store", json!({"profile":"p","text":"x".repeat(4097)}))
-            .await["value"],
-        json!({"err":"too-large"})
-    );
-    assert_eq!(
-        page.call(
-            "api.store",
-            json!({"profile":"p","text":"\u{e9}".repeat(2049)})
-        )
-        .await["value"],
-        json!({"err":"too-large"})
-    );
-    for profile in ["p".repeat(65), "bad/profile".to_owned()] {
-        assert_eq!(
-            page.call("api.store", json!({"profile":profile,"text":"x"}))
-                .await["value"],
-            json!({"err":"too-large"})
-        );
-    }
-    assert_eq!(
-        page.call(
-            "api.allow",
-            json!({"client":"local/relay","profile":"p","reach":"x".repeat(4097)})
-        )
-        .await["value"],
-        json!({"err":"too-large"})
-    );
-    let refused = page.call("api.manage", Value::Null).await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(
-        agent_result(&w, &format!("ended/{refused}")).await,
-        "consent-refused:manage"
-    );
-    w.host()
-        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
-    w.host()
-        .set_fake_agent_access("profile-access", watane_host::ConsentAnswer::Granted);
-    w.host()
-        .set_fake_agent_access("profile-change", watane_host::ConsentAnswer::Refused);
-    let exact = format!("{}\u{202e}\n", "x".repeat(4092));
-    assert_eq!(exact.len(), 4096);
-    assert!(
-        page.call("api.store", json!({"profile":"p","text":exact}))
-            .await["value"]["ok"]
-            .is_string()
-    );
-    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(agent_result(&w, &manager).await, r#"{"type":"granted"}"#);
-    assert_eq!(w.host().profile_manager_leases().len(), 1);
-    let access = page
-        .call(
-            "api.allow",
-            json!({"client":"local/relay","profile":"p","reach":"read"}),
-        )
-        .await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(agent_result(&w, &access).await, r#"{"type":"granted"}"#);
-    let store = page
-        .call("api.store", json!({"profile":"p","text":"read"}))
-        .await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(
-        agent_result(&w, &format!("ended/{store}")).await,
-        "consent-refused:store:p"
-    );
-    w.host().end_profile_manager(&page.id);
-    assert_eq!(
-        agent_result(&w, &format!("ended/{manager}")).await,
-        "closed"
-    );
-    let manager2 = page.call("api.manage", Value::Null).await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(agent_result(&w, &manager2).await, r#"{"type":"granted"}"#);
-    drop(page);
-    assert_eq!(
-        agent_result(&w, &format!("ended/{manager2}")).await,
-        "closed"
-    );
-    let installed = std::fs::read_to_string(crate::active_catalog(w._env.dir.path())).unwrap();
-    assert!(
-        !installed.contains("profilemanager")
-            && !installed.contains("profileaccess")
-            && !installed.contains("profilechange")
-    );
-    w.served.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S457 full WASM stream lifecycle"]
-async fn ac85_pending_questions_end_when_client_install_or_page_channel_ends() {
-    let w = serve_pending_agent().await;
-    let mut page = Channel::open(&w).await;
-    let access = page
-        .call(
-            "api.allow",
-            json!({"client":"local/relay","profile":"p","reach":"read"}),
-        )
-        .await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.host().remove(&local("relay"), false).unwrap();
-    assert_eq!(
-        agent_result(&w, &format!("ended/{access}")).await,
-        "consent-refused:profile:local/relay:p"
-    );
-    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    drop(page);
-    assert_eq!(
-        agent_result(&w, &format!("ended/{manager}")).await,
-        "consent-refused:manage"
-    );
-    w.served.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S457 full WASM stream lifecycle"]
-async fn ac85_a_fifth_open_question_on_one_page_channel_is_refused() {
-    let w = serve_pending_agent().await;
-    let mut page = Channel::open(&w).await;
-    for _ in 0..4 {
-        let asked = page.call("api.manage", Value::Null).await;
-        assert!(asked["value"]["ok"].is_string(), "{asked}");
-    }
-    assert_eq!(
-        page.call("api.manage", Value::Null).await["value"],
-        json!({"err":"too-many"})
-    );
-    w.served.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S457 full WASM stream lifecycle"]
-async fn ac85_a_question_for_a_disabled_origin_client_is_refused() {
-    let w = serve_pending_agent().await;
-    let mut page = Channel::open(&w).await;
-    w.host().disable(&local("relay")).unwrap();
-    assert_eq!(
-        page.call(
-            "api.allow",
-            json!({"client":"local/relay","profile":"p","reach":"read"})
-        )
-        .await["value"],
-        json!({"err":"no-mod"})
-    );
-    w.served.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S457 full WASM stream lifecycle"]
-async fn ac85_the_profile_manager_lease_ends_after_30_minutes() {
-    let w = serve_agent().await;
-    let clock = TestClock::new();
-    w.host().set_test_clock(clock.clone());
-    w.host()
-        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
-    let mut page = Channel::open(&w).await;
-    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(agent_result(&w, &manager).await, r#"{"type":"granted"}"#);
-    assert_eq!(w.host().profile_manager_leases().len(), 1);
-    clock.advance(Duration::from_secs(1799));
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(w.host().profile_manager_leases().len(), 1);
-    clock.advance(Duration::from_secs(1));
-    assert_eq!(
-        agent_result(&w, &format!("ended/{manager}")).await,
-        "closed"
-    );
-    assert!(w.host().profile_manager_leases().is_empty());
-    w.served.shutdown().await;
-}
+// Current 0.2.0 agent-access stream coverage is above and in s448_session.
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 // HOST-F-62, HOST-F-65 (part): a 0.2.0 returned stream uses the page connection;
