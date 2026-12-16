@@ -34,4 +34,4 @@ interface api {
   nan: func() -> f64;
   infinity: func() -> f32;
 }
-world echo { import watane:host/state@0.1.0; export api; }
+world echo { import watane:host/state@0.2.0; export api; }

@@ -70,13 +70,13 @@ impl Guest for Echo {
     }
     fn opt_opt(_: Option<Option<u32>>) {}
     fn put(key: String, value: Vec<u8>) {
-        watane::host::state::put(&key, &value);
+        watane::host::state::put(&key, &value).expect("state put");
     }
     fn read(key: String) -> Option<Vec<u8>> {
-        watane::host::state::get(&key)
+        watane::host::state::get(&key).expect("state get")
     }
     fn delete(key: String) {
-        watane::host::state::delete(&key);
+        watane::host::state::delete(&key).expect("state delete");
     }
     fn put_twice() {
         Self::put("a".into(), vec![1, 2]);
