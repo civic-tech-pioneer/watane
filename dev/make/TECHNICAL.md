@@ -908,10 +908,12 @@ After each contract step, dev drains `Harness::take_state_await_warnings()`.
 Each observation is paired with the step's `call` or `deliver` handler name
 and becomes a warning-class `test.state_await_write` problem. Its message names
 the handler, state key and imported package call; its fix says to commit state
-before that call or read the key again afterward. The host tracks reads only
-within a transaction segment, marks them on an async package import, clears
-one key on a subsequent get, and resets them on `state.commit`. This is a
-report, so the contract step result and command status do not change.
+before that call or commit, then read the key again afterward. An existing
+overlay permits only the first repair. Host runtime 2.6 and section 7 define
+observation and the unchanged conflict baseline. The warning is a report, so
+the contract step result and command status do not change. A warning drained
+after restart may be labelled `restart`; observations before `stop_all` are
+dropped. These are test-harness reporting limits.
 
 For each file: `watane_host::Harness::open(dir, fakes)` (a new temporary
 home with only this mod, fresh state), then each step through

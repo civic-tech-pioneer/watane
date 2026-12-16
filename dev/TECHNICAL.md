@@ -308,6 +308,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `test.unit_limit` | 1 | a unit test binary passed the time or memory limit | `unit tests stopped at <test> after <n> s` / `... used more than 512 MiB` | — |
 | `test.contract_file` | 1 | a test file does not parse or has a wrong field | serde's text, or the field | `See the contract test form in AGENTS.md` |
 | `test.contract` | 1 | each failed contract step | `<file> step <n> (<call>): expected <x>, got <y>` | — |
+| `test.state_await_write` | warning | contract handler writes a key read before an awaited package call | `<handler> reads state key \`<key>\` before awaiting \`<call>\` and writes it afterward` | `Commit state before awaiting \`<call>\`, or commit, then read \`<key>\` again after it`; for an overlaid key: `Commit state before awaiting \`<call>\`` |
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
@@ -506,7 +507,7 @@ so doctor can suggest serving the same mod.
 contracts so both failures reach the agent.
 Contract steps also produce warning-class `test.state_await_write` when a
 handler writes a state key read before a faked awaited package call; the warning
-names the handler, key and call and offers commit-before-call or fresh-read fixes.
+names the handler, key and call and offers commit-before-call or commit-then-read fixes.
 When `.watane-dev.json` records local providers, `test` runs each source-backed
 provider's full test (check, build, unit tests and contracts) once, uses existing
 prebuilt components where there is no source, and uses the public host plan to check the current
@@ -1335,6 +1336,7 @@ rules belong to 15.1.
 | DEV-S-67 | `scripted_preview::*`, `preview::unix::tests::s114_restart_*` | CLI diagnostics, loopback scripted preview, and the home lock across shutdown |
 | DEV-S-65 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix), `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`, `preview::openai::tests::ac2_read_script_names_an_unknown_field_the_file_and_the_fix` (Unix) | child process and script validation |
 | DEV-S-71 | `s460::dev_f_60_reader_drop_and_write_timeout_are_offline_contract_fakes`, `s460::dev_f_60_unfaked_reader_calls_are_deterministic`, `s460::dev_f_60_malformed_reader_fake_names_the_wit_error`, `s460::dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone`, `s460::dev_f_60_no_fake_cannot_attach_without_a_page`, `s460::dev_f_60_reader_stream_rejects_non_fakeable_functions_at_file_read` | integration: committed 0.2.0 Wasm fixture and the real Harness; no network |
+| DEV-S-72 | `contract::s564_dev_f_62_state_write_after_await_warns_only_for_stale_read` | integration: template mod with faked awaited package call; warning message, fix and line |
 | J1 | `journey::ac1_j1_reading_list_on_real_programs` | journey: slow, needs WATANE_BIN |
 | S11 | `journey_s11::ac4_s11_call_and_event_across_two_served_mods` | journey: slow, needs WATANE_BIN |
 

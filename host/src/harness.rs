@@ -12,11 +12,13 @@ use watane_pkg::InterfaceName;
 /// Interface without version -> function -> JSON result.
 pub type Fakes = BTreeMap<String, BTreeMap<String, Value>>;
 
-/// A state key written after a package call without a commit or fresh read.
+/// A state key written after a package call without a commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateAwaitWarning {
     pub key: String,
     pub awaited_call: String,
+    /// An overlay existed at the awaited call, so only committing before it repairs the pattern.
+    pub commit_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

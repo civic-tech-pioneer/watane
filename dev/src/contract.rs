@@ -591,8 +591,12 @@ pub fn contract_tests(
             Ok(harness) => {
                 let mut harness = Some(harness);
                 let mut await_warnings = Vec::new();
+                let lines = step_lines(&text);
+                let mut step_index = 0;
                 let (passed, failures) =
                     run_steps_with_caller(&file, &contract.steps, slug.as_str(), &mut |step| {
+                        let line = lines.get(step_index).copied();
+                        step_index += 1;
                         let result = match &step.target {
                             Target::Call(name) => {
                                 let harness = harness.as_ref().expect("harness open");
@@ -650,19 +654,20 @@ pub fn contract_tests(
                                 harness
                                     .take_state_await_warnings()
                                     .into_iter()
-                                    .map(|warning| (handler.to_owned(), warning)),
+                                    .map(|warning| (handler.to_owned(), line, warning)),
                             );
                         }
                         result
                     });
-                for (handler, warning) in await_warnings {
+                for (handler, line, warning) in await_warnings {
                     errors.push(Problem::new(Code::TestStateAwaitWrite, format!(
                         "{handler} reads state key `{}` before awaiting `{}` and writes it afterward",
                         warning.key, warning.awaited_call
-                    )).at(&file, None, None).fix(format!(
-                        "Commit state before awaiting `{}`, or read `{}` again after it",
-                        warning.awaited_call, warning.key
-                    )));
+                    )).at(&file, line, None).fix(if warning.commit_only {
+                        format!("Commit state before awaiting `{}`", warning.awaited_call)
+                    } else {
+                        format!("Commit state before awaiting `{}`, or commit, then read `{}` again after it", warning.awaited_call, warning.key)
+                    }));
                 }
                 report.passed += passed;
                 failures
