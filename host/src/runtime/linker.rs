@@ -151,8 +151,8 @@ fn refuse_inactive_concurrent(
         return Ok(false);
     };
     let refusal = Arc::clone(&frame.refusal);
-    super::call::abort_refused_frame(frame);
     refusal.reject(cause.clone());
+    super::call::abort_refused_frame(frame);
     for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
         *slot = refused_result(&result_ty, &cause)?;
     }
@@ -222,8 +222,8 @@ fn link_host_fn(
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                         refusal.reject(cause.clone());
+                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                         result_types
                             .iter()
                             .zip(results.iter_mut())
@@ -265,8 +265,8 @@ fn link_async_outlet_fn(
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        super::call::abort_refused_frame(store.data_mut().frame_mut());
                         refusal.reject(cause.clone());
+                        super::call::abort_refused_frame(store.data_mut().frame_mut());
                         result_types
                             .iter()
                             .zip(results.iter_mut())
@@ -835,12 +835,12 @@ pub(super) fn linker(
                                             )?;
                                         }
                                         Err(error) => {
+                                            refusal.reject(error.clone());
                                             accessor.with(|mut store| {
                                                 super::call::abort_refused_frame(
                                                     store.data_mut().frame_mut(),
                                                 )
                                             });
-                                            refusal.reject(error.clone());
                                             results[0] = refused_result(&result_type, &error)?;
                                         }
                                     }
@@ -888,8 +888,8 @@ pub(super) fn linker(
                                         )?;
                                     }
                                     Err(error) => {
-                                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                                         refusal.reject(error.clone());
+                                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                                         results[0] = refused_result(&result_type, &error)?;
                                     }
                                 }
@@ -1795,8 +1795,8 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             Ok((match answer {
                 Ok(()) => Ok(()),
                 Err(error) => {
-                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
                     cx.data().frame().refusal.reject(error.clone());
+                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
                     Err(StatePutError::Refused(error.code.into()))
                 }
             },))
@@ -2704,8 +2704,8 @@ fn link_agent_v2(
                                             let error = CallError::new(crate::CallCode::Limit(crate::Limit::ToolCalls), "toolset.call exceeds the 32-call limit");
                                             let frame = store.data_mut().frame_mut();
                                             let refusal = Arc::clone(&frame.refusal);
-                                            super::call::abort_refused_frame(frame);
                                             refusal.reject(error.clone());
+                                            super::call::abort_refused_frame(frame);
                                             for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
                                                 *slot = refused_result(&result_ty, &error)?;
                                             }
