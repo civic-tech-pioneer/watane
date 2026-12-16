@@ -1220,17 +1220,18 @@ summary = "Keep a list of books to read."
 package mods:reading-list@0.1.0;
 
 interface books {
-  add: func(title: string) -> result<_, string>;
-  all: func() -> list<string>;
+  add: async func(title: string) -> result<_, string>;
+  all: async func() -> list<string>;
 }
 
 interface events {
-  added: func(title: string);
+  use watane:host/refusal@0.2.0.{code};
+  added: async func(title: string) -> result<_, code>;
 }
 
 world reading-list {
-  import watane:host/state@0.1.0;
-  import watane:host/caller@0.1.0;
+  import watane:host/state@0.2.0;
+  import watane:host/caller@0.2.0;
   import events;
   export books;
 }
@@ -1248,11 +1249,11 @@ book."`, `deps.json` = `{\n  "mods:reading-list": null\n}\n`, the copies
 package mods:recommendations@0.1.0;
 
 interface suggest {
-  next: func() -> option<string>;
+  next: async func() -> option<string>;
 }
 
 world recommendations {
-  import watane:host/state@0.1.0;
+  import watane:host/state@0.2.0;
   import mods:reading-list/books@0.1.0;
   export mods:reading-list/events@0.1.0;
   export suggest;
