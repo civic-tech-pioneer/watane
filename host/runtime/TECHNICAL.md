@@ -297,7 +297,7 @@ agent ones is in 19.1):
 | `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
 | `streams`, exports `stream-sink`, `stream-producer` | none for a 0.2.0 mod (19.2) |
 | `claude-code`, `claude-code-shell`, `claude-session`, `claude-types` | `start` returns `starting`; `resource session` (19.1) |
-| `https-stream` | none for a 0.2.0 mod; `wasi:http@0.3` `send` for granted hosts, `accounts.send` for accounts (19.4) |
+| `wasi:http@0.3`, `accounts.send` | granted hosts and account-bound requests (19.4) |
 | `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
 | `agent-access` | `ask` is `async` and returns a `stream<list<u8>>` (19.1) |
 
@@ -425,7 +425,7 @@ A nested call (the `func_new` of a call import of consumer C):
 The writes of P commit when P's call succeeds, even if C fails later
 
 
-> For a 0.2.0 mod, the 0.2.0 call algorithm below holds; the algorithm above, with one call at a time per mod, is for a 0.1.0 mod.
+The async call algorithm below holds for 0.2.0 host imports. The preceding per-call algorithm remains for host-free synchronous components.
 
 **0.2.0 call algorithm** (I2, C2). Steps 1 to 3 of the
 top-level call stay (a host-only export is now `timer-sink` alone). Then:
@@ -963,7 +963,7 @@ Order: events of one emitter arrive in emission order. The emitter never
 learns its subscribers. The queue is in memory; a crash loses undelivered
 events.
 
-> For a 0.2.0 mod, the text below holds; a 0.1.0 mod gets the synchronous delivery above, before the top-level call returns.
+The async delivery rule below holds for 0.2.0 host imports.
 
 **0.2.0 delivery** (C10). The events of a commit, at a task's return or
 at `state.commit` (7), are delivered after that commit, each as a new task in the

@@ -588,9 +588,8 @@ does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
-The no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
+The no-payload `http-any` case of `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case is in the 0.2.0 WIT.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
-Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with the `claude-code` cases.
 
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|
