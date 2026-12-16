@@ -529,6 +529,76 @@ async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
     pending.abort();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s574_refusal_stores_no_consent_and_a_later_open_asks_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::default());
+    let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
+    let host = Host::open(
+        dir.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["toolbox", "tool"]
+                .iter()
+                .map(|name| watane_host::Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        host.install(plan, watane_host::Requester::App),
+    )
+    .await
+    .expect("install refusal fixtures")
+    .unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+
+    for attempt in 0..2 {
+        let caller = Arc::clone(&host);
+        let pending = tokio::spawn(async move {
+            caller
+                .call_async(
+                    Caller::Page,
+                    local("toolbox"),
+                    "api.probe".into(),
+                    json!({"toolsets": ["t"]}),
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while app.asked.lock().unwrap().len() <= attempt {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("a fresh consent question");
+        let request = &app.asked.lock().unwrap()[attempt];
+        assert_eq!(request.origin, local("toolbox"));
+        assert_eq!(request.via, local("toolbox"));
+        assert_eq!(request.functions, TOOL_NAMES.map(str::to_owned));
+        app.held.lock().unwrap()[attempt]
+            .take()
+            .unwrap()
+            .send(ConsentAnswer::Refused)
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(8), pending)
+            .await
+            .expect("refused call finishes")
+            .unwrap();
+        assert!(
+            result.is_err(),
+            "refusal should reject the call: {result:?}"
+        );
+        assert!(host.get(&local("toolbox")).unwrap().consents.is_empty());
+    }
+    assert_eq!(app.asked.lock().unwrap().len(), 2);
+}
+
 #[test]
 #[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s448_borrowed_authority_refuses_v2_toolset_open() {

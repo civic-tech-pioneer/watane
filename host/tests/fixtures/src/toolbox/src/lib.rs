@@ -29,7 +29,7 @@ impl exports::mods::toolbox::api::Guest for Toolbox {
         }
     }
 
-    fn attempted() -> bool {
+    async fn attempted() -> bool {
         ATTEMPTED.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
