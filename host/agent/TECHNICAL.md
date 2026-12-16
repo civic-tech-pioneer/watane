@@ -26,9 +26,7 @@ consents, the origin client rules, the grants and the claude launcher limits
 (19.3, 19.5, 19.7) stay. What the spec says here is the target; each marker
 says which part builds it.
 
-**Terms.** *Producer* and *consumer* of a stream (19.2). A *host stream* has
-the host as producer (`claude-code.start`, `https-stream.start`,
-`agent-tools.call`); a *mod stream* is opened by a mod with `streams.open`.
+**Terms.** A component-model stream has one producer and one consumer.
 The *origin client* is the mod whose authority a chain carries: for a page
 call, the mod of the page; for an agent call (a job of 19.5 or a `tools/call` on `/mcp/agent`), the handle's origin client with the install generation it had when the handle opened, never the tool's mod,
 and only for work that ends with the call (19.5, Borrowed authority); for an item call, a job call or a timer call, the origin client of the
@@ -142,8 +140,7 @@ and `manage.request`, return `result<T, code>`. Existing error variants of
 `followed-keys`, `followed-read`, `picked-folder` and `identity-sign` gain a
 case with `code`; `identity-sign` calls it `host-refused` to keep its existing
 `refused` case. `manage` wraps its existing `failure` in `manage-error` beside
-`refused(code)`. The full signatures stay in the 0.2.0 WIT; the 0.1.0 WIT is
-unchanged.
+`refused(code)`. The full signatures are in the canonical 0.2.0 WIT.
 
 **0.2.0 interfaces** (6.4). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
@@ -215,7 +212,7 @@ interface state { /* get, put, delete as 6.4 */  use refusal.{code};
                   variant state-error { conflict, refused(code) }
                   commit: func() -> result<_, state-error>; }   // 7
 interface timer-sink { fired: async func(id: string); }
-interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // 6.6 step 7
+interface caller { /* who, identity, connection, request-scope; see 6.6 */   // 6.6 step 7
   self-identity: func() -> result<string, code>; // executing mod, not caller or origin
   cancelled: func() -> bool;               // a pure read: the current call's signal is set
   on-cancel: async func();                 // resolves when it is set; never fails
@@ -224,7 +221,7 @@ interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // 
 ```
 
 `timers` (19.6), `host-info`, the rest of `caller` and the `claude-types` types not
-shown are as in 0.1.0. A task that honours its call's cancellation (6.6 step 7) checks
+shown are as in the canonical host WIT. A task that honours its call's cancellation (6.6 step 7) checks
 `caller.cancelled()` between steps, or races its work with `caller.on-cancel()`, and ends
 its turn. The owner checks of today are kept for the host's own resources:
 
@@ -268,162 +265,19 @@ starting progress stream closes its session and Claude process.
 
 The host keeps a private connection queue for page `/channel` messages (8.4). Mod code does not import host streams or export stream sinks; its streams and futures use component-model resources and the fences of 6.6.
 
-### 19.4 HTTPS streams and accounts
+### 19.4 HTTP and accounts
 
-> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 2 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. A moved body is also bounded at handoff by the receiving store. The mod that sends a moved request supplies the network grant. Options from the constructing mod are discarded; the receiver may build a new request with its own options or send the moved request under default timeouts. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden; the legacy list below names only two `OpenAI-*` fields. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories. The rest of this section describes 0.1.0 compatibility.
+A granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row; `spec/design/S481.md`): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules), or it holds a separately approved `HttpAny` grant and the public-address check of 6.8 passes at the actual dial; no redirect is followed; request and response bodies are each bounded to 2 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. A moved body is also bounded at handoff by the receiving store. The mod that sends a moved request supplies the network grant. Options from the constructing mod are discarded; the receiver may build a new request with its own options or send the moved request under default timeouts. On direct `wasi:http` requests to either granted path, a mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection`, which remains forbidden as a hop-by-hop header. All `OpenAI-*` names, `ChatGPT-Account-Id`, `Host`, framing names and non-token names remain forbidden. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host refuses every mod-supplied `Authorization`, `Cookie` and `Proxy-*` header before adding the credential itself, checks the account's destination rules below, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. Before handing an account response to the mod, the host strips `Authorization`, `Cookie` and `Proxy-*` from its headers and trailers; direct responses keep them. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories.
 
-`HttpAny` widens only `wasi:http` direct send. It gives no account or legacy `https-stream` destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
+`HttpAny` widens only `wasi:http` direct send. It gives no account destination. The broad path keeps the direct-request header rule and streaming bounds here, refuses mixed public/local DNS answers and never connects through a proxy or second resolver; TLS still verifies the original URL hostname. A preview holding `HttpAny` needs a scoped fake for every `wasi:http` send, including a URL also covered by a named-host grant; a missing fake refuses without a real request. Outside preview, a named-host request keeps its existing policy even when the broad grant is also held. In debug test routing only, the impossible route name `*broad-test-socket` names the one local TLS fixture socket exempt from the address guard; no such marker exists in a normal build.
 
 For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
 
 A lost `Http` grant or a disabled, removed or updated sending mod or origin client cancels a live account request. A pending request is fenced before send. Started I/O or a delivered response body may still finish after `Http` revocation; bytes already sent cannot be undone.
 
-`https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
-`method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
-(agentic-harness TECHNICAL 5.)
+**Account binding.** `accounts.send` uses an in-process `AccountSource`; no mod sees a token or key. An OpenAI request may use only `POST https://api.openai.com/v1/responses` or `GET https://api.openai.com/v1/models`, with no query or nondefault port. The host asks for a fresh access token per request and sets `Authorization: Bearer <token>` after refusing the mod's credential headers. Missing app or account returns the corresponding WIT error. A sign-out calls `Host::account_changed(&Account::OpenAi)` and ends pending account requests with `gone`. A request already sent may finish after withdrawal; bytes cannot be recalled.
 
-- **The request text**. An object with these fields only; any other field is
-  `bad-launch {field: <it>, reason: "unknown field"}`, as is a wrong type, and text that is
-  no JSON object (`field: "request"`). A field whose value is `null` is as good as missing.
-  `url`: text. `method`: exactly `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `headers`: an object
-  of text values (default none). `body`: text, sent as its UTF-8 bytes (default empty).
-  `account`: text. `idle-s`: an integer; **0 or over 300 is `bad-launch {field: "idle-s", reason:
-  "an integer from 1 to 300"}`** at the call.
-- **Items.** First `{status, headers}`; then one item per server-sent event,
-  or per 64 KiB chunk of a body that is not SSE. The exact forms:
-  - *First item*: the text `{"status":<n>,"headers":{"<name>":"<value>",...}}`, compact, the
-    status as a number, header names in lower case in the order they were first sent, a header
-    sent more than once as one entry with its values joined by `, `, every value as sent
-    (bytes that are not UTF-8 are replaced). It comes first, before the body is read, so a
-    status of 307, 429 or 500 arrives as the same item and the body follows as below.
-  - *SSE*: the response is SSE when its `content-type` is `text/event-stream` (parameters and
-    case ignored). The item is the event's `data` text: its `data` lines joined by `\n`, one
-    leading space of each removed, the bytes as sent. The parser is the WHATWG one (lines end
-    in LF, CR or CRLF; a line that starts with `:` is a comment; a blank line ends the event;
-    a leading byte-order mark is dropped); an event with no `data` line gives no item, one
-    with an empty `data` line gives an empty item, and an event that the stream cut before its
-    blank line is dropped. The 4 MiB item limit counts data and inter-line LF bytes.
-    An event over that limit ends the stream `failed("a server-sent event is over 4 MiB")`.
-  - *Any other body*: items of exactly 65 536 bytes, the last one shorter, whatever the sizes
-    of the reads (150 KiB is items of 65 536, 65 536 and 22 528). The rest of the last chunk is
-    delivered when the body ends and when the stream ends `idle-timeout` or `failed`.
-  - After the last item the stream ends `closed`; the connection is closed.
-- **Refused at the call, before a byte leaves** (the `start-error`): a URL that
-  is not `https`, with userinfo, or whose host is not exactly one of the mod's granted `Http`
-  hosts: `destination`. The host is read as 19.4 reads it (lower case, one trailing dot
-  dropped: `API.OpenAI.com` and `api.openai.com.` are the granted `api.openai.com`;
-  `api.openai.com..` is not), and the port is part of the grant's text: the URL's port
-  `443`, written or not, is the grant `host`; any other port needs the grant `host:port`.
-  One parse (the `url` crate) decides the check and the connection; the request leaves with
-  `Host: <name>` (or `<name>:<port>`) in lower case, the path and query as parsed, and no
-  fragment. The headers `Authorization`, `Cookie`, `Host`,
-  `Proxy-*`, `OpenAI-Organization`, `OpenAI-Project`, `ChatGPT-Account-Id`,
-  their names compared without case (`host`, `AUTHORIZATION`, `proxy-authorization`),
-  and any name that is not an HTTP token (a leading `:` pseudo-header, white
-  space, a control character): `forbidden-header(<name as the mod wrote it>)` (HOST-S-64). 0.2.0 adds the
-  names that the host's client sets or frames itself, which a mod could use to smuggle a
-  second request or an encoding it cannot read: `Content-Length`, `Transfer-Encoding`,
-  `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer` and `Accept-Encoding` (the host sends
-  `Accept-Encoding: identity`, so the items are the bytes the server meant). A header value
-  with a control character is `bad-launch {field: "headers", ..}`. A body over 1 MiB
-  (1 048 576 bytes): `too-large`. With `account: "openai"`, anything but `POST
-  https://api.openai.com/v1/responses` or `GET https://api.openai.com/v1/models` (the path
-  as parsed, no query, no port): `destination`. The `judge` account has its own
-  destination rule below. Any other account value is `destination`. At apply the
-  host checks again that the mod is enabled and the hosts still granted, else the stream
-  ends `gone` (19.6, At apply: the origin client too).
-- No redirects. No retries: a mod decides retries.
-- **Idle.** No bytes for `idle-s` ends the stream `idle-timeout`: the connect, the TLS
-  handshake, the wait for the response head and each wait for the next bytes of the body each
-  get `idle-s` (a response that sends its head and then nothing is `idle-timeout` after
-  `idle-s`, its first item delivered). The clock does not run while the host waits for room in
-  the stream or for the participant (19.7).
-- **The connection.** One connection per stream, `HTTP/1.1` over TLS 1.2 or 1.3 with the
-  webpki roots and no client certificate (19.4); the name is the URL's host. Certificate and
-  name checks are never off, also under debug-only test routing (19.9: the test root is an added root).
-  A connect, TLS or HTTP failure ends the stream `failed("<what>")` (a message that holds no
-  token). A connection that the server resets or closes before the response head ends the stream
-  `failed("HTTP: connection ended before the response head: <what>")`. A response
-  head that fails to parse ends the stream `failed("HTTP: invalid response head: <what>")`.
-  **Reading stops while the stream is full** (19.2, In flight and Deferred batch): the
-  host pushes an item, and when the push fails `full` it tries again every 5 ms without reading
-  the connection, so a consumer that defers makes the server's writes block once the kernel
-  buffers are full. Items counted in the budgets of 19.2 are the 64 KiB chunks and the events.
-- **Ends.** Any end of the stream (a close, `cancel`, `gone`, the idle clock, the host closing)
-  closes the connection at once. A withdrawal of the account consent (19.7) and a sign-out
-  (`account_changed`, below) end the live `openai` streams `gone`, and so does the loss of the
-  stream's `Http` grant (a `revoke`), a disabled, removed or updated consumer or origin client
-  (19.2, Ends), after the catalog write.
-- **Account `openai`.** The app runs Sign in with ChatGPT and keeps the tokens
-  (app 19.1). The host asks `AccountSource::openai_token` for a fresh access
-  token per request and adds `Authorization: Bearer <token>`. Without an app:
-  the stream ends `no-app`; without tokens: `no-account`. The consent of
-  19.7 is held first. The order, all after the apply and before a byte leaves:
-  a preview uses the local fake of 19.9 when configured and otherwise ends
-  `no-account` (19.7, Previews). A home with no app, or an app whose
-  `accounts()` is `None`, ends `no-app` and asks nobody; then the consent of 19.7 (the first
-  item `consent-pending`, `consent-refused(what)`); then one call of `openai_token`, whose
-  `NoAccount` is `no-account` and `Unavailable(m)` is `failed("account unavailable: <m>")`;
-  then the request. The token goes into the `Authorization` header (marked sensitive) and
-  nowhere else: not in an item, an outcome or a log, and the mod's headers cannot hold
-  one. A sign-out (`Host::account_changed(&Account::OpenAi)`) ends every live `openai`
-  stream `gone`.
-  OpenAI response headers are passed through and may identify the participant's organization
-  or project, while the request still refuses mod-supplied authorization and cookie headers.
-  A request body can start work at OpenAI that continues after withdrawal or sign-out and
-  uses the participant's plan (spec/TECHNICAL.md 6).
-- **Account `judge`** (N10). The host keeps the judge's
-  key as an account `judge`, as it keeps the OpenAI tokens. The participant
-  enters the key and the judge's origin (`https://host[:port]`) in the app, on
-  the manager page of that checked provider (app 19.4).
-  - Identity: the host uses the identity of the mod executing
-    `https-stream.start` (`<publisher>/<slug>`, with the same form as
-    `caller.identity()`), compared exactly. The unchecked provider, another
-    publisher's mod gets `no-account`. A preview gets `no-account` unless
-    the scripted judge of 19.9 is configured.
-  - Value: `account` is exactly `openai` or `judge`; any other value is
-    refused `destination`.
-  - Binding: the OpenAI account origin `https://api.openai.com` is refused
-    for `account: "judge"` at the call, before account lookup. Otherwise the
-    key is looked up by the caller's identity (`AccountSource::judge`),
-    so a caller with no key of its own gets `no-account`. A request with
-    `account: "judge"` is refused before a byte leaves (`destination`) unless
-    the caller is the provider the key was entered for, the method is `POST`,
-    and the URL's origin is exactly the account's origin and is in the
-    provider's `[http]`. The origin is compared after one parse, used for both
-    the check and the connection: scheme `https`, no userinfo, host
-    lower-cased without a trailing dot, the port with 443 as default; the same
-    parse decides `[http]`. The host adds `Authorization: Bearer <key>`; no
-    redirects. A home with no app or no account source ends `no-app`. With
-    an account source and no entered key, the stream ends `no-account`.
-  - When: `AccountSource::judge` is an in-process read, so the binding is
-    checked at the call (`destination` is the `start-error`); with no key the
-    call returns the stream, which ends `no-account`. At apply the host reads
-    the account again and checks the binding again; a key that was removed
-    or now names another origin ends the stream `gone`, before a byte leaves.
-    A development preview reads its fixture account at the same two points
-    in place of consulting `AccountSource::judge` (19.9).
-  - The parse: `judge_origin(text)` (below) parses an entered origin, and the
-    host applies the same rule to the stored origin at each check. It accepts
-    `https://host[:port]` and a lone trailing `/`; it refuses any other
-    path, a query, a fragment, userinfo, a trailing dot on the host and any
-    scheme but `https` (`bad_request`). Its text has the host lower-cased and
-    the port only when it is not 443. The app calls it for what it shows
-    and stores (app 19.4); the host's check at each request decides where a
-    key goes.
-  - Lifetime: removing the key (the app calls
-    `Host::account_changed(&Account::Judge { provider })`) ends the
-    provider's live judge streams, outcome `gone`. Uninstalling the provider
-    deletes its file, with the same call; a later mod with the same identity
-    starts with no key. Signing out of ChatGPT (`Account::OpenAi`) ends every
-    live stream with `account: "openai"` the same way.
-  - Scope: the account is bound to the judge's origin (N10), not to one path.
-  - Entering the key is the participant's consent for that provider: no
-    per-origin-client consent for this account (19.7).
-  - **Not protected.** The participant can enter an origin with an unspecified,
-    loopback or private IP literal. The request still requires the provider's
-    matching, consented `Http` grant. This allows a participant to use a
-    self-hosted judge.
+The judge key is bound to the identity of the executing provider (`<publisher>/<slug>`), never to an argument chosen by the mod. A different publisher or local mod cannot use it. The participant enters an HTTPS origin on that checked provider's manager page. `judge_origin` accepts `https://host[:port]` and a lone trailing slash; it refuses userinfo, any other path, query, fragment, trailing host dot and non-HTTPS schemes. The host checks a judge request's provider identity, `POST` method, exact normalized origin and the provider's live named `Http` grant before adding `Authorization: Bearer <key>`. It checks again at the actual send, so a removed key or changed origin ends the pending request without sending. The OpenAI origin cannot be used for a judge key. The key never appears in an item, error or log. Removing the key, uninstalling the provider or changing its account calls `Host::account_changed(&Account::Judge { provider })`, which ends pending requests for that provider with `gone`. Entering the key is the participant's consent for that provider; there is no separate per-origin-client consent. A participant may choose a private or loopback judge origin, but the provider still needs its matching consented `Http` grant.
 
 In a participant home, the host reaches tokens, keys and the `claude` path
 only through this in-process trait, which the app implements and hands over through
@@ -451,13 +305,12 @@ pub fn judge_origin(text: &str) -> Result<String, HostError>;
 // Confirm (12.1) gains, default `None` (a home with no app, a preview, or an app with no accounts):
 //   fn accounts(&self) -> Option<Arc<dyn AccountSource>> { None }
 // Host gains:
-//   pub fn account_changed(&self, account: &Account);   // ends the live streams that used it, outcome `gone`
+//   pub fn account_changed(&self, account: &Account);   // ends pending account sends with `gone`
 ```
 
 Without an app (`accounts()` is `None`) each use fails `no-app`; an entry that
 is absent is `AccountError::NoAccount`, which the host turns into `no-account`;
-`Unavailable(m)` ends the stream `failed("account unavailable: <m>")`, so a mod
-may retry. `claude_binary` failing `NoAccount` ends a start `no-binary`.
+`Unavailable(m)` returns an unavailable account error, so a mod may retry. `claude_binary` failing `NoAccount` ends a start `no-binary`.
 A preview has no participant accounts (19.7). Its fake Claude Code and
 development-only scripted OpenAI are in 19.9.
 
@@ -508,7 +361,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   it) may only do work that ends with that call. So in such a chain the host refuses, at the
   call, each request that would outlive it: `agent-tools.open` fails `not-granted`; and
   `agent-tools.call`, `streams.open`, `claude-code.start`, `claude-code-shell.start`,
-  `https-stream.start` and `timers.after` fail the call `not_granted`, so the tool's call ends as any failed call does (a job's item `{"err":{"code":
+  `accounts.send` and `timers.after` fail the call `not_granted`, so the tool's call ends as any failed call does (a job's item `{"err":{"code":
   "not_granted",..}}`, `tools/call` an error result). Most of these have no such case in their
   WIT. `agent-tools.call` has `not-granted`, but the host still fails the whole call, on
   purpose: a returned case would let the tool go on and commit what it did before, while a
@@ -517,7 +370,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > For a 0.2.0 mod: A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)). A 0.1.0 mod keeps the list above.
+  > For a 0.2.0 mod: A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; the same rollback rule holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)).
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's
@@ -608,7 +461,7 @@ and keep working) and `timers.firing-origin` with the origin checks of HOST-F-73
 stay as the text below says.
 
 **Requests.** Each of these has an outside effect: `claude-code.start`,
-`claude-code-shell.start`, `https-stream.start`, `agent-tools.open`,
+`claude-code-shell.start`, `accounts.send`, `agent-tools.open`,
 `agent-tools.call`, `streams.open`, `timers.after`, `timers.cancel`, and
 `claude-session.say`, `answer`, `interrupt`, `compact`. Each returns at once;
 its checks that need nothing outside are made at the call; its outcomes
@@ -617,7 +470,7 @@ stream's first item or as `ended`. `streams.resume`, `push`, `close`, `cancel`
 and `hand-off` are not requests, but they follow the same chain rule below
 (19.2, Commit).
 
-> 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. The 0.1.0 requests below retain their deferred effect log.
+> 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it.
 
 > For a 0.2.0 mod: the chain rule does not apply.
 
@@ -789,7 +642,7 @@ grants. Profile answers are ephemeral and the kernel records their effect.
 | Consent | Asked when | Kept for |
 |---|---|---|
 | Workspace | a launch names a folder new for the origin client and the mod whose request waits | (origin client, via, folder) |
-| Account | an `https-stream` with `account: "openai"` new for the origin client and the mod whose request waits (`judge` asks none: entering its key is the consent) | (origin client, via, account) |
+| Account | an `accounts.send` request by the origin client and the mod whose request waits (`judge` asks none: entering its key is the consent) | (origin client, via, account) |
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
 | Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
@@ -911,7 +764,7 @@ Every error carries a message that names the cause.
 | `no-binary`, `version {found, need}`, `mismatch {field}` | stream outcome | 19.3 |
 | `slash-command`, `unknown-ask`, `not-allowed-here` | `claude-session` | 19.3 |
 | `consent-refused {what}`, item `consent-pending {what}` | any request | 19.7 |
-| `destination`, `forbidden-header`, `too-large`, `no-app`, `no-account` | `https-stream` | 19.4 (`no-app`, `no-account` as stream outcomes) |
+| `destination`, `forbidden-header`, `too-large`, `no-app`, `no-account` | `accounts.send` | 19.4 |
 | `not-granted`, `unknown-handle`, `unknown-tool` | `agent-tools` | 19.5 |
 | `too-many`, `bad-id`, `bad-delay` | `timers` | 19.6 |
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
@@ -1005,7 +858,7 @@ impl Host {
 }
 ```
 
-- **Test routes** (debug builds only; host 1). `Host::set_test_net(TestNet)` makes `https-stream` and account HTTP connect a
+- **Test routes** (debug builds only; host 1). `Host::set_test_net(TestNet)` makes account HTTP connect a
   request whose host equals a route's name to the route's local address,
   with TLS for that name, and trust `root_pem` besides the webpki roots.
   The route changes only where the TCP connection goes: the TLS name, the `Host` header and every
