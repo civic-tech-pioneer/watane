@@ -12,6 +12,13 @@ use watane_pkg::InterfaceName;
 /// Interface without version -> function -> JSON result.
 pub type Fakes = BTreeMap<String, BTreeMap<String, Value>>;
 
+/// A state key written after a package call without a commit or fresh read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateAwaitWarning {
+    pub key: String,
+    pub awaited_call: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     pub value: Value,
@@ -57,6 +64,7 @@ impl Harness {
     pub fn open(built_mod: &Path, fakes: Fakes) -> Result<Self, HostError> {
         let home = TemporaryHome::new()?;
         let host = Host::open(&home.0, crate::Mode::Preview, Limits::default())?;
+        host.state.enable_await_warnings();
         *host
             .fakes
             .lock()
@@ -131,6 +139,7 @@ impl Harness {
                 Err(error) => return Err(error),
             }
         };
+        host.state.enable_await_warnings();
         *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
         Ok(Self {
             host,
@@ -147,6 +156,11 @@ impl Harness {
             .lock()
             .expect("harness fixture lock poisoned");
         self.call_inner(function, args)
+    }
+
+    /// Drain observations produced by contract steps since the previous drain.
+    pub fn take_state_await_warnings(&self) -> Vec<StateAwaitWarning> {
+        self.host.state.take_await_warnings()
     }
 
     /// Call an export with a preview-only named caller and optional approved scope.

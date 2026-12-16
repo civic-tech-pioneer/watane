@@ -1193,7 +1193,13 @@ pub(super) fn linker(
                                         }
                                     }
                                     let (inv, parent_cancel) = accessor.with(|mut store| {
-                                        let frame = store.data_mut().frame();
+                                        let frame = store.data_mut().frame_mut();
+                                        if import.namespace() == "mods" {
+                                            frame.state.note_awaited_call(format!(
+                                                "{}:{}/{}.{}",
+                                                import.namespace(), import.package(), import.interface(), name
+                                            ));
+                                        }
                                         (frame.invocation.clone(), Arc::clone(&frame.cancel))
                                     });
                                     if let Some(fakes) = &inv.chain.fakes {
