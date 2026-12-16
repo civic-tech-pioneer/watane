@@ -7,7 +7,6 @@ pub(crate) mod accounts;
 pub(crate) mod claude;
 pub(crate) mod consent;
 pub(crate) mod http;
-pub(crate) mod https_stream;
 pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;

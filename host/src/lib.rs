@@ -8,7 +8,7 @@ mod agent;
 pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, judge_origin};
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
 #[cfg(all(watane_dev_profile, debug_assertions))]
-pub use agent::https_stream::TestNet;
+pub use agent::http::TestNet;
 #[cfg(all(watane_dev_profile, debug_assertions))]
 pub use followed_read::FollowedReadTestNet;
 mod api;
