@@ -1,5 +1,5 @@
 package mods:advo@0.1.0;
-interface api { done: async func() -> bool; after: async func(id: string, ms: u64); cancel-slowly: async func(id: string); fired: async func() -> list<string>; try-after: async func(id: string, ms: u64) -> string; sleep-then-after: async func(id: string, ms: u64, sleep: u64) -> string; after-many: async func(n: u32, ms: u64); set-slow: async func(ms: u64); }
+interface api { done: async func() -> bool; after: async func(id: string, ms: u64) -> result<_, string>; cancel-slowly: async func(id: string); fired: async func() -> list<string>; try-after: async func(id: string, ms: u64) -> string; sleep-then-after: async func(id: string, ms: u64, sleep: u64) -> string; after-many: async func(n: u32, ms: u64); set-slow: async func(ms: u64); }
 world advo {
   import watane:host/state@0.2.0;
   import watane:host/timers@0.2.0;

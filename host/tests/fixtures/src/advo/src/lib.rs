@@ -26,8 +26,8 @@ impl exports::mods::advo::api::Guest for Guest {
     async fn done() -> bool {
         get("done").is_some()
     }
-    async fn after(id: String, ms: u64) {
-        watane::host::timers::after(&id, ms).expect("timer after");
+    async fn after(id: String, ms: u64) -> Result<(), String> {
+        watane::host::timers::after(&id, ms).map_err(|error| format!("{error:?}"))
     }
     async fn cancel_slowly(id: String) {
         let ms = get("slow").map_or(800, |v| u64::from_le_bytes(v.try_into().expect("u64")));
