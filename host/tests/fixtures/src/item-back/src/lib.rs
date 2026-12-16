@@ -1,9 +1,9 @@
 wit_bindgen::generate!({ path: "../../mods/item-back/wit", world: "item-back", generate_all });
 struct Guest;
 impl exports::mods::menu::menu::Guest for Guest {
-    fn ask() -> Vec<String> {
-        vec![mods::menu::api::ping()]
+    async fn ask() -> Result<Vec<String>, watane::host::refusal::Code> {
+        Ok(vec![mods::menu::api::ping().await])
     }
-    fn clicked(_id: String) {}
+    async fn clicked(_id: String) -> Result<(), watane::host::refusal::Code> { Ok(()) }
 }
 export!(Guest);

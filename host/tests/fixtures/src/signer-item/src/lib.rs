@@ -2,10 +2,10 @@
 wit_bindgen::generate!({ path: "../../mods/signer-item/wit", world: "signer-item", generate_all });
 struct Guest;
 impl exports::mods::menu::menu::Guest for Guest {
-    fn ask() -> Vec<String> {
-        vec![show_signed(watane::host::identity_sign::sign("attitudes/vote", b"yes"))]
+    async fn ask() -> Result<Vec<String>, watane::host::refusal::Code> {
+        Ok(vec![show_signed(watane::host::identity_sign::sign("attitudes/vote".into(), b"yes".to_vec()).await)])
     }
-    fn clicked(_id: String) {}
+    async fn clicked(_id: String) -> Result<(), watane::host::refusal::Code> { Ok(()) }
 }
 
 fn error_text(error: watane::host::identity_sign::Error) -> &'static str {
@@ -18,6 +18,7 @@ fn error_text(error: watane::host::identity_sign::Error) -> &'static str {
         Error::Refused => "refused",
         Error::Unavailable => "unavailable",
         Error::InvalidRequest => "invalid-request",
+        Error::HostRefused(_) => "host-refused",
     }
 }
 fn show_signed(result: Result<watane::host::identity_sign::Signed, watane::host::identity_sign::Error>) -> String {

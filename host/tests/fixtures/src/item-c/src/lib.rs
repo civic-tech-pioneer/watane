@@ -1,12 +1,13 @@
 wit_bindgen::generate!({ path: "../../mods/item-c/wit", world: "item-c", generate_all });
 struct Guest;
 impl exports::mods::menu::menu::Guest for Guest {
-    fn ask() -> Vec<String> {
+    async fn ask() -> Result<Vec<String>, watane::host::refusal::Code> {
         watane::host::state::put("asked", b"1").expect("state put");
-        vec!["c".into()]
+        Ok(vec!["c".into()])
     }
-    fn clicked(id: String) {
+    async fn clicked(id: String) -> Result<(), watane::host::refusal::Code> {
         watane::host::state::put("clicked", id.as_bytes()).expect("state put");
+        Ok(())
     }
 }
 export!(Guest);
