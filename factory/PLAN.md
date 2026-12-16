@@ -16,26 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S525: web requests and responses move between mods (main line, builds on S524)
-Placed 2026-12-14 by Deputy Rock from `spec/design/objects/SLICES.md` slice 2. S524 merged (#775): ready to hand out. The adversary runs (spec 6, network grant).
-Unblocks a gateway that takes and returns standard `wasi:http` requests (gateway, option (a) was
-chosen for now; this slice lets it move to whole requests later). Builder Codex, reviewer Claude;
-the adversary runs (spec 6, network grant).
-
-1. Mod A builds a `wasi:http` request with a streamed body and passes it to B; B adds a header and
-   sends it; the send is checked against B's network grant, not A's (http probe, O5).
-2. B returns the response to A; A reads the streamed body; 2 MiB arrive complete and in order.
-3. A cannot use a request after passing it on.
-4. If A or B stops while a body flows, the other gets an error, not a hang (not run by the probe).
-5. The forbidden-header filter of the receiving store applies at the hand-over.
-- Probe first (from S524 r3 R3.3): a teardown drop posted while the maker still runs a borrow method on the same object; `resource_drop_concurrent`'s error is ignored today. Show it only leaks, or fix it if Wasmtime traps the maker's store.
-- Touches: the relay of slice 1 (it recognises `wasi:http` request and response types),
-  `host/src/agent/http.rs` where it converts, `host/TECHNICAL.md` 6.6 and 19.4.
-- Open for the slice's build team to decide and record: which store's size limits and timeouts
-  govern a moved request (spec 9).
-- Reference: `probes/objects/http/`.
-- Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
-
 ### R: watane accepts only `watane:host@0.2.0` (async-first R, main line; the deputy gives it an id)
 Placed 2026-12-16 from the human's answer (Human answers, 2026-12-16: "drop it as soon as everyone supports 0.2.0"). Every part of async-first before R is done (watane-mods `initiatives/async-first.md`), and every mod's `main` declares only `@0.2.0` (checked 2026-12-16: attitudes, rating, ranking, deliberation, triage, agentic-harness, system-one, context-editor, blog-based, vault, gateway; slots and match have no code). Hand out next on the main line. Builder Codex, reviewer Claude; the adversary runs (spec 6: the linker and the grant checks change).
 1. A mod whose world imports or exports any `watane:host` interface at `@0.1.0` is refused at install and by `watane-dev check`, with one message that names the interface and says to move to `@0.2.0`; nothing of it runs.
