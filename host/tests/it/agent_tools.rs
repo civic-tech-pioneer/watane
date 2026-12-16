@@ -363,9 +363,13 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
                 .collect(),
         )
         .unwrap();
-    host.install(plan, watane_host::Requester::App)
-        .await
-        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        host.install(plan, watane_host::Requester::App),
+    )
+    .await
+    .expect("install current toolset fixtures")
+    .unwrap();
 
     let absent = tokio::time::timeout(
         Duration::from_secs(8),
