@@ -116,6 +116,34 @@ fn ac2_declared_host_import_passes() {
 }
 
 #[test]
+fn s574_undeclared_legacy_host_interfaces_are_refused_in_components() {
+    let legacy = "package watane:host@0.1.0;
+interface state { get: func(key: string) -> option<list<u8>>; }
+interface timer-sink { fired: func(id: string); }";
+    for (item, interface) in [
+        ("import watane:host/state@0.1.0;", "watane:host/state@0.1.0"),
+        (
+            "export watane:host/timer-sink@0.1.0;",
+            "watane:host/timer-sink@0.1.0",
+        ),
+    ] {
+        let dir = folder("export api;");
+        put(
+            dir.path(),
+            "logic.wasm",
+            component(&format!("{item} export api;"), &[legacy]),
+        );
+        let m = Mod::read(dir.path()).unwrap();
+        let v = violations(&m);
+        assert!(
+            v.iter().any(|v| v.message.contains(interface)
+                && v.message.contains("move to watane:host@0.2.0")),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
 fn s443_async_world_rejects_sync_component_export_abi() {
     let dir = folder("export api;");
     put(dir.path(), "logic.wasm", component("export api;", &[]));
