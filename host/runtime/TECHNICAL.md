@@ -34,6 +34,16 @@ pub struct TokenInfo { pub id: TokenId, pub toolset: ToolsetName, pub handle: Ha
 
 ## 2.6 Harness (contract tests for `dev`)
 
+The contract Harness enables state observation in its disposable host.
+`take_state_await_warnings() -> Vec<StateAwaitWarning>` drains observations;
+each item has `key: String`, `awaited_call: String` (the import interface
+without version, followed by its function), and `commit_only: bool`. A key
+read before an async package call and written (put or delete) later in the
+segment is reported once per key. An overlay of that key at the call permits
+only the commit-before-call repair. Observation is enabled only in the Harness. The read snapshot and
+first-read conflict baseline remain unchanged across calls (section 7).
+Async `watane:host/*` imports are not marked by this package-call check.
+
 Realises: HOST-F-19, HOST-F-48, HOST-F-56
 
 An async stream fake with an empty chunk is refused as `fake stream chunk must not be empty`; a finite stream may contain nonempty text or hex chunks.

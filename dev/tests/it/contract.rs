@@ -109,6 +109,130 @@ fn ac1_template_counts_and_component_export() {
 }
 
 #[test]
+#[ignore = "slow: compiles a real async component to test the linker hook and Harness warning drain"]
+fn s564_dev_f_62_state_write_after_await_warns_only_for_stale_read() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.dir.join("wit/deps/peer")).unwrap();
+    fs::write(
+        f.dir.join("wit/deps/peer/world.wit"),
+        r#"package mods:peer@0.1.0;
+interface api { tick: async func() -> u32; }
+world peer { export api; }
+"#,
+    )
+    .unwrap();
+    fs::write(f.dir.join("deps.json"), r#"{"mods:peer":null}"#).unwrap();
+    fs::write(
+        f.dir.join("wit/world.wit"),
+        r#"package mods:counter@0.1.0;
+interface api {
+    stale: async func() -> u32;
+    committed: async func() -> u32;
+    fresh: async func() -> u32;
+    overlaid: async func() -> u32;
+    commit-then-read: async func() -> u32;
+}
+world counter {
+    import watane:host/state@0.2.0;
+    import mods:peer/api@0.1.0;
+    export api;
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        f.dir.join("logic/src/lib.rs"),
+        r#"//! Contract state observation fixture (TECHNICAL 8).
+wit_bindgen::generate!({ path: "../wit", world: "counter", generate_all });
+use exports::mods::counter::api::Guest;
+use watane::host::state;
+struct Mod;
+impl Guest for Mod {
+    async fn stale() -> u32 {
+        let value = state::get("count").unwrap();
+        mods::peer::api::tick().await;
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+    async fn committed() -> u32 {
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        state::commit().unwrap();
+        mods::peer::api::tick().await;
+        state::put("count", b"2").unwrap();
+        7
+    }
+    async fn fresh() -> u32 {
+        let _ = state::get("count").unwrap();
+        mods::peer::api::tick().await;
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+    async fn commit_then_read() -> u32 {
+        let _ = state::get("count").unwrap();
+        mods::peer::api::tick().await;
+        state::commit().unwrap();
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+    async fn overlaid() -> u32 {
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        mods::peer::api::tick().await;
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+}
+export!(Mod);
+"#,
+    )
+    .unwrap();
+    fs::write(
+        f.dir.join("tests/counter.json"),
+        "{\n  \"fakes\": {\"mods:peer/api\": {\"tick\": 7}},\n  \"steps\": [\n    {\"call\": \"api.stale\", \"returns\": 7},\n    {\"call\": \"api.stale\", \"returns\": 7},\n    {\"call\": \"api.committed\", \"returns\": 7},\n    {\"call\": \"api.fresh\", \"returns\": 7},\n    {\"call\": \"api.overlaid\", \"returns\": 7},\n    {\"call\": \"api.commit-then-read\", \"returns\": 7}\n  ]\n}\n",
+    )
+    .unwrap();
+    let (code, report) = f.run("test");
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["contract"]["passed"], 6, "{report}");
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 4, "{report}");
+    for (warning, handler, line) in [
+        (&warnings[0], "api.stale", 4),
+        (&warnings[1], "api.stale", 5),
+        (&warnings[2], "api.fresh", 7),
+    ] {
+        assert_eq!(warning["code"], "test.state_await_write");
+        assert_eq!(
+            warning["message"],
+            format!(
+                "{handler} reads state key `count` before awaiting `mods:peer/api.tick` and writes it afterward"
+            )
+        );
+        assert_eq!(
+            warning["fix"],
+            "Write `count` and commit before awaiting `mods:peer/api.tick`, or commit, then read `count` again after it"
+        );
+        assert_eq!(warning["file"], "tests/counter.json");
+        assert_eq!(warning["line"], line);
+    }
+    assert_eq!(warnings[3]["code"], "test.state_await_write");
+    assert_eq!(
+        warnings[3]["message"],
+        "api.overlaid reads state key `count` before awaiting `mods:peer/api.tick` and writes it afterward"
+    );
+    assert_eq!(
+        warnings[3]["fix"],
+        "Write `count` and commit before awaiting `mods:peer/api.tick`"
+    );
+    assert_eq!(warnings[3]["file"], "tests/counter.json");
+    assert_eq!(warnings[3]["line"], 8);
+}
+
+#[test]
 #[cfg_attr(
     windows,
     ignore = "slow: S457 full pipeline repairs changed logic after unit and contract failures"

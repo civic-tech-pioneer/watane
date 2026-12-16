@@ -590,9 +590,14 @@ pub fn contract_tests(
         let failures = match watane_host::Harness::open(dir, contract.fakes) {
             Ok(harness) => {
                 let mut harness = Some(harness);
+                let mut await_warnings = Vec::new();
+                let lines = step_lines(&text);
+                let mut step_index = 0;
                 let (passed, failures) =
                     run_steps_with_caller(&file, &contract.steps, slug.as_str(), &mut |step| {
-                        match &step.target {
+                        let line = lines.get(step_index).copied();
+                        step_index += 1;
+                        let result = match &step.target {
                             Target::Call(name) => {
                                 let harness = harness.as_ref().expect("harness open");
                                 match &step.caller {
@@ -639,8 +644,31 @@ pub fn contract_tests(
                                     requests: vec![],
                                 })
                             }
+                        };
+                        if let Some(harness) = &harness {
+                            let handler = match &step.target {
+                                Target::Call(name) | Target::Deliver(name) => name.as_str(),
+                                Target::Restart => "restart",
+                            };
+                            await_warnings.extend(
+                                harness
+                                    .take_state_await_warnings()
+                                    .into_iter()
+                                    .map(|warning| (handler.to_owned(), line, warning)),
+                            );
                         }
+                        result
                     });
+                for (handler, line, warning) in await_warnings {
+                    errors.push(Problem::new(Code::TestStateAwaitWrite, format!(
+                        "{handler} reads state key `{}` before awaiting `{}` and writes it afterward",
+                        warning.key, warning.awaited_call
+                    )).at(&file, line, None).fix(if warning.commit_only {
+                        format!("Write `{}` and commit before awaiting `{}`", warning.key, warning.awaited_call)
+                    } else {
+                        format!("Write `{}` and commit before awaiting `{}`, or commit, then read `{}` again after it", warning.key, warning.awaited_call, warning.key)
+                    }));
+                }
                 report.passed += passed;
                 failures
             }

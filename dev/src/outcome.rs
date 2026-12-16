@@ -52,6 +52,7 @@ pub enum Code {
     TestUnitLimit,
     TestContractFile,
     TestContract,
+    TestStateAwaitWrite,
     TestUncovered,
     ModProviderPreviewOnly,
     BuildResolve,
@@ -123,6 +124,7 @@ impl Code {
             Self::TestUnitLimit => "test.unit_limit",
             Self::TestContractFile => "test.contract_file",
             Self::TestContract => "test.contract",
+            Self::TestStateAwaitWrite => "test.state_await_write",
             Self::TestUncovered => "test.uncovered",
             Self::ModProviderPreviewOnly => "mod.provider_preview_only",
             Self::BuildResolve => "build.resolve",
@@ -159,6 +161,7 @@ impl Code {
             | Self::NewForkDiffers
             | Self::PublishForkUnavailable
             | Self::TestUncovered
+            | Self::TestStateAwaitWrite
             | Self::ModProviderPreviewOnly => Class::Warning,
             Self::UsageNoSource
             | Self::UsageArgs
@@ -487,7 +490,7 @@ mod tests {
             | Code::BuildReadsOutside
             | Code::BuildImports
             | Code::Internal => Some(true),
-            Code::TestUncovered => Some(false),
+            Code::TestUncovered | Code::TestStateAwaitWrite => Some(false),
             Code::ModProviderPreviewOnly
             | Code::NewPrebuiltRenamed
             | Code::NewForkUnavailable
@@ -588,6 +591,7 @@ mod tests {
         TestContractFile,
         TestContract,
         TestUncovered,
+        TestStateAwaitWrite,
         ModProviderPreviewOnly,
         BuildResolve,
         BuildCompile,

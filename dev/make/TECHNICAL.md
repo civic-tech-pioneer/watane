@@ -904,6 +904,20 @@ any order, numbers by value (`1` equals `1.0`).
 
 ### 8.2 The run
 
+After each contract step, dev drains `Harness::take_state_await_warnings()`.
+Each observation is paired with the step's `call` or `deliver` handler name
+and becomes a warning-class `test.state_await_write` problem. Its message names
+the handler, state key and imported package call; its fix says to write the key
+and commit before that call or commit, then read the key again afterward. An
+overlay of that key permits only the first repair. Host runtime 2.6 and section 7 define
+observation and the unchanged conflict baseline. The warning is a report, so
+the contract step result and command status do not change.
+
+Not protected:
+- R1.1: a warning drained after restart may be labelled `restart`, and observations before `stop_all` are dropped.
+- R2.1: observation memory is outside the write budget; Harness reports each key once per segment, and ordinary hosts do not enable observation.
+- R2.2: a background task may be attributed to a later step, and marking reads costs O(read keys) per awaited package call in the Harness.
+
 For each file: `watane_host::Harness::open(dir, fakes)` (a new temporary
 home with only this mod, fresh state), then each step through
 `Harness::call` or `Harness::deliver`, compared by 8.1. An event matches
