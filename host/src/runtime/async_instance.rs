@@ -369,10 +369,17 @@ enum Command {
     },
     Stop,
 }
-type PendingCalls =
-    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>>>;
-type PendingWireCalls =
-    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>>;
+struct PendingReply<T> {
+    reply: tokio::sync::oneshot::Sender<Result<T, CallError>>,
+    refusal: Arc<super::Refusal>,
+}
+impl<T> PendingReply<T> {
+    fn fault(&self, store_fault: &CallError) -> CallError {
+        self.refusal.current().unwrap_or_else(|| store_fault.clone())
+    }
+}
+type PendingCalls = Arc<Mutex<HashMap<u64, PendingReply<AsyncReturn>>>>;
+type PendingWireCalls = Arc<Mutex<HashMap<u64, PendingReply<WireReturn>>>>;
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
@@ -1050,10 +1057,11 @@ fn drive(
                     } => {
                         let call_id = next_call;
                         next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        let refusal = Arc::clone(&frame.refusal);
                         pending_wire
                             .lock()
                             .expect("pending wire lock poisoned")
-                            .insert(call_id, reply);
+                            .insert(call_id, PendingReply { reply, refusal });
                         let pending_call = Arc::clone(&pending_wire);
                         let gate = Arc::clone(&sync_gate);
                         let frames = frames.clone();
@@ -1156,12 +1164,12 @@ fn drive(
                                 .as_ref()
                                 .err()
                                 .map(|(error, _)| error.message.clone());
-                            if let Some(reply) = pending_call
+                            if let Some(pending) = pending_call
                                 .lock()
                                 .expect("pending wire lock poisoned")
                                 .remove(&call_id)
                             {
-                                let _ = reply.send(outcome.map_err(|(error, _)| error));
+                                let _ = pending.reply.send(outcome.map_err(|(error, _)| error));
                             }
                             if trapped {
                                 return Err(wasmtime::Error::msg(
@@ -1181,10 +1189,11 @@ fn drive(
                     } => {
                         let call_id = next_call;
                         next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        let refusal = Arc::clone(&frame.refusal);
                         pending
                             .lock()
                             .expect("pending call lock poisoned")
-                            .insert(call_id, reply);
+                            .insert(call_id, PendingReply { reply, refusal });
                         let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
                         let frames = frames.clone();
@@ -1204,12 +1213,12 @@ fn drive(
                             let trap_message =
                                 outcome.as_ref().err().map(|(e, _)| e.message.clone());
                             let outcome = outcome.map_err(|(error, _)| error);
-                            if let Some(reply) = pending_call
+                            if let Some(pending) = pending_call
                                 .lock()
                                 .expect("pending call lock poisoned")
                                 .remove(&call_id)
                             {
-                                let _ = reply.send(outcome);
+                                let _ = pending.reply.send(outcome);
                             }
                             if trapped {
                                 return Err(wasmtime::Error::msg(
@@ -1283,15 +1292,17 @@ fn drive(
             }
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
-        for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
-            let _ = reply.send(Err(error.clone()));
+        for (_, pending) in pending.lock().expect("pending call lock poisoned").drain() {
+            let fault = pending.fault(&error);
+            let _ = pending.reply.send(Err(fault));
         }
-        for (_, reply) in pending_wire
+        for (_, pending) in pending_wire
             .lock()
             .expect("pending wire lock poisoned")
             .drain()
         {
-            let _ = reply.send(Err(error.clone()));
+            let fault = pending.fault(&error);
+            let _ = pending.reply.send(Err(fault));
         }
         // Hands are scoped to this store epoch, so a caller that retries after
         // the trap cannot have its new store's hands removed here.
@@ -1683,7 +1694,6 @@ mod frame_tests {
         let frames = FrameTracker {
             book: Arc::new(Mutex::new(FrameBook {
                 active: HashSet::from([10]),
-                finished: vec![(1, 10)],
                 ..FrameBook::default()
             })),
             retire,
@@ -1692,6 +1702,21 @@ mod frame_tests {
         assert_eq!(receiver.try_recv(), Ok(()));
         let book = frames.book.lock().unwrap();
         assert!(!book.active.contains(&10));
-        assert_eq!(book.finished, [(1, 10)]);
+        assert!(book.finished.is_empty());
+    }
+
+    #[test]
+    fn store_fault_preserves_import_refusal_for_pending_call() {
+        let cancel = Arc::new(CallInterrupt::new());
+        let refusal = super::super::Refusal::new(cancel);
+        let (reply, _receiver) = tokio::sync::oneshot::channel::<Result<AsyncReturn, CallError>>();
+        let pending = PendingReply { reply, refusal };
+        let trap = CallError::new(CallCode::Trap, "guest trapped");
+        assert_eq!(pending.fault(&trap).code, CallCode::Trap);
+        pending.refusal.reject(CallError::new(
+            CallCode::NotGranted,
+            "env grant withdrawn",
+        ));
+        assert_eq!(pending.fault(&trap).code, CallCode::NotGranted);
     }
 }
