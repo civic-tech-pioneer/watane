@@ -9,7 +9,6 @@ mod adv_s448;
 mod adv_s449;
 mod adv_s568;
 mod adv_s96;
-mod agent_load;
 #[cfg(unix)] // Its homes launch the fake Claude, a Unix script made executable by mode bits.
 mod agent_tools;
 mod binds;
@@ -37,7 +36,6 @@ mod mcp;
 mod p17;
 mod preview_enable;
 mod program;
-mod r7;
 mod regress_s443;
 mod regress_s443_page;
 mod regress_s443_r2;

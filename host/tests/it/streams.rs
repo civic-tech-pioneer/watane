@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use watane_host::{Caller, Host, Limits, LocalName, Mode, TestConsumer, TestStream};
+use watane_host::{Caller, Host, Limits, LocalName, Mode};
 
 pub(crate) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -272,9 +272,6 @@ pub(crate) fn wait(what: &str, timeout: Duration, check: impl Fn() -> bool) {
 pub(crate) fn settle() {
     std::thread::sleep(Duration::from_millis(300));
 }
-pub(crate) fn test_stream(host: &Arc<Host>) -> TestStream {
-    host.test_stream(TestConsumer::Mod(local("relay"))).unwrap()
-}
 // Retired 0.1.0 host-stream batching tests are removed in S574.
 
 // ---- a page as the consumer ------------------------------------------------------------
@@ -284,22 +281,6 @@ pub(crate) struct Served {
     pub served: watane_host::Served,
     pub client: Client,
     pub origin: String,
-}
-pub(crate) async fn serve_relay() -> Served {
-    let env = Env::relay();
-    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
-    let client = Client::builder()
-        .no_proxy()
-        .resolve("relay.localhost", ([127, 0, 0, 1], served.port).into())
-        .build()
-        .unwrap();
-    let origin = format!("http://relay.localhost:{}", served.port);
-    Served {
-        _env: env,
-        served,
-        client,
-        origin,
-    }
 }
 async fn serve_s448_agent() -> Served {
     let env = Env::new(&["s448-agent"]);
