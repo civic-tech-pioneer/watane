@@ -46,6 +46,16 @@ Why: a mod that reads a state key, awaits a call to another mod, then writes tha
 - Protects: guard.
 - Not in this slice: fixing the mods that the check flags; each gets an upkeep issue in its own project.
 
+### S568: the host never panics when a call's frame is gone at commit (#822)
+Sketched 2026-12-16 by Deputy Rock; upkeep let in beside the main line by the human (2026-12-16, below). Builder Codex, reviewer Claude; the adversary runs (spec 6: a mod must not end another caller's call).
+Why: `host/src/runtime/async_instance.rs:972` panics with `call frame exists until its commit` under concurrent calls (deliberation S563: 12 concurrent opens, and plain page loads on a busy space). The instance ends and every in-flight call of that mod gets a 422 `trap`.
+1. Probe first: reproduce the panic on current main with a fixture mod that runs concurrent calls in one group (the deliberation burst is the reference); find what removes the frame before the return path commits it (cancellation, an abort, an earlier commit of the same group).
+2. Fix the cause, so that a missing frame is never reached; where it can still be reached, the call ends with a typed `CallError` and the instance and the other calls go on.
+3. A regression test that panics on main and passes after the fix.
+- Touches: `host/src/runtime/async_instance.rs`, `host/src/runtime/call.rs` if the cause is there, `host/tests/`, `host/runtime/TECHNICAL.md`. Must not edit S525's or S564's files (`host/src/runtime/linker.rs`, `mod.rs`, `relay.rs`, `host/src/state.rs`, `host/src/agent/http.rs`, `dev/`) beyond a wiring line; if the cause lies there, say so on #822 and stop.
+- Protects: core (a mod's ordinary concurrent use).
+- PR body: `Fixes #822`.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -89,6 +99,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 
 ## Human answers
 
+- 2026-12-16 (the human, to Deputy Rock) on whether the host panic watane#822 may go in beside the main line despite "no new upkeep while main-line work is open": "Yes, sketch it now". Read: S568.
 - 2026-12-16 (the human, to Deputy Scissors) on S524 R2: "proceed as you proposed. I am not sure whether we want this fencing to be universal at all. I'm thinking much more in terms of offering capabilities and offering different levels. So to give an example, I imagine that certain highly trusted mods may be integrated more directly, right, with very little oversight. Whereas if we adopt a new mod, maybe we want it to be extra careful. So we have more audit logging, we have more checks, maybe even on a parameter level. And indeed, a retraction maybe has to be immediate, whereas in other cases a retraction isn't all that bad, it can live for the mod's lifetime or the processes lifetime." Read: S524 records the limit (a) and merges; no universal fence; the trust-levels direction goes to the vision as a proposal.
 - 2026-12-16 (the human, to Deputy Scissors) on "write then await" (S544 F2.1 root cause): "both A and B". A: S564 (a watane-dev check). B: mboogerd/claude-plugin#51 (revisit issues for risks accepted until a condition).
 

@@ -2,6 +2,10 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-15: scenario ids carry their unit
+
+Scenario ids renamed to `HOST-S-<n>` in this unit's contracts (spec README rule 7), so they never read as slice ids. Records (`NOTES.md`, this log) keep the old ids.
+
 ## 2026-12-14: split into capabilities (catalog, runtime, edge, agent, claude)
 
 The human (Merlijn, in the project thread): "we need to recognize that at some point a functional specification becomes large enough that we need to split it up in capabilities, each of which gets their own functional document and technical document." And: "every time that we update the specifications of a module, that we should look into whether there is an appropriate split ... If there is no such natural split, we shouldn't force it. If there is one, we should probably take it."

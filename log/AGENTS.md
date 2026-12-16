@@ -6,7 +6,7 @@ depends on no watane subsystem, so you can build all of it now.
 ## Read in this order
 
 1. `VISION.md`: why, and what `log` must never become.
-2. `FUNCTIONAL.md`: the requirements `LOG-F-n` and the scenarios `S1`–`S28`.
+2. `FUNCTIONAL.md`: the requirements `LOG-F-n` and the scenarios `LOG-S-n`.
 3. `TECHNICAL.md`: the API and every byte format.
 4. Only if you need context: `../spec/` (authoritative for the whole) and
    `../colos/crates/colos-log` (a reference prototype; never copy blindly).
