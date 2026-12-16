@@ -627,8 +627,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the maker rejects new object and object-creating calls and waits for admitted
    calls to end. An object that a maker passes as a parameter into another mod's
    call has no grant origin: withdrawing a grant does not fence it; disabling,
-   updating or removing the maker does (spec/TECHNICAL.md 4, "Objects across links";
-   S542 fences it by the grant of the link it crossed). Revocation has no time bound while an admitted maker method
+   updating or removing the maker does (spec/TECHNICAL.md 4, "Objects across links", a known limit). Revocation has no time bound while an admitted maker method
    does not return; it does not disable that maker. An explicit last-stand-in
    drop waits for the maker's destructor; disabling the holder during that wait
    also waits until the maker ends. Disable, update and

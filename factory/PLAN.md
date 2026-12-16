@@ -36,14 +36,15 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S542: an object passed as a parameter is fenced by the grant of the link it crossed (main line, follows S524)
-Placed 2026-12-16 from S524 r1 R2, on the human's answer (Human answers, 2026-12-16): S524 merged with option (a), the limit recorded in spec/TECHNICAL.md 4 "Objects across links" and section 6; this slice builds (b). Builder Codex, reviewer Claude; the adversary runs (spec 6, Broker and Objects rows). Beside S525: both touch the relay, so hand it out after S525 merges, or let S525's team take it as its last task.
-
-1. Mod A, granted B's interface, passes an object it defines as a parameter into B's call; the participant withdraws A's grant to B: B's calls on that object end like a withdrawn result object (in-flight calls end, the next call on a `gone` method gets `gone`, others trap B's instance).
-2. An object B passes on to C in a nested call keeps the grant of the first link it crossed; withdrawing C's grant to B does not fence it, withdrawing A's grant to B does.
-3. An object a maker returns (S524's case) keeps its own Call grant; nothing in S524's six outcomes changes.
-- Touches: the relay and fence of host runtime 6.6 steps 4 to 6, `spec/TECHNICAL.md` 4 "Objects across links" and the section 6 limit line (removed once built). Interfaces changed: none.
-- Constraints: no new grant kind and no new install warning; the rule is spec 4's "records the grants ... it was made under", with the crossed link's grant standing in for a parameter.
+### S564: watane-dev flags a stored value written back across an awaited call (guard)
+Sketched 2026-12-16 by Deputy Scissors from the human's answer (A) on the S544 F2.1 root cause. Builder Codex, reviewer Claude. S524 merged (#775); hand out now (it may touch the host's state tracking that S524 changes).
+Why: a mod that reads a state key, awaits a call to another mod, then writes that key back either loses a concurrent update or gets a raw host conflict. Reviews found it one mod at a time: ranking S544 F2.1 and S559 (#138), deliberation S558 and #192. The "commit before a long wait" reason lives only in the design record S434 2.3, in no maker check.
+1. When a maker runs `watane-dev test` on a mod whose handler reads a state key, awaits a call to another package, then writes that same key without a commit in between, the test report names the handler, the key and the awaited call, and says how to fix it (commit before the call, or read again after it). New DEV-F id in dev/make 2.4 Test, written by the build team under the human's decision (2026-12-16, "both A and B").
+2. A mod that commits before the await, or reads again after it, gets no such report; the template mod still passes `test` with no change (DEV-F-8).
+3. The check runs on contract tests, where fakes answer the outbound calls, so it needs no second mod; it reports, it does not refuse (a maker may decide the key is theirs alone), unless the build team finds a spec line that makes it a refusal.
+- Touches: `dev/` (test pipeline, report), the host runtime's state tracking only if the check needs a hook there. Interfaces: the `watane-dev test` report (public, makers and their agents read it).
+- Protects: guard.
+- Not in this slice: fixing the mods that the check flags; each gets an upkeep issue in its own project.
 
 ## Suite time
 
@@ -57,8 +58,8 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
+- **Release `0.1.5` (full; the human, 2026-12-16: "feel free to update the release").** The release PR bumps the declared version from 0.1.5-rc.10 to 0.1.5 on main; the `v0.1.5` tag on its merge commit publishes through the `release` environment, whose approval is the human's (install TECHNICAL 7.1). Prereleases keep the Q16 path (prerelease environment, no reviewer).
 - **After release: Mac test v0.1.5-rc.10 (non-blocking).** Published 2026-12-14 (prerelease, tagged by the deputy on 7c02128a; supersedes the rc.9 test; adds S502 detached work keeps event delivery live and dropped calls signal (#751, #755), on top of rc.9's S491 credential headers (#723), S494 picked-folder 0.2.0 (#728) and S489 durable timers). A full local Mac run with the real providers; nothing waits on it. Includes the collective-stack ST7b demo (system-one P26 outcome 5): with rc.10 installed, the deputy installs vault, gateway and the system-one Jev mod into `~/.watane` and says when the vault page is ready; the human approves the grants and pastes `jev.key` (agents never read it); then one triage top or deliberation round runs on real Jev through the gateway. The judge retirement (watane P24c) waits on it.
-
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
   (budget 10%, which S96 applies to the no-write run). Options: (a) keep "durable first" (19.6) and
   accept the write run's share as N4's price (rec: a kernel batch rarely writes); (b) group commits
@@ -88,7 +89,9 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 
 ## Human answers
 
-- 2026-12-16 (the human, relayed by the sync session) on S524 r1 R2 (an object a maker passes as a parameter has no grant origin): "proceed as proposed". So (a) now: S524 merges with the limit recorded in spec/TECHNICAL.md 4 "Objects across links", section 6 and host runtime 6.6 step 6; and (b) as the follow-up slice S542 (fence it by the grant of the link it crossed). Never ask again.
+- 2026-12-16 (the human, to Deputy Scissors) on S524 R2: "proceed as you proposed. I am not sure whether we want this fencing to be universal at all. I'm thinking much more in terms of offering capabilities and offering different levels. So to give an example, I imagine that certain highly trusted mods may be integrated more directly, right, with very little oversight. Whereas if we adopt a new mod, maybe we want it to be extra careful. So we have more audit logging, we have more checks, maybe even on a parameter level. And indeed, a retraction maybe has to be immediate, whereas in other cases a retraction isn't all that bad, it can live for the mod's lifetime or the processes lifetime." Read: S524 records the limit (a) and merges; no universal fence; the trust-levels direction goes to the vision as a proposal.
+- 2026-12-16 (the human, to Deputy Scissors) on "write then await" (S544 F2.1 root cause): "both A and B". A: S564 (a watane-dev check). B: mboogerd/claude-plugin#51 (revisit issues for risks accepted until a condition).
+
 - 2026-12-13 (the human, relayed by Deputy Scissors) on watane#723: "Watane has no business refusing this. It should expose raw capabilities to mods, and users regulate who can use such raw capabilities. Mods form the more nuanced / sophisticated security layer". S491 carries it for a mod's own `wasi:http` requests; whether it also reaches the account requests' refusal and the other forbidden names is a spec question for the next watane spec-change (vision wording proposed to the human, not applied).
 - 2026-12-08 (sync session, relayed to Deputy Scissors): **S434 (async-first design, #523) approved.** After a plain summary the human said "lgtm": C1 to C11 stand with no veto (#528 closed). H2 (#527) answered the same day, "Yes, edit it": the gateway VISION edit merged as civic-tech-pioneer/gateway#2. Every human point of S434 is settled. Once #523 merges, the hold becomes S434's migration order: A0, S433, the probe A1, then A2 onward. Cross-project ledger proposed in watane-mods#43.
 - 2026-12-09 watane#519 (S429 live release proof), sync session: "Yes, you can create repos and environments with my install as you have done many times before. Secrets I will set up" and "Yes, cut it" (one controller repo, seed only; job token in place of three tokens; no dispatch App). Sketched as S441.

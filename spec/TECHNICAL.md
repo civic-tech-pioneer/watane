@@ -337,8 +337,8 @@ the errors are in `host/TECHNICAL.md` 19.
     end (a fence, as for pipes), so no call reaches the maker after it.
     An object that a maker passes as a parameter into another mod's call was made under no
     grant, so withdrawing a grant does not fence it; only disabling, updating or removing the
-    maker does. A known limit for now (the human, 2026-12-16); S542 fences such an object by
-    the grant of the link it crossed.
+    maker does. A known limit (the human, 2026-12-16): fencing is not meant to be universal;
+    how strictly a holder is watched may come to depend on how far the participant trusts a mod.
   - A refused call answers `gone` when the method's result is `result<T, E>` and `E` is an
     `enum` or `variant` with a case named `gone`; the host makes that case from the run-time
     type, and the holder decides what to do with it. Any other method traps the holder's
@@ -464,7 +464,7 @@ Not protected:
   holder during that wait also waits until the maker ends (S524 review R3.1).
 - An object a maker passes as a parameter into another mod's call has no grant origin:
   withdrawing a grant does not fence it, only disabling, updating or removing the maker
-  (section 4, objects). S542 fences it by the grant of the link it crossed.
+  (section 4, objects).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
