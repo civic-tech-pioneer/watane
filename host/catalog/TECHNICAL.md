@@ -257,9 +257,9 @@ consent view uses the new verified marks.
 
 `object_methods_without_gone` is the checked pkg 4.7 list kept with each
 installed mod. A binds-only plan uses this saved list instead of re-reading the
-mod. A catalog written before S524 lacks the field and reads it as `[]`, so a
-binds-only plan for such a row shows no object-method warning. No released
-catalog before S524 contained mod-defined objects.
+mod. A catalog without the field reads it as `[]`, so a binds-only plan for
+such a row shows no object-method warning; such a catalog holds no mod-defined
+objects.
 
 The active catalog file is `generations/<id>/installed.json`; legacy
 `<home>/installed.json` is read only during the one-time 3.1 migration.
@@ -422,11 +422,11 @@ Install checks the generation again before committing.
   the origin of every other mod's timer that carries the removed mod's identity
   to that timer's own mod: a local mod's identity is `local/<slug>`,
   so a later local mod with the same slug has the same identity and must not
-  find the removed mod's authority waiting in a timer (S62). `remove`, a
+  find the removed mod's authority waiting in a timer (HOST-S-62). `remove`, a
   `grant` of `Manage` and an update whose approval grants `Manage`, drop the names `<local>_…` of that mod (3.2: no `_` in
   a local name) from the `functions` of every stored toolset consent (19.5,
   19.7), in the same write, so that a later mod under that local name, or a
-  mod that became a manager, reaches no agent until a new consent (S65).
+  mod that became a manager, reaches no agent until a new consent (HOST-S-65).
   `remove` runs in this order: the catalog change, then everything that
   protects authority (the streams end, the timers are rewritten, the state is
   deleted), then the folder; a failure of a later step is reported and undoes

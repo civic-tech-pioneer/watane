@@ -30,29 +30,29 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ## 3. Scenarios
 
-- **S1 Preview start** (HOST-F-1, 4, 5, 17). Given an empty directory D.
+- **HOST-S-1 Preview start** (HOST-F-1, 4, 5, 17). Given an empty directory D.
   When `watane --preview D --install <counter>` starts, then its first
   stdout line is a JSON object with `mode` "preview", a `port`, an `mcp`
   address ending in `/mcp/preview`, a `token` that starts with `wt_`, and
   one entry in `mods` with `local` "counter".
-- **S11 Page origin** (HOST-F-11, 12). When `POST /call` reaches the origin
+- **HOST-S-11 Page origin** (HOST-F-11, 12). When `POST /call` reaches the origin
   of `counter` with `Origin: http://echo.localhost:<port>`, then the answer
   is 403 with code `forbidden`. With the exact origin, it is 200.
-- **S12 Page content policy** (HOST-F-11). When `/` of a mod is fetched,
+- **HOST-S-12 Page content policy** (HOST-F-11). When `/` of a mod is fetched,
   then the answer has the `Content-Security-Policy` of `TECHNICAL.md`
   8.3, byte for byte.
-- **S13 Events stream** (HOST-F-13). Given a page listens to `/events` of
+- **HOST-S-13 Events stream** (HOST-F-13). Given a page listens to `/events` of
   `counter`. When `api.add` succeeds, then the stream sends
   `{"type":"changed"}`. When `api.get` succeeds, then it sends nothing
   within 500 ms. When a changed `counter` is installed again, then it sends
   `{"type":"reload"}`.
-- **S14 Tools** (HOST-F-14, 15). Given toolset `t` lists `counter:api`. When
+- **HOST-S-14 Tools** (HOST-F-14, 15). Given toolset `t` lists `counter:api`. When
   `tools/list` is sent with a token for `t`, then the names are
   `counter_api_add`, `counter_api_add-then-fail`, `counter_api_get` and
   `counter_api_who`, in sorted order.
-- **S15 Token** (HOST-F-15, 16, 18). A request to `/mcp/t` without a token,
+- **HOST-S-15 Token** (HOST-F-15, 16, 18). A request to `/mcp/t` without a token,
   with a token for another toolset, with an ended token, or with an
   `Origin` header, is refused with 401, 403, 401 and 403.
-- **S30 Extra routes** (HOST-F-38). Given the app adds `GET /api/hello`.
+- **HOST-S-30 Extra routes** (HOST-F-38). Given the app adds `GET /api/hello`.
   Then it answers on the API host, a request to it with an `Origin` header
   gets 403, and the same path on a mod origin gets 404.

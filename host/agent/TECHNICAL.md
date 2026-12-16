@@ -39,7 +39,7 @@ call that opened the stream, job or timer; for an event delivery (9.2), and
 for a collect answer (9.4) and every call nested in it, the subscriber
 itself, never the emitter or the collector: the participant, not the
 emitter, chooses the subscribers (F-RUN-6), so authority does not travel
-along a subscription (S61). The host carries it with the chain, by the
+along a subscription (HOST-S-61). The host carries it with the chain, by the
 mod's identity (pkg 4.1), not its local name. A *request* is a function with
 an outside effect (19.6).
 
@@ -59,7 +59,7 @@ request records the origin client of the call that made it, at that call:
 inside a collect (9.4) that is the subscriber, and the collector's own later
 requests keep the collector's origin client. Disabling or removing a
 mod ends every stream and closes every handle whose origin client it is
-(`gone`), whoever the producer and consumer are (S62).
+(`gone`), whoever the producer and consumer are (HOST-S-62).
 
 ### 19.1 Interfaces
 
@@ -463,7 +463,7 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Driver | delivery is asynchronous: `Host::call` returns after step 6 of 6.6 without waiting for any `items`, `ready` or `ended` call. The host runs deliveries and timer firings (19.6) on its own workers, started by `Host::open` in every mode (no `serve` needed) and holding a `Weak` of the host: dropping the last `Arc<Host>` stops them after the call in progress, so a test can open `state/state.redb` after `drop(host)` |
 | Producer signals | a producer mod that does not export `stream-producer` gets no `ready` and no `ended`; its pushes still fail `full` |
 | Failed batch | delivered once more with the same numbers; a second failure ends the stream `consumer-failed` |
-| Deferred batch | an `items` call that returns `defer` is rolled back like a failed call (its pushes, writes and requests are dropped) but is not a failure: it does not count towards `consumer-failed`. The host keeps that batch and every later item, delivers nothing more on that stream, and a host stream stops reading its source, until the consumer calls `resume`. A stream that ends from the producer side while its consumer holds a deferred batch (the producer's `close` or `cancel`, or a host source that ends: `closed`, `cancelled`, `idle-timeout`, `failed`, `mismatch`, and so on) delivers the held batch and every item still queued, in order, after `resume`, and only then `ended(outcome)`; `ended` never overtakes a held item, and the items count against the budgets until delivered (agentic-harness S32, R7). The other ends drop the held items and call `ended` at once, as built: `gone` (a side disabled, removed or updated, a lost grant or consent, a closed page connection, app quit), `lagging` of a page connection past its 16 MiB (Byte budgets), the consumer's own `cancel`, and `consumer-failed`; this keeps the consent rule (HOST-F-68): no item reaches a consumer after its consent is withdrawn. Backstop: a consumer that still has not resumed 5 minutes after the deferral gets its held items dropped and the stream ends `consumer-failed`, also when a producer end is pending |
+| Deferred batch | an `items` call that returns `defer` is rolled back like a failed call (its pushes, writes and requests are dropped) but is not a failure: it does not count towards `consumer-failed`. The host keeps that batch and every later item, delivers nothing more on that stream, and a host stream stops reading its source, until the consumer calls `resume`. A stream that ends from the producer side while its consumer holds a deferred batch (the producer's `close` or `cancel`, or a host source that ends: `closed`, `cancelled`, `idle-timeout`, `failed`, `mismatch`, and so on) delivers the held batch and every item still queued, in order, after `resume`, and only then `ended(outcome)`; `ended` never overtakes a held item, and the items count against the budgets until delivered (agentic-harness HOST-S-32, R7). The other ends drop the held items and call `ended` at once, as built: `gone` (a side disabled, removed or updated, a lost grant or consent, a closed page connection, app quit), `lagging` of a page connection past its 16 MiB (Byte budgets), the consumer's own `cancel`, and `consumer-failed`; this keeps the consent rule (HOST-F-68): no item reaches a consumer after its consent is withdrawn. Backstop: a consumer that still has not resumed 5 minutes after the deferral gets its held items dropped and the stream ends `consumer-failed`, also when a producer end is pending |
 | Resume | consumer only; the host then delivers the kept batch again, with the same numbers. `resume` of a stream that is not deferred does nothing. It takes effect with its chain (Commit); one made in the call that returns `defer` is dropped with it |
 | Commit | `push`, `close`, `cancel`, `hand-off` and `resume` follow the chain rule of requests (19.6): they take effect after the top-level invoke of the chain succeeds and its writes commit, in call order, `close` and `cancel` after the pushes before them; a call that is rolled back, deferred or failed, and every call nested in it, drops them. The checks of the call (`not-yours`, `unknown-stream`, `full`, `too-large`) count what every chain in flight has queued, not only the current chain: a call checks and queues its effect under one lock of the host, and a chain releases its reservation when it applies or rolls back. So the in-flight limit, the budgets, the 32 open streams, the 256 live timers (their cancels count only in the chain that made them) and the single hand-off hold across chains running at once. `streams.open` is a request (19.6); a stream opened in a chain can be pushed to and closed in the same chain. A host stream that `claude-code.start` or `claude-code-shell.start` opened in a chain is visible to that chain's later stream and session calls as an `Open` is: its consumer, the starting mod, can `say`, `interrupt`, `compact`, `cancel` and `hand-off` it there, and a `cancel` of the chain starts no process |
 | Item call's caller | `host` for host streams, `mod:<producer>` for mod streams |
@@ -535,7 +535,7 @@ A lost `Http` grant or a disabled, removed or updated sending mod or origin clie
   `Proxy-*`, `OpenAI-Organization`, `OpenAI-Project`, `ChatGPT-Account-Id`,
   their names compared without case (`host`, `AUTHORIZATION`, `proxy-authorization`),
   and any name that is not an HTTP token (a leading `:` pseudo-header, white
-  space, a control character): `forbidden-header(<name as the mod wrote it>)` (S64). 0.2.0 adds the
+  space, a control character): `forbidden-header(<name as the mod wrote it>)` (HOST-S-64). 0.2.0 adds the
   names that the host's client sets or frames itself, which a mod could use to smuggle a
   second request or an encoding it cannot read: `Content-Length`, `Transfer-Encoding`,
   `Connection`, `Keep-Alive`, `Upgrade`, `TE`, `Trailer` and `Accept-Encoding` (the host sends
@@ -773,7 +773,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   update adds a function, a `set_toolset` that adds an entry) is left out of `describe`, is `unknown-tool` at `call` and
   is not listed on `/mcp/agent`, until a later `open` of that toolset asks
   the consent again with the whole current list; `Granted` then replaces the
-  stored list (S65). A name alone does not show that its mod changed: a mod
+  stored list (HOST-S-65). A name alone does not show that its mod changed: a mod
   that gains `Manage` keeps its function names, and a different mod installed
   under a removed mod's local name has the same names. So `remove` and a
   `grant` of `Manage` drop that mod's names from every stored list (4.4), and

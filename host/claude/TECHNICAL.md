@@ -189,7 +189,7 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 
 Install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
 
-**Protected reads** (S63; the third rule resolves symlinks). A file in the participant's home folder is as
+**Protected reads** (HOST-S-63; the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the
 stream reads whatever the agent prints; so the workspace refusals below do
 not keep a credential from a mod on their own. Three rules do:
@@ -338,7 +338,7 @@ not keep a credential from a mod on their own. Three rules do:
 
 | Operation | Written | Rule |
 |---|---|---|
-| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
+| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (HOST-S-64) |
 | `compact` | a `user` message `/compact` | – |
 | `answer` to an ask | `control_response` `{behavior: allow, updatedInput}` or `{behavior: deny, message}` | `none` refused `not-allowed-here`; `allow(none)` sends the original input; a changed input only for `AskUserQuestion` and `ExitPlanMode`, else refused `not-allowed-here` |
 | `answer` to a check | `{}` for `none`; `{hookSpecificOutput: {hookEventName: PreToolUse, permissionDecision: deny, permissionDecisionReason}}` for `deny` | `allow` refused `not-allowed-here` |

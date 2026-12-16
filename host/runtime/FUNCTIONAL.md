@@ -50,48 +50,48 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ## 3. Scenarios
 
-- **S4 State commits on success** (HOST-F-8). Given `counter` installed.
+- **HOST-S-4 State commits on success** (HOST-F-8). Given `counter` installed.
   When `api.add` is called twice, then `api.get` returns 2. When
   `api.add-then-fail` is called, then the call fails with code `trap`, and
   `api.get` still returns 2.
-- **S5 No storage grant** (HOST-F-9). Given `counter` installed with the
+- **HOST-S-5 No storage grant** (HOST-F-9). Given `counter` installed with the
   storage grant withdrawn. When `api.add` is called, then it fails with
   code `not_granted` and the message names `watane:host/state`.
-- **S7 Memory** (HOST-F-7). When `hog`'s `api.grow(2000)` (2000 pages of
+- **HOST-S-7 Memory** (HOST-F-7). When `hog`'s `api.grow(2000)` (2000 pages of
   64 KiB) is called, then it fails with limit `memory`.
-- **S9 No device access** (HOST-F-6). When `hog`'s `api.probe` lists `/`,
+- **HOST-S-9 No device access** (HOST-F-6). When `hog`'s `api.probe` lists `/`,
   reads `HOME` and opens a TCP socket, then it returns `["no-dir",
   "no-env", "no-socket"]`.
-- **S10 Caller** (HOST-F-10). When `shelf`'s `items.who` is called from the
+- **HOST-S-10 Caller** (HOST-F-10). When `shelf`'s `items.who` is called from the
   page, from MCP with a token of handle `alice-agent`, and through `recs`'s
   `api.who-of-shelf`, then it returns `page`, `agent:alice-agent` and
   `mod:recs`.
-- **S16 Contract harness** (HOST-F-19). Given `recs` alone, with a fake for
+- **HOST-S-16 Contract harness** (HOST-F-19). Given `recs` alone, with a fake for
   `shelf/items.all` that returns `["Dune"]`. When `api.suggest` is called,
   then it returns `"Dune"` and the outcome records the event that `recs`
   emitted.
-- **S24 Calls and events** (HOST-F-30, 32). Given `shelf` and `recs`
+- **HOST-S-24 Calls and events** (HOST-F-30, 32). Given `shelf` and `recs`
   installed with all grants. When `shelf`'s `items.add("Dune")` succeeds,
   then `recs` has received `events.added("Dune")` exactly once, and
   `recs`'s `api.suggest` returns `"Dune"` through its call to `shelf`.
-- **S25 Withdrawn grant** (HOST-F-31, 36). Given S24. When the call grant
+- **HOST-S-25 Withdrawn grant** (HOST-F-31, 36). Given HOST-S-24. When the call grant
   of `recs` on `shelf/items` is withdrawn, then `recs`'s `api.suggest` fails
   with code `not_granted`, and `recs`'s `api.ping` still succeeds.
   > For a 0.2.0 mod: `api.suggest` fails `not_granted` under host 6.7, rule 2 when its admitted async nested import stays pending; the instance goes on and `api.ping` still succeeds. A refused host-owned import instead returns its WIT error under rule 1.
-- **S26 Hop limit** (HOST-F-33). Given two mods that each re-emit the
+- **HOST-S-26 Hop limit** (HOST-F-33). Given two mods that each re-emit the
   event they receive. When one emits, then exactly 8 deliveries happen.
-- **S27 Network** (HOST-F-34). Given `https` granted `example.org` only.
+- **HOST-S-27 Network** (HOST-F-34). Given `https` granted `example.org` only.
   When it requests `https://example.com/` or `http://example.org/`, then
   the request fails with `destination` and no connection is made.
   A request to `https://example.org/` succeeds in `tests/it/https_stream.rs` against the test HTTPS server.
-- **S36 Collect** (HOST-F-46). Given `menu` and the subscribers `item-a`
+- **HOST-S-36 Collect** (HOST-F-46). Given `menu` and the subscribers `item-a`
   and `item-b`, all granted, and `item-c` installed with its subscription
   grant withheld. When `menu`'s `api.items` runs, then it returns
   `["a", "b"]`, and `item-c` was not called.
-- **S37 Failed answer** (HOST-F-47). Given S36 and `item-bad`, granted,
+- **HOST-S-37 Failed answer** (HOST-F-47). Given HOST-S-36 and `item-bad`, granted,
   whose answer writes to state and then traps. When `api.items` runs, then
   it returns `["a", "b"]`, the log names `item-bad`, and `item-bad`'s state
   is unchanged. A spinning subscriber keeps the collector waiting until it returns or the host closes.
-- **S39 Collect fake** (HOST-F-48). Given a harness of `menu` with no fake,
+- **HOST-S-39 Collect fake** (HOST-F-48). Given a harness of `menu` with no fake,
   `api.items` returns `[]`; with the fake `{"mods:menu/menu": {"ask":
   ["x"]}}`, it returns `["x"]`.

@@ -337,7 +337,7 @@ the errors are in `host/TECHNICAL.md` 19.
     end (a fence, as for pipes), so no call reaches the maker after it.
     An object that a maker passes as a parameter into another mod's call was made under no
     grant, so withdrawing a grant does not fence it; only disabling, updating or removing the
-    maker does. A known limit (the human, 2026-12-16): fencing is not meant to be universal;
+    maker does. A known limit, chosen by the human: fencing is not meant to be universal;
     how strictly a holder is watched may come to depend on how far the participant trusts a mod.
   - A refused call answers `gone` when the method's result is `result<T, E>` and `E` is an
     `enum` or `variant` with a case named `gone`; the host makes that case from the run-time
@@ -461,12 +461,12 @@ Not protected:
 - A holder of an object whose methods leave no room for `gone` ends its instance when the
   maker is stopped or removed (section 4, objects); the plan warns of it (F-INST-17).
 - An explicit last-object drop waits for the maker's destructor; disabling the
-  holder during that wait also waits until the maker ends (S524 review R3.1).
+  holder during that wait also waits until the maker ends.
 - An object a mod passes as a parameter into another mod's call has no grant origin, so
   withdrawing a grant does not fence it; only disabling, updating or removing the maker does
-  (section 4, objects; the human chose this, 2026-12-16, S524 R2 (a); no fence is built).
+  (section 4, objects; the human chose this; no fence is built).
 - A spinning call started during `remove`, after an `enable` on the still-enabled mod, can
-  outlive the remove and keep its caller waiting (S524 review R4.1; fix in #795).
+  outlive the remove and keep its caller waiting (watane#795).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.

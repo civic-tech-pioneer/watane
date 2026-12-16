@@ -634,7 +634,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    removal interrupt the maker and advance its Wasmtime epoch before joining
    its actor, so a spinning guest can end. Not yet for a call started during
    `remove`, after an `enable` on the still-enabled mod put in a fresh interrupt: it can
-   outlive the remove (S524 review R4.1; #795 makes such an `enable` keep its token). A refused method returns `gone` only
+   outlive the remove (watane#795 makes such an `enable` keep its token). A refused method returns `gone` only
    for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
    `gone` case. Otherwise it traps the holder's store; its next call starts a
    new store. A maker's own `not_granted` is an ordinary call error, not an
@@ -645,7 +645,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the missing `discard_wire` leaves it in the maker until the maker's store restarts.
    A posted teardown drop during a borrow method on the same object can fail
    `resource_drop_concurrent`; its error is ignored, so that object may also
-   leak. The borrow-method race needs a probe in S525.
+   leak. The borrow-method race is not probed yet.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
    wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store
