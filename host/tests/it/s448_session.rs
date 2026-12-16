@@ -420,7 +420,8 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     .unwrap_err();
     assert_eq!(
         limited.code,
-        watane_host::CallCode::Limit(watane_host::Limit::ToolCalls)
+        watane_host::CallCode::Limit(watane_host::Limit::ToolCalls),
+        "{limited:?}"
     );
 }
 
