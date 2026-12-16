@@ -75,6 +75,20 @@ fn s574_legacy_host_import_and_export_name_the_move() {
     }
 }
 
+#[test]
+fn s574_unused_legacy_host_package_is_refused() {
+    let main = "package mods:asyncmod@0.1.0; interface api { run: async func(); } world asyncmod { export api; }";
+    let host = "package watane:host@0.1.0; interface state { get: func(); }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("unused legacy host WIT must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Wit
+            && v.message == "watane:host@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
 fn read_http(main: &str) -> Result<Mod, ModError> {
     read_http_with_provider(main, None)
 }

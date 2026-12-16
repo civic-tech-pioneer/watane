@@ -929,6 +929,17 @@ pub(crate) fn read(
     };
     let mut packages_valid = true;
     let mut seen = BTreeSet::new();
+    let main_uses_legacy_host = resolve.packages[main].worlds.values().any(|world| {
+        resolve.worlds[*world]
+            .imports
+            .values()
+            .chain(resolve.worlds[*world].exports.values())
+            .any(|item| {
+                matches!(item, WorldItem::Interface { id, .. }
+                if resolve.id_of(*id).is_some_and(|name|
+                    name.starts_with("watane:host/") && name.ends_with("@0.1.0")))
+            })
+    });
     for (id, package) in resolve.packages.iter() {
         let name = &package.name;
         let file = sources
@@ -941,6 +952,21 @@ pub(crate) fn read(
             .version
             .as_ref()
             .and_then(|v| v.to_string().parse::<Version>().ok());
+        if name.namespace == "watane"
+            && name.name == "host"
+            && version
+                .as_ref()
+                .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0)
+            && !main_uses_legacy_host
+        {
+            violation(
+                violations,
+                Rule::Wit,
+                file,
+                "watane:host@0.1.0 is not accepted; move to watane:host@0.2.0",
+            );
+            packages_valid = false;
+        }
         let allowed = match name.namespace.as_str() {
             "mods" => name.name.parse::<Slug>().is_ok(),
             "wasi" => true,

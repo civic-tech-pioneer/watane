@@ -673,12 +673,11 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 4. The set of export names equals the set of export names of the mod's
    world. Each difference is one violation.
 5. Every export comes from one instance (4.7, One instance).
-6. For an async-model component, the decoded async import and export ABI
-   agrees with the declared WIT. A nested-call caller has no synchronous
-   callable export (4.7, Nested calls in the async model). A decoded component
-   whose imports or exports select the async model is refused with rule
-   `component` for any decoded 0.1.0 host import or export, including one
-   absent from the declared world. The async-model trigger includes `wasi:http/*@0.3.x`.
+6. Every decoded 0.1.0 host import or export is refused with rule `component`,
+   including one absent from the declared world. For an async-model component,
+   the decoded async import and export ABI agrees with the declared WIT. A
+   nested-call caller has no synchronous callable export (4.7, Nested calls in
+   the async model). The async-model trigger includes `wasi:http/*@0.3.x`.
 
 ## 5. Grants, providers and the version rule
 
