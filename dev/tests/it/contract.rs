@@ -109,7 +109,7 @@ fn ac1_template_counts_and_component_export() {
 }
 
 #[test]
-#[ignore = "slow: builds an async mod and runs faked package calls"]
+#[ignore = "slow: compiles a real async component to test the linker hook and Harness warning drain"]
 fn s564_dev_f_62_state_write_after_await_warns_only_for_stale_read() {
     let f = Fixture::new();
     fs::create_dir_all(f.dir.join("wit/deps/peer")).unwrap();
@@ -214,7 +214,7 @@ export!(Mod);
         );
         assert_eq!(
             warning["fix"],
-            "Commit state before awaiting `mods:peer/api.tick`, or commit, then read `count` again after it"
+            "Write `count` and commit before awaiting `mods:peer/api.tick`, or commit, then read `count` again after it"
         );
         assert_eq!(warning["file"], "tests/counter.json");
         assert_eq!(warning["line"], line);
@@ -226,7 +226,7 @@ export!(Mod);
     );
     assert_eq!(
         warnings[3]["fix"],
-        "Commit state before awaiting `mods:peer/api.tick`"
+        "Write `count` and commit before awaiting `mods:peer/api.tick`"
     );
     assert_eq!(warnings[3]["file"], "tests/counter.json");
     assert_eq!(warnings[3]["line"], 8);

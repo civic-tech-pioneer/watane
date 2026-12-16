@@ -664,9 +664,9 @@ pub fn contract_tests(
                         "{handler} reads state key `{}` before awaiting `{}` and writes it afterward",
                         warning.key, warning.awaited_call
                     )).at(&file, line, None).fix(if warning.commit_only {
-                        format!("Commit state before awaiting `{}`", warning.awaited_call)
+                        format!("Write `{}` and commit before awaiting `{}`", warning.key, warning.awaited_call)
                     } else {
-                        format!("Commit state before awaiting `{}`, or commit, then read `{}` again after it", warning.awaited_call, warning.key)
+                        format!("Write `{}` and commit before awaiting `{}`, or commit, then read `{}` again after it", warning.key, warning.awaited_call, warning.key)
                     }));
                 }
                 report.passed += passed;
