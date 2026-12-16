@@ -1,8 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
-//! Stages A4 and A5 `https-stream` (TECHNICAL 19.4, 19.5, 19.7, 19.9; FUNCTIONAL S64): the `https`
-//! fixture, a TLS test server of this module that the host reaches through `set_test_net`, a fake
-//! `AccountSource` and a fake `Confirm`. Oracles are literals: the bytes the server sent, the
-//! items the fixture recorded, the requests the server received.
+//! Current account and WASI HTTP traffic (TECHNICAL 19.4, 19.5, 19.7, 19.9):
+//! a TLS test server that the host reaches through `set_test_net`, a fake
+//! `AccountSource` and a fake `Confirm`. Oracles are literal request and response bytes.
 
 use crate::streams::{call_as, fixture, local, wait};
 use serde_json::{Value, json};
@@ -320,6 +319,42 @@ fn ac2_v2_judge_change_during_key_read_is_gone_without_connection() {
     );
     assert_eq!(outcome, json!("Error::Gone"));
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+#[ignore = "slow: S574 TLS server and 0.2.0 account lifecycle"]
+fn s574_v2_judge_sends_only_with_its_own_key() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    enter_judge(&rig, "local/accounts-v2", "https://judge.test");
+    let judge = rig.serve("judge.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let response = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({
+            "account":"judge", "url":"https://judge.test/verdict",
+            "method":"POST", "body":"hi"
+        }),
+    );
+    assert_eq!(response, json!(r#"{"status":200,"body":"ok"}"#));
+    let requests = judge.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].header("authorization"),
+        ["Bearer test-judge-key"]
+    );
+    assert_eq!(requests[0].body, b"hi");
 }
 
 #[test]
@@ -1067,18 +1102,10 @@ fn ac1_v2_wasi_http_refuses_307_without_following_location() {
 
 // ---- the app: accounts and consent ---------------------------------------------------------
 
-#[derive(Default)]
-enum TokenMode {
-    #[default]
-    Fresh,
-    NoAccount,
-    Unavailable,
-}
 /// The fake `AccountSource`: `tok-1`, `tok-2`, ..., one per call.
 #[derive(Default)]
 struct Tokens {
     calls: AtomicUsize,
-    mode: Mutex<TokenMode>,
     program: Mutex<Option<PathBuf>>,
     judge: Mutex<Option<(String, JudgeAccount)>>,
     judge_after_read: Mutex<Option<JudgeAccount>>,
@@ -1087,11 +1114,7 @@ struct Tokens {
 impl AccountSource for Tokens {
     fn openai_token(&self) -> Pin<Box<dyn Future<Output = Result<String, AccountError>> + Send>> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
-        let answer = match *self.mode.lock().unwrap() {
-            TokenMode::Fresh => Ok(format!("tok-{n}")),
-            TokenMode::NoAccount => Err(AccountError::NoAccount),
-            TokenMode::Unavailable => Err(AccountError::Unavailable("offline".into())),
-        };
+        let answer = Ok(format!("tok-{n}"));
         Box::pin(async move { answer })
     }
     fn judge(&self, provider: &str) -> Result<JudgeAccount, AccountError> {
@@ -1170,7 +1193,7 @@ impl Confirm for Asking {
 // ---- the rig -------------------------------------------------------------------------------
 
 struct Rig {
-    dir: TempDir,
+    _dir: TempDir,
     host: Option<Arc<Host>>,
     app: Arc<App>,
     tokens: Arc<Tokens>,
@@ -1204,7 +1227,7 @@ impl Rig {
         .unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         Self {
-            dir,
+            _dir: dir,
             host: Some(host),
             app,
             tokens,
