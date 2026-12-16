@@ -462,9 +462,11 @@ Not protected:
   maker is stopped or removed (section 4, objects); the plan warns of it (F-INST-17).
 - An explicit last-object drop waits for the maker's destructor; disabling the
   holder during that wait also waits until the maker ends (S524 review R3.1).
-- An object a maker passes as a parameter into another mod's call has no grant origin:
-  withdrawing a grant does not fence it, only disabling, updating or removing the maker
-  (section 4, objects).
+- An object a mod passes as a parameter into another mod's call has no grant origin, so
+  withdrawing a grant does not fence it; only disabling, updating or removing the maker does
+  (section 4, objects; the human chose this, 2026-12-16, S524 R2 (a); no fence is built).
+- A spinning call started during `remove`, after an `enable` on the still-enabled mod, can
+  outlive the remove and keep its caller waiting (S524 review R4.1; fix in #795).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
