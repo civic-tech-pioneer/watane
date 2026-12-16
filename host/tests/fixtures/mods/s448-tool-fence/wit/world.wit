@@ -3,4 +3,4 @@ interface api {
   mark: func() -> u32;
   count: func() -> u32;
 }
-world s448-tool-fence { import watane:host/state@0.1.0; export api; }
+world s448-tool-fence { import watane:host/state@0.2.0; export api; }

@@ -26,7 +26,7 @@ fn error_text(error: watane::host::picked_folder::Error) -> &'static str {
     match error {
         Error::BadPath => "bad-path", Error::OutsideRoot => "outside-root", Error::NotFound => "not-found",
         Error::NotRegular => "not-regular", Error::TooLarge => "too-large", Error::Exists => "exists",
-        Error::NotEmpty => "not-empty", Error::Io => "io",
+        Error::NotEmpty => "not-empty", Error::Io => "io", Error::Refused(_) => "refused",
     }
 }
 export!(Guest);
