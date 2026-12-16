@@ -44,11 +44,6 @@ pub(crate) enum Effect {
         by: ModRef,
         origin: String,
     },
-    Close {
-        id: String,
-        outcome: Value,
-        by: ModRef,
-    },
     Cancel {
         id: String,
         /// The consumer the call acted for: applied only while it still is the stream's, and
@@ -296,7 +291,7 @@ impl Invocation {
         let mut view = view?;
         for e in log {
             match e {
-                Effect::Close { id: i, .. } | Effect::Cancel { id: i, .. } if i == id => {
+                Effect::Cancel { id: i, .. } if i == id => {
                     return None;
                 }
                 Effect::HandOff { id: i, to, .. } if i == id => {

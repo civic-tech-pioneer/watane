@@ -462,16 +462,6 @@ impl Hub {
                     inner.commit_push(&id, body, hop);
                 }
             }
-            Effect::Close { id, outcome, by } => {
-                if inner
-                    .streams
-                    .get(&id)
-                    .is_some_and(|s| s.producer == Producer::Mod(by.clone()))
-                {
-                    let outcome = producer_outcome(outcome);
-                    inner.end(&id, outcome, true);
-                }
-            }
             Effect::Cancel { id, by, handoffs } => {
                 if inner
                     .streams
