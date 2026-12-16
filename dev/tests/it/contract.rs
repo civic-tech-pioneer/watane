@@ -129,6 +129,8 @@ interface api {
     stale: async func() -> u32;
     committed: async func() -> u32;
     fresh: async func() -> u32;
+    overlaid: async func() -> u32;
+    commit-then-read: async func() -> u32;
 }
 world counter {
     import watane:host/state@0.2.0;
@@ -157,10 +159,27 @@ impl Guest for Mod {
         state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
         state::commit().unwrap();
         mods::peer::api::tick().await;
+        state::put("count", b"2").unwrap();
         7
     }
     async fn fresh() -> u32 {
         let _ = state::get("count").unwrap();
+        mods::peer::api::tick().await;
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+    async fn commit_then_read() -> u32 {
+        let _ = state::get("count").unwrap();
+        mods::peer::api::tick().await;
+        state::commit().unwrap();
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
+        7
+    }
+    async fn overlaid() -> u32 {
+        let value = state::get("count").unwrap();
+        state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
         mods::peer::api::tick().await;
         let value = state::get("count").unwrap();
         state::put("count", value.as_deref().unwrap_or(b"1")).unwrap();
@@ -173,42 +192,44 @@ export!(Mod);
     .unwrap();
     fs::write(
         f.dir.join("tests/counter.json"),
-        json!({
-        "fakes": {"mods:peer/api": {"tick": 7}},
-            "steps": [
-                {"call": "api.stale", "returns": 7},
-                {"call": "api.committed", "returns": 7},
-                {"call": "api.fresh", "returns": 7}
-            ]
-        })
-        .to_string(),
+        "{\n  \"fakes\": {\"mods:peer/api\": {\"tick\": 7}},\n  \"steps\": [\n    {\"call\": \"api.stale\", \"returns\": 7},\n    {\"call\": \"api.stale\", \"returns\": 7},\n    {\"call\": \"api.committed\", \"returns\": 7},\n    {\"call\": \"api.fresh\", \"returns\": 7},\n    {\"call\": \"api.overlaid\", \"returns\": 7},\n    {\"call\": \"api.commit-then-read\", \"returns\": 7}\n  ]\n}\n",
     )
     .unwrap();
     let (code, report) = f.run("test");
     assert_eq!(code, 0, "{report}");
-    assert_eq!(report["result"]["contract"]["passed"], 3, "{report}");
+    assert_eq!(report["result"]["contract"]["passed"], 6, "{report}");
     let warnings = report["warnings"].as_array().unwrap();
-    assert_eq!(warnings.len(), 1, "{report}");
-    assert_eq!(warnings[0]["code"], "test.state_await_write");
-    assert!(
-        warnings[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("api.stale")
+    assert_eq!(warnings.len(), 4, "{report}");
+    for (warning, handler, line) in [
+        (&warnings[0], "api.stale", 4),
+        (&warnings[1], "api.stale", 5),
+        (&warnings[2], "api.fresh", 7),
+    ] {
+        assert_eq!(warning["code"], "test.state_await_write");
+        assert_eq!(
+            warning["message"],
+            format!(
+                "{handler} reads state key `count` before awaiting `mods:peer/api.tick` and writes it afterward"
+            )
+        );
+        assert_eq!(
+            warning["fix"],
+            "Commit state before awaiting `mods:peer/api.tick`, or commit, then read `count` again after it"
+        );
+        assert_eq!(warning["file"], "tests/counter.json");
+        assert_eq!(warning["line"], line);
+    }
+    assert_eq!(warnings[3]["code"], "test.state_await_write");
+    assert_eq!(
+        warnings[3]["message"],
+        "api.overlaid reads state key `count` before awaiting `mods:peer/api.tick` and writes it afterward"
     );
-    assert!(warnings[0]["message"].as_str().unwrap().contains("count"));
-    assert!(
-        warnings[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("mods:peer/api.tick")
+    assert_eq!(
+        warnings[3]["fix"],
+        "Commit state before awaiting `mods:peer/api.tick`"
     );
-    assert!(
-        warnings[0]["fix"]
-            .as_str()
-            .unwrap()
-            .contains("Commit state before")
-    );
+    assert_eq!(warnings[3]["file"], "tests/counter.json");
+    assert_eq!(warnings[3]["line"], 8);
 }
 
 #[test]

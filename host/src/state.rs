@@ -513,7 +513,6 @@ impl State {
             id: mod_id(identity),
             read: None,
             reads: BTreeMap::new(),
-            observed_reads: BTreeSet::new(),
             stale_reads: BTreeMap::new(),
             await_warnings: self
                 .await_warnings
@@ -591,8 +590,7 @@ pub(crate) struct Transaction {
     /// Values seen before a task wrote the same key. A concurrent commit must not
     /// silently replace a value computed from an older read (TECHNICAL 7).
     reads: BTreeMap<String, Option<Vec<u8>>>,
-    observed_reads: BTreeSet<String>,
-    stale_reads: BTreeMap<String, String>,
+    stale_reads: BTreeMap<String, (String, bool)>,
     await_warnings: Option<Arc<Mutex<Vec<crate::harness::StateAwaitWarning>>>>,
     overlay: BTreeMap<String, Option<Vec<u8>>>,
     limits: Limits,
@@ -613,7 +611,6 @@ impl Transaction {
             id: self.id.clone(),
             read: None,
             reads: BTreeMap::new(),
-            observed_reads: BTreeSet::new(),
             stale_reads: BTreeMap::new(),
             await_warnings: self.await_warnings.clone(),
             overlay: BTreeMap::new(),
@@ -622,16 +619,8 @@ impl Transaction {
         }
     }
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
-        if self.await_warnings.is_some() {
-            self.observed_reads.insert(key.to_owned());
-        }
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());
-        }
-        // A package call may let another task commit this key. The first get
-        // afterward starts a fresh snapshot and becomes the commit baseline.
-        if self.stale_reads.remove(key).is_some() {
-            self.reads.remove(key);
         }
         if self.read.is_none() {
             self.read = Some(self.db.begin_read().map_err(CallError::internal)?);
@@ -675,7 +664,7 @@ impl Transaction {
                 "state put exceeds key, value or call write size limit",
             ));
         }
-        if let Some(awaited_call) = self.stale_reads.remove(&key)
+        if let Some((awaited_call, commit_only)) = self.stale_reads.remove(&key)
             && let Some(warnings) = &self.await_warnings
         {
             warnings
@@ -684,6 +673,7 @@ impl Transaction {
                 .push(crate::harness::StateAwaitWarning {
                     key: key.clone(),
                     awaited_call,
+                    commit_only,
                 });
         }
         self.written = total;
@@ -695,15 +685,11 @@ impl Transaction {
     }
     /// Record the package call after which an earlier read can become stale.
     pub(crate) fn note_awaited_call(&mut self, call: String) {
-        // Release the old read snapshot while preserving the original values
-        // for keys the guest does not reread. A later get can see new commits.
-        self.read = None;
-        for key in self.reads.keys() {
-            self.stale_reads.insert(key.clone(), call.clone());
-        }
         if self.await_warnings.is_some() {
-            for key in &self.observed_reads {
-                self.stale_reads.insert(key.clone(), call.clone());
+            for key in self.reads.keys() {
+                self.stale_reads
+                    .entry(key.clone())
+                    .or_insert_with(|| (call.clone(), self.overlay.contains_key(key)));
             }
         }
     }
@@ -829,7 +815,7 @@ mod tests {
     use std::sync::atomic::Ordering::Relaxed;
 
     #[test]
-    fn s564_observation_respects_commit_and_fresh_read() {
+    fn s564_observation_respects_commit_and_first_read() {
         let dir = tempfile::tempdir().unwrap();
         let state = State::open(dir.path()).unwrap();
         state.enable_await_warnings();
@@ -841,13 +827,14 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].key, "count");
         assert_eq!(warnings[0].awaited_call, "mods:peer/api.tick");
+        assert!(!warnings[0].commit_only);
 
         let mut fresh = state.transaction("m", &Limits::default()).unwrap();
         fresh.get("count").unwrap();
         fresh.note_awaited_call("mods:peer/api.tick".into());
         fresh.get("count").unwrap();
         fresh.put("count".into(), b"1".to_vec()).unwrap();
-        assert!(state.take_await_warnings().is_empty());
+        assert_eq!(state.take_await_warnings().len(), 1);
 
         let mut before_commit = state.transaction("m", &Limits::default()).unwrap();
         before_commit.get("count").unwrap();
@@ -855,10 +842,18 @@ mod tests {
         after_commit.note_awaited_call("mods:peer/api.tick".into());
         after_commit.put("count".into(), b"1".to_vec()).unwrap();
         assert!(state.take_await_warnings().is_empty());
+
+        let mut commit_then_read = state.transaction("m", &Limits::default()).unwrap();
+        commit_then_read.get("count").unwrap();
+        commit_then_read.note_awaited_call("mods:peer/api.tick".into());
+        let mut next = commit_then_read.renew();
+        next.get("count").unwrap();
+        next.put("count".into(), b"1".to_vec()).unwrap();
+        assert!(state.take_await_warnings().is_empty());
     }
 
     #[test]
-    fn s564_read_after_package_call_uses_new_commit_snapshot() {
+    fn adv_s564_reread_after_await_admits_lost_update() {
         let dir = tempfile::tempdir().unwrap();
         let state = State::open(dir.path()).unwrap();
         let limits = Limits::default();
@@ -870,17 +865,62 @@ mod tests {
         concurrent.put("count".into(), b"2".to_vec()).unwrap();
         concurrent.commit(&Vec::new, false).unwrap();
 
-        assert_eq!(waiting.get("count").unwrap(), Some(b"2".to_vec()));
+        assert_eq!(waiting.get("count").unwrap(), None);
         waiting.put("count".into(), b"3".to_vec()).unwrap();
-        waiting.commit(&Vec::new, false).unwrap();
+        assert_eq!(
+            waiting.commit(&Vec::new, false).unwrap_err().code,
+            CallCode::Conflict
+        );
         assert_eq!(
             state
                 .transaction("m", &limits)
                 .unwrap()
                 .get("count")
                 .unwrap(),
-            Some(b"3".to_vec())
+            Some(b"2".to_vec())
         );
+    }
+
+    #[test]
+    fn s564_overlaid_read_offers_commit_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.get("count").unwrap();
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        tx.note_awaited_call("mods:peer/api.first".into());
+        tx.note_awaited_call("mods:peer/api.second".into());
+        tx.get("count").unwrap();
+        tx.put("count".into(), b"2".to_vec()).unwrap();
+        let warnings = state.take_await_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].awaited_call, "mods:peer/api.first");
+        assert!(warnings[0].commit_only);
+    }
+
+    #[test]
+    fn s564_blind_write_and_readback_is_not_observed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        tx.get("count").unwrap();
+        tx.note_awaited_call("mods:peer/api.tick".into());
+        tx.put("count".into(), b"2".to_vec()).unwrap();
+        assert!(state.take_await_warnings().is_empty());
+    }
+
+    #[test]
+    fn s564_plain_state_does_not_observe() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.get("count").unwrap();
+        tx.note_awaited_call("mods:peer/api.tick".into());
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        assert!(state.take_await_warnings().is_empty());
     }
 
     // HOST-F-8: a task may retry after another task commits the value it read.
