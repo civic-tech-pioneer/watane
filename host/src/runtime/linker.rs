@@ -1106,7 +1106,44 @@ pub(super) fn linker(
             if let ComponentItem::Resource(resource) = item.ty
                 && super::host_resource_name(component, resource).is_none()
             {
-                let defining = super::linked_resource_name(component, resource)
+                let resource_name = super::linked_resource_name(component, resource);
+                let http_kind = resource_name.as_deref().and_then(|linked| {
+                    if !linked.starts_with("wasi:http/types@0.3.") {
+                        None
+                    } else if linked.ends_with(".request") {
+                        Some(true)
+                    } else if linked.ends_with(".response") {
+                        Some(false)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(request) = http_kind {
+                    let ty = if request {
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Request>()
+                    } else {
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Response>(
+                        )
+                    };
+                    interface.resource(name, ty, move |mut cx, rep| {
+                        if request {
+                            cx.data_mut().table.delete(wasmtime::component::Resource::<
+                                wasmtime_wasi_http::p3::Request,
+                            >::new_own(
+                                rep
+                            ))?;
+                        } else {
+                            cx.data_mut().table.delete(wasmtime::component::Resource::<
+                                wasmtime_wasi_http::p3::Response,
+                            >::new_own(
+                                rep
+                            ))?;
+                        }
+                        Ok(())
+                    })?;
+                    continue;
+                }
+                let defining = resource_name
                     .and_then(|identity| {
                         identity
                             .rsplit_once('.')
@@ -3054,6 +3091,7 @@ pub(super) fn store(
         limiter: Limiter::new(limits.memory),
         stderr,
         interrupt: Arc::clone(&interrupt),
+        body_stop: tokio::sync::watch::channel(false).0,
         legacy: Some(frame),
         groups: std::collections::HashMap::new(),
         current_group: Arc::new(std::sync::Mutex::new(None)),
@@ -3097,6 +3135,7 @@ pub(super) fn async_store(
             limiter: Limiter::new(limits.memory),
             stderr,
             interrupt: Arc::clone(&interrupt),
+            body_stop: tokio::sync::watch::channel(false).0,
             legacy: None,
             groups: std::collections::HashMap::new(),
             current_group: Arc::new(std::sync::Mutex::new(None)),

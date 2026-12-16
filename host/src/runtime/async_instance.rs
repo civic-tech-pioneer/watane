@@ -1240,6 +1240,9 @@ fn drive(
             }
             Ok::<_, wasmtime::Error>(())
         }));
+        // The guest task tree can close a moved stream as if it were complete.
+        // Publish store teardown before peers observe that apparent EOF.
+        store.data().body_stop.send_replace(true);
         let error = match result {
             Ok(Ok(())) => {
                 // Stop also drops the guest's owned resources. A kept session has

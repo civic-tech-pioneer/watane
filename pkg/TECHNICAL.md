@@ -503,9 +503,14 @@ whose enum or variant `E` has a payload-free `gone` case are listed by
 `Mod::object_methods_without_gone() -> &[String]` as `<interface>.<resource>.<method>` in sorted order.
 This list includes imported and exported linked interfaces. A linked function that carries a
 mod-defined object anywhere in its signature carries no future or stream; pkg refuses it with
-`<interface>.<function>: an object link holds no future or stream`.
+`<interface>.<function>: a resource link holds no future or stream`.
+An owned HTTP request or response counts as an object for this no-future-or-stream rule.
 The host excludes functions that
-carry resources from its page-callable list (host 6.9). A host resource may cross a mod link only as the owned `session`
+carry resources from its page-callable list (host 6.9). An owned `wasi:http/types@0.3` `request`
+or `response` may cross a mod link in a parameter or result, including a wrapper; a borrowed
+HTTP resource is refused under rule `import` or `export` with
+`<interface>.<function>: a borrowed HTTP resource cannot cross a link`.
+Other host resources may cross a mod link only as the owned `session`
 in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
 import. Type aliases of that session, including a re-export through `claude-code`, keep the
 defining `claude-session` type. Any host resource in a parameter, an Err arm, or a wrapper such

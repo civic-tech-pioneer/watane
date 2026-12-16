@@ -54,6 +54,98 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
     );
 }
 
+fn read_http(main: &str) -> Result<Mod, ModError> {
+    read_http_with_provider(main, None)
+}
+
+fn read_http_with_provider(main: &str, provider: Option<&str>) -> Result<Mod, ModError> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/wasi-http")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'HTTP relay'\nsummary = 'Moves requests.'\n[http]\nhosts = ['upstream.test']\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(dir.path().join("wit/world.wit"), main).unwrap();
+    fs::write(
+        dir.path().join("wit/deps/wasi-http/http.wit"),
+        "package wasi:http@0.3.0; interface types { resource request; resource response; resource fields; }",
+    )
+    .unwrap();
+    if let Some(provider) = provider {
+        fs::create_dir_all(dir.path().join("wit/deps/provider")).unwrap();
+        fs::write(dir.path().join("wit/deps/provider/world.wit"), provider).unwrap();
+        fs::write(dir.path().join("deps.json"), "{\"mods:provider\":null}").unwrap();
+    }
+    Mod::read(dir.path())
+}
+
+#[test]
+fn s525_owned_http_resources_cross_links_but_borrowed_handles_do_not() {
+    let world = |parameter: &str| {
+        format!(
+            "package mods:asyncmod@0.1.0;
+interface api {{ use wasi:http/types@0.3.0.{{request, response}};
+  forward: async func(req: {parameter}) -> result<response, string>; }}
+world asyncmod {{ import wasi:http/types@0.3.0; export api; }}"
+        )
+    };
+    read_http(&world("request")).unwrap();
+    read_http(&world("option<request>")).unwrap();
+    read_http(&world("list<request>")).unwrap();
+    let alongside_stream = "package mods:asyncmod@0.1.0;
+interface api { use wasi:http/types@0.3.0.{request, response};
+  forward: async func(req: request, body: stream<u8>) -> result<response, string>; }
+world asyncmod { import wasi:http/types@0.3.0; export api; }";
+    let Err(ModError::Invalid(violations)) = read_http(alongside_stream) else {
+        panic!("an HTTP request next to a stream must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message == "api.forward: a resource link holds no future or stream"
+    }));
+    let Err(ModError::Invalid(violations)) = read_http(&world("borrow<request>")) else {
+        panic!("a borrowed request must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message == "api.forward: a borrowed HTTP resource cannot cross a link"
+    }));
+    let imported = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import wasi:http/types@0.3.0; import mods:provider/api@0.1.0; export api; }";
+    let provider = "package mods:provider@0.1.0;
+interface api { use wasi:http/types@0.3.0.{response};
+  forward: async func(reply: borrow<response>); }
+world provider { export api; }";
+    let Err(ModError::Invalid(violations)) = read_http_with_provider(imported, Some(provider))
+    else {
+        panic!("an imported borrowed response must be refused")
+    };
+    assert!(
+        violations.iter().any(|violation| {
+            violation.rule == Rule::Import
+                && violation.message == "api.forward: a borrowed HTTP resource cannot cross a link"
+        }),
+        "{violations:?}"
+    );
+
+    let other = "package mods:asyncmod@0.1.0;
+interface api { use wasi:http/types@0.3.0.{fields};
+  forward: async func(headers: fields); }
+world asyncmod { import wasi:http/types@0.3.0; export api; }";
+    let Err(ModError::Invalid(violations)) = read_http(other) else {
+        panic!("a non-request HTTP resource must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message
+                == "api.forward: host resource may cross a link only as a provider result<session,E>"
+    }));
+}
+
 #[test]
 fn s466_async_outlet_and_subscription_payloads_refuse_pipes() {
     let main = "package mods:asyncmod@0.1.0;
@@ -1135,6 +1227,6 @@ world asyncmod { export api; }";
         false,
         None,
         Rule::Export,
-        "api.pipe: an object link holds no future or stream",
+        "api.pipe: a resource link holds no future or stream",
     );
 }

@@ -230,6 +230,7 @@ struct SignatureShape {
     toolset: bool,
     guest_resource: bool,
     host_resource: bool,
+    borrowed_http_resource: bool,
     overdeep: bool,
 }
 
@@ -241,6 +242,37 @@ fn host_type(resolve: &Resolve, id: TypeId) -> bool {
         name.starts_with("watane:host/") && name.ends_with("@0.2.0")
             || name.starts_with("watane:workflow/") && name.ends_with("@0.1.0")
     })
+}
+
+fn http_type(resolve: &Resolve, id: TypeId) -> bool {
+    http_type_inner(resolve, id, 0)
+}
+
+fn http_type_inner(resolve: &Resolve, id: TypeId, depth: usize) -> bool {
+    if depth >= 64 {
+        return false;
+    }
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(Type::Id(next))
+        | TypeDefKind::Handle(Handle::Own(next) | Handle::Borrow(next)) => {
+            return http_type_inner(resolve, *next, depth + 1);
+        }
+        TypeDefKind::Resource => {}
+        _ => return false,
+    }
+    matches!(
+        resolve.types[id].name.as_deref(),
+        Some("request" | "response")
+    ) && wasi_http_resource(resolve, id)
+}
+
+fn wasi_http_resource(resolve: &Resolve, id: TypeId) -> bool {
+    let TypeOwner::Interface(interface) = resolve.types[id].owner else {
+        return false;
+    };
+    resolve
+        .id_of(interface)
+        .is_some_and(|name| name.starts_with("wasi:http/types@0.3."))
 }
 
 fn byte_pipe_payload(resolve: &Resolve, ty: Type, stream: bool, depth: usize) -> bool {
@@ -505,13 +537,19 @@ fn scan_signature(
     }
     match &def.kind {
         TypeDefKind::Resource => {
-            if host_type(resolve, id) {
+            if host_type(resolve, id) || wasi_http_resource(resolve, id) && !http_type(resolve, id)
+            {
                 shape.host_resource = true;
             } else {
                 shape.guest_resource = true;
             }
         }
         TypeDefKind::Handle(Handle::Own(target) | Handle::Borrow(target)) => {
+            if matches!(&def.kind, TypeDefKind::Handle(Handle::Borrow(_)))
+                && http_type(resolve, *target)
+            {
+                shape.borrowed_http_resource = true;
+            }
             scan_signature(resolve, Type::Id(*target), shape, stack);
         }
         TypeDefKind::Future(payload) | TypeDefKind::Stream(payload) => {
@@ -632,7 +670,7 @@ fn validate_mod_interface(
                 violations,
                 rule,
                 "wit/world.wit",
-                format!("{label}: an object link holds no future or stream"),
+                format!("{label}: a resource link holds no future or stream"),
             );
             continue;
         }
@@ -654,7 +692,14 @@ fn validate_mod_interface(
             );
             continue;
         }
-        if shape.toolset {
+        if shape.borrowed_http_resource {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a borrowed HTTP resource cannot cross a link"),
+            );
+        } else if shape.toolset {
             violation(
                 violations,
                 rule,
