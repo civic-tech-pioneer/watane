@@ -21,7 +21,12 @@ fn add_line(key: &str, line: String) {
 
 impl exports::mods::relay::api::Guest for Guest {
     fn after(id: String, ms: u64) -> Result<(), String> {
-        watane::host::timers::after(&id, ms).map_err(|e| format!("{e:?}").to_lowercase())
+        watane::host::timers::after(&id, ms).map_err(|e| match e {
+            watane::host::timers::TimerError::TooMany => "too-many".into(),
+            watane::host::timers::TimerError::BadId => "bad-id".into(),
+            watane::host::timers::TimerError::BadDelay => "bad-delay".into(),
+            watane::host::timers::TimerError::Refused(code) => format!("refused:{code:?}"),
+        })
     }
 
     fn cancel_timer(id: String) {

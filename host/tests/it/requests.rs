@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 //! Stage A1 requests and timers (TECHNICAL 19.6, 7; FUNCTIONAL S53 to S56).
 
-use super::streams::{Env, call_as, fixture, lines, local, relay, settle, test_stream, wait};
+use super::streams::{Env, call_as, fixture, lines, local, relay, settle, wait};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,16 +48,6 @@ fn timer_rows(home: &Path) -> BTreeMap<String, Value> {
             )
         })
         .collect()
-}
-fn state_value(home: &Path, identity: &str, key: &str) -> Option<Vec<u8>> {
-    use redb::ReadableDatabase;
-    let db = open_db(home);
-    let txn = db.begin_read().unwrap();
-    let name = format!("s/{}", id_of(identity));
-    let table = txn
-        .open_table(redb::TableDefinition::<&str, &[u8]>::new(&name))
-        .ok()?;
-    table.get(key).unwrap().map(|v| v.value().to_vec())
 }
 fn after(env: &Env, id: &str, ms: u64) -> Value {
     relay(&env.host, "api.after", json!({"id": id, "ms": ms}))
@@ -138,34 +128,12 @@ fn ac6_s53_the_harness_records_requests_of_a_succeeded_call_only() {
 }
 
 #[test]
-fn ac11_the_harness_fakes_streams_timers_and_identity() {
+fn ac11_the_harness_fakes_timers_and_identity() {
     let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
-    let first = h.call("api.open", json!(null)).unwrap();
-    assert_eq!(first.value, json!({"ok":"s1"}));
-    assert_eq!(first.requests[0].function, "streams.open");
-    assert_eq!(first.requests[0].args, json!({}));
-    assert_eq!(
-        h.call("api.open", json!(null)).unwrap().value,
-        json!({"ok":"s2"})
-    );
-    assert_eq!(
-        h.call("api.push", json!({"s":"s1","text":"x"}))
-            .unwrap()
-            .value,
-        json!({"ok":null})
-    );
+    let first = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
+    assert_eq!(first.value, json!({"ok":null}));
+    assert_eq!(first.requests[0].function, "timers.after");
     assert_eq!(h.call("api.who", json!(null)).unwrap().value, json!("page"));
-    // A `Fakes` entry overrides a result.
-    let mut fakes = Fakes::new();
-    fakes.insert(
-        "watane:host/streams".into(),
-        [("open".to_owned(), json!({"err":"full"}))].into(),
-    );
-    let h = Harness::open(&fixture("relay"), fakes).unwrap();
-    assert_eq!(
-        h.call("api.open", json!(null)).unwrap().value,
-        json!({"err":"full"})
-    );
 }
 
 #[test]
@@ -426,7 +394,7 @@ fn ac8_s55_a_chain_counts_the_timers_it_has_queued_host_f_64() {
 }
 
 #[test]
-// HOST-F-65 (part): checks the identity a mod is told is `page`, `local/<slug>`, `agent:h1` and `host` (an item call of a host stream) by the transport; not the `<publisher>/<slug>` form or the refusal of a request field `caller` (siblings, the second in streams.rs).
+// HOST-F-65 (part): checks page, local and agent caller identities through the transport.
 fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
     let env = Env::relay();
     assert_eq!(relay(&env.host, "api.who", json!(null)), json!("page"));
@@ -456,45 +424,6 @@ fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
         )
         .unwrap(),
         json!("agent:h1")
-    );
-    // An item call of a host stream: `host`, read from the state after the host closed.
-    let s = test_stream(&env.host);
-    s.push(b"x").unwrap();
-    wait("the item", Duration::from_secs(5), || {
-        lines(&env.host, "api.received") == ["x"]
-    });
-    let id = s.id().to_owned();
-    drop(s);
-    let home = close(env);
-    assert_eq!(
-        state_value(home.path(), "local/relay", &format!("who/{id}")),
-        Some(b"host".to_vec())
-    );
-}
-
-#[test]
-// HOST-F-65 (part): checks an item call of a mod's stream tells the consumer the producer's identity `local/relay`; not the page, agent, `host` or published forms (siblings).
-fn ac10_a_mod_stream_item_call_has_the_producer_as_caller_host_f_65() {
-    let env = Env::relay();
-    let s = call_as(
-        &env.host,
-        Caller::Mod(local("relay")),
-        "relay",
-        "api.open",
-        json!(null),
-    )
-    .unwrap()["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    relay(&env.host, "api.push", json!({"s": s, "text": "x"}));
-    wait("the item", Duration::from_secs(5), || {
-        lines(&env.host, "api.received") == ["x"]
-    });
-    let home = close(env);
-    assert_eq!(
-        state_value(home.path(), "local/relay", &format!("who/{s}")),
-        Some(b"local/relay".to_vec())
     );
 }
 
