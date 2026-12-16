@@ -202,10 +202,7 @@ fn s481_any_host_is_separate_and_only_wasi_http_can_request_it() {
     ] {
         assert!(rules(build_http_v2(wasi, "0.3.0", form).path()).contains(&Rule::Http));
     }
-    for import in [
-        "watane:host/accounts@0.2.0",
-
-    ] {
+    for import in ["watane:host/accounts@0.2.0"] {
         let version = "0.2.0";
         assert!(
             rules(build_http_v2(import, version, "[http]\nany_host = true\n").path())
@@ -247,9 +244,6 @@ fn s449_wasi_http_patch_version_selects_async_model() {
     );
 }
 
-
-
-
 #[test]
 fn ac2_wrong_direction_and_unknown_are_refused() {
     for item in [
@@ -264,7 +258,6 @@ fn ac2_wrong_direction_and_unknown_are_refused() {
     let dir = build("import watane:host/unknown@0.2.0;", "", true, true);
     assert_eq!(rules(dir.path()), vec![Rule::Import]);
 }
-
 
 #[test]
 fn ac1_host_info_import_needs_no_grant() {

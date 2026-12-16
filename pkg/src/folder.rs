@@ -549,9 +549,7 @@ impl Mod {
                 for (slug, _) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
-                    } else if !used.contains(slug.as_str())
-                        && !workflow_providers.contains(&slug)
-                    {
+                    } else if !used.contains(slug.as_str()) && !workflow_providers.contains(&slug) {
                         Some(format!(
                             "deps.json lists mods:{slug} but wit/world.wit imports none of its interfaces"
                         ))

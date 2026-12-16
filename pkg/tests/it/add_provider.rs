@@ -122,7 +122,6 @@ fn regress_s446_p1_2_release_is_not_a_preview_sidecar() {
     assert!(!c.path().join("deps.json").exists());
 }
 
-
 #[test]
 fn regress_s446_p1_2_released_unused_member_is_invalid() {
     let (_p, c, _m) = setup();

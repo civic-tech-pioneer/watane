@@ -206,8 +206,6 @@ fn s443_real_async_provider_component_matches_wit() {
     Mod::read(&path).unwrap().check_component().unwrap();
 }
 
-
-
 #[test]
 fn ac3_size_and_file_type_are_checked_before_decode() {
     let dir = folder("export api;");
@@ -417,7 +415,6 @@ fn subscriptions_are_expected_exports() {
     assert_eq!(v.len(), 1, "{v:?}");
     assert!(v[0].message.contains("mods:other/events@0.1.0"), "{v:?}");
 }
-
 
 #[test]
 fn s443_exports_from_two_instances_are_refused() {
