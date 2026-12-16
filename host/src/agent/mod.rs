@@ -14,14 +14,14 @@ pub(crate) mod tools;
 pub(crate) mod v2;
 pub(crate) mod v2_accounts;
 
-use crate::runtime::call::{Chain, Invocation, LogGuard};
-use crate::{CallCode, CallError, Host, LocalName, RequestRecord};
 #[cfg(test)]
 use crate::Caller;
+use crate::runtime::call::{Chain, Invocation, LogGuard};
+use crate::{CallCode, CallError, Host, LocalName, RequestRecord};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use streams::{Consumer, Producer};
+use streams::Consumer;
 use wasmtime::component::Val;
 
 const MAX_ID: usize = 128;
@@ -255,8 +255,6 @@ pub(crate) fn timer_ops(
 /// What the call knows of a stream: the hub's view, changed by the effects of this chain.
 struct View {
     consumer: ViewConsumer,
-    producer: Producer,
-    origin: String,
     handed_off: bool,
     handoffs: u32,
     in_chain: bool,
@@ -295,15 +293,9 @@ impl Invocation {
     fn view_of(&self, log: &[Effect], id: &str, closing: bool) -> Option<View> {
         let mut view = log.iter().find_map(|e| match e {
             Effect::Open {
-                id: i,
-                consumer,
-                producer,
-                origin,
-                ..
+                id: i, consumer, ..
             } if i == id => Some(View {
                 consumer: consumer.clone().into(),
-                producer: Producer::Mod(producer.clone()),
-                origin: origin.clone(),
                 handed_off: false,
                 handoffs: 0,
                 in_chain: true,
@@ -311,27 +303,17 @@ impl Invocation {
             // A stream that `claude-code.start` or `https-stream.start` opened in this chain
             // (19.2, Commit).
             Effect::HttpsStart {
-                id: i,
-                consumer,
-                origin,
-                ..
+                id: i, consumer, ..
             } => (i == id).then(|| View {
                 consumer: ViewConsumer::Mod(consumer.clone()),
-                producer: Producer::Host,
-                origin: origin.clone(),
                 handed_off: false,
                 handoffs: 0,
                 in_chain: true,
             }),
             Effect::ClaudeStart {
-                id: i,
-                consumer,
-                origin,
-                ..
+                id: i, consumer, ..
             } if i == id => Some(View {
                 consumer: ViewConsumer::Mod(consumer.clone()),
-                producer: Producer::Host,
-                origin: origin.clone(),
                 handed_off: false,
                 handoffs: 0,
                 in_chain: true,
@@ -346,8 +328,6 @@ impl Invocation {
                     consumer: ViewConsumer::Mod(
                         bridge.owner.lock().expect("session owner lock").clone(),
                     ),
-                    producer: Producer::Host,
-                    origin: bridge.origin.clone(),
                     handed_off: bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
                     handoffs: u32::from(
                         bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
@@ -362,8 +342,6 @@ impl Invocation {
                 };
                 view = Some(View {
                     consumer: info.consumer.into(),
-                    producer: info.producer,
-                    origin: info.origin,
                     handed_off: info.handed_off,
                     handoffs: info.handoffs,
                     in_chain: false,

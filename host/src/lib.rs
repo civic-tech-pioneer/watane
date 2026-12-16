@@ -145,8 +145,6 @@ pub struct Host {
     requests: Mutex<manage::Requests>,
     /// Harness only: the fake requests answered so far (6.10).
     manage_serial: std::sync::atomic::AtomicUsize,
-    /// Harness only: the fake streams opened so far (19.1).
-    fake_serial: std::sync::atomic::AtomicUsize,
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
     access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
@@ -495,7 +493,6 @@ impl Host {
             fakes: Mutex::new(None),
             requests: Mutex::new(manage::Requests::default()),
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
-            fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
             reader_streams: runtime::reader_stream::ReaderStreams::default(),
