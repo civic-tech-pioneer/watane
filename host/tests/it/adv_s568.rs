@@ -2,13 +2,21 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 use serde_json::{Value, json};
 use std::path::Path;
+use std::time::{Duration, Instant};
 use watane_host::{Caller, Host, Limits, LocalName, Mode};
 
 fn timer_keys(home: &Path) -> std::collections::BTreeSet<String> {
     use redb::{ReadableDatabase, ReadableTable};
-    let copy = home.join("copy.redb");
-    std::fs::copy(home.join("state/state.redb"), &copy).unwrap();
-    let db = redb::Database::open(&copy).unwrap();
+    let start = Instant::now();
+    let db = loop {
+        match redb::Database::open(home.join("state/state.redb")) {
+            Ok(db) => break db,
+            Err(error) => {
+                assert!(start.elapsed() < Duration::from_secs(5), "{error}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    };
     let txn = db.begin_read().unwrap();
     let Ok(table) = txn.open_table(redb::TableDefinition::<&str, &str>::new("timers")) else {
         return Default::default();
@@ -77,6 +85,10 @@ async fn burst() {
     while let Some(c) = calls.join_next().await {
         armed.extend(c.unwrap());
     }
+    // Disable joins the actor threads so they release redb's file lock before inspection.
+    host.disable(&page).unwrap();
+    host.disable(&LocalName::parse("async-provider").unwrap())
+        .unwrap();
     drop(host);
     let prefix = blake3::hash(b"local/async-page").to_hex()[..32].to_owned();
     let keys = timer_keys(home.path());
