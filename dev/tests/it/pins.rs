@@ -128,7 +128,7 @@ impl Drop for Host {
 fn current_host_wit(dir: &Path) {
     let slot = dir.join("wit/deps/watane-host");
     fs::create_dir_all(&slot).unwrap();
-    fs::write(slot.join("host.wit"), watane_host::HOST_WIT).unwrap();
+    fs::write(slot.join("host.wit"), watane_host::ASYNC_HOST_WIT).unwrap();
 }
 fn dist_fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/tests/fixtures")
@@ -326,7 +326,7 @@ impl CanonicalParent for PathBuf {
     }
 }
 fn host_wit_digest() -> String {
-    Sha256::digest(watane_host::HOST_WIT.as_bytes())
+    Sha256::digest(watane_host::ASYNC_HOST_WIT.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -767,7 +767,7 @@ fn ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_projec
     assert_eq!(deps, json!({"mods:reading-list": p.key}));
     assert_eq!(
         fs::read(p.dir.join("wit/deps/watane-host/host.wit")).unwrap(),
-        watane_host::HOST_WIT.as_bytes()
+        watane_host::ASYNC_HOST_WIT.as_bytes()
     );
     assert!(p.dir.join("wit/deps/reading-list/world.wit").is_file());
     assert!(
@@ -1038,7 +1038,7 @@ fn update_ac3_a_verified_old_host_wit_gives_a_declaration_diff() {
     let p = simple();
     let old = format!(
         "{}\ninterface gone {{\n  old: func();\n}}\n",
-        watane_host::HOST_WIT.replace("delete: func(key: string);", "delete: func(key: u8);")
+        watane_host::ASYNC_HOST_WIT.replace("delete: func(key: string);", "delete: func(key: u8);")
     );
     let digest = keep_wit(&p, &old);
     old_pin(&p, "0.0.1", &digest);
@@ -1153,7 +1153,10 @@ fn update_ac7_sync_offline_and_test_pass_after_the_update() {
         let (status, v) = p.run(&args, None);
         assert_eq!(status, 0, "{v}");
     }
-    assert_eq!(fs::read_to_string(&kept).unwrap(), watane_host::HOST_WIT);
+    assert_eq!(
+        fs::read_to_string(&kept).unwrap(),
+        watane_host::ASYNC_HOST_WIT
+    );
     assert_eq!(p.count(), before);
 }
 

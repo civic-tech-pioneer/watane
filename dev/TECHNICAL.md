@@ -1114,7 +1114,7 @@ it and change this list.
   the folder root; `pack` reads only its listed paths.
 
 **host** (`watane_host` and the program `watane`):
-- `HOST_WIT: &str`.
+- `ASYNC_HOST_WIT: &str`.
 - `default_home() -> Result<PathBuf, HostError>`;
   `RunInfo::read(home) -> Result<Option<RunInfo>, HostError>` with `pid`
   and `port`.

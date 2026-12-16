@@ -29,7 +29,7 @@ After the replacement no `{{` may remain; a unit test checks this.
 | `.gitignore` | `logic.wasm`, `logic/target/` and `/.watane-dev.json` (the managed-project record never travels in a clone) |
 | `mod.toml` | `template/mod.toml` |
 | `wit/world.wit` | `template/wit/world.wit` |
-| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it in a project without `watane.lock` (in a release-managed project it is generated and git-ignored, 10.3.1) |
+| `wit/deps/watane-host/host.wit` | `watane_host::ASYNC_HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it in a project without `watane.lock` (in a release-managed project it is generated and git-ignored, 10.3.1) |
 | `logic/Cargo.toml` | `template/logic/Cargo.toml.tmpl` (`.tmpl` keeps cargo away from it) |
 | `logic/src/lib.rs` | `template/logic/src/lib.rs` |
 | `ui/index.html` | `template/ui/index.html` |
@@ -58,126 +58,7 @@ name = "{{title}}"
 summary = "A counter. Replace this with one sentence on what the mod does."
 ```
 
-`template/wit/world.wit`:
-```wit
-package mods:{{slug}}@0.1.0;
-
-/// The calls of this mod. Its page, agents and other mods call them.
-interface api {
-  /// Adds one to the count and returns the new count.
-  add: func() -> u32;
-  /// Returns the count.
-  get: func() -> u32;
-}
-
-/// The events of this mod. Another mod receives them when it exports
-/// this interface and the participant grants it.
-interface changes {
-  /// The count changed.
-  counted: func(count: u32);
-}
-
-world {{slug}} {
-  import watane:host/state@0.1.0;
-  import changes;
-  export api;
-}
-```
-
-`template/logic/Cargo.toml.tmpl`:
-```toml
-[package]
-name = "{{slug}}"
-version = "0.1.0"
-edition = "2024"
-publish = false
-
-[lib]
-crate-type = ["cdylib"]
-
-[dependencies]
-wit-bindgen = "0.63"
-serde_json = "1"
-
-[workspace]
-```
-
-`template/logic/src/lib.rs`:
-```rust
-//! A counter, stored as JSON in the private state of the mod.
-wit_bindgen::generate!({ path: "../wit", world: "{{slug}}", generate_all });
-
-use exports::mods::{{crate}}::api::Guest;
-use mods::{{crate}}::changes;
-use watane::host::state;
-
-struct Mod;
-
-impl Guest for Mod {
-    fn add() -> u32 {
-        let count = next(decode(state::get("count").as_deref()));
-        state::put("count", &encode(count));
-        changes::counted(count);
-        count
-    }
-
-    fn get() -> u32 {
-        decode(state::get("count").as_deref())
-    }
-}
-
-export!(Mod);
-
-/// Reads a stored count. A missing or broken value counts as 0.
-fn decode(bytes: Option<&[u8]>) -> u32 {
-    bytes.and_then(|b| serde_json::from_slice(b).ok()).unwrap_or(0)
-}
-
-fn encode(count: u32) -> Vec<u8> {
-    serde_json::to_vec(&count).expect("a u32 always encodes")
-}
-
-/// The next count. It stays at the maximum instead of overflowing.
-fn next(count: u32) -> u32 {
-    count.saturating_add(1)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_missing_and_broken_values_as_zero() {
-        assert_eq!(decode(None), 0);
-        assert_eq!(decode(Some(b"41")), 41);
-        assert_eq!(decode(Some(b"bad")), 0);
-        assert_eq!(decode(Some(b"-1")), 0);
-    }
-
-    #[test]
-    fn counts_up_and_stays_at_the_maximum() {
-        assert_eq!(next(0), 1);
-        assert_eq!(next(u32::MAX), u32::MAX);
-        assert_eq!(encode(42), b"42");
-    }
-}
-```
-
-`template/tests/counter.json`:
-```json
-{
-  "steps": [
-    {"call": "api.get", "returns": 0},
-    {"call": "api.add", "returns": 1,
-     "emits": [{"event": "changes.counted", "args": {"count": 1}}]},
-    {"call": "api.add", "returns": 2},
-    {"call": "api.get", "returns": 2}
-  ]
-}
-```
-
-**The 0.2.0 template**. The files and the order of 4.1 stay. These
-parts change; nothing else does.
+The template uses `watane:host@0.2.0` and async exports.
 
 `wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with two
 async functions. The package line, `get` and the unit tests stay. The old
@@ -185,8 +66,6 @@ async functions. The package line, `get` and the unit tests stay. The old
 outlet using the error-bearing form (pkg 4.7), and contract fakes for
 its collects still provide the joined list (8.1).
 
-Host version selection scans `import` and `use` lines in `wit/world.wit`;
-nested block comments are not parsed.
 ```wit
 interface api {
   /// Adds one to the count and returns the new count. It is async to
@@ -391,7 +270,7 @@ stage with an error.
 
 1. `<dir>/mod.toml` exists, else `usage.not_a_mod`.
 2. dev writes `wit/deps/watane-host/host.wit` when its bytes differ from
-   `watane_host::HOST_WIT`. This is on purpose: a mod must build against the
+   `watane_host::ASYNC_HOST_WIT`. This is on purpose: a mod must build against the
    WIT of the host that runs it, so the file is dev's, not the maker's. A
    rewrite means the mod's copy came from another watane-dev, and the maker
    commits the new copy. This step touches only this file, never another file
@@ -478,7 +357,7 @@ The shared pipeline order and prebuilt exception are in 7.1.
 5. `<rustc> --version` gives the version for `doctor`, including when
    step 4 found no Wasm target. Build and test still stop before cargo.
 
-`check` writes `watane:host@0.2.0` and the build uses `wasm32-wasip3` when `wit/world.wit`, outside comments, imports or uses `watane:host/*@0.2.0` or imports, uses, or exports `watane:workflow/*`; otherwise `check` writes host 0.1.0 and the build uses `wasm32-wasip2`.
+`check` writes `watane:host@0.2.0`. A world naming a `watane:host/*@0.1.0` interface is refused with its interface name and a direction to move to 0.2.0. The build uses `wasm32-wasip3` when `wit/world.wit`, outside comments, imports or uses `watane:host/*@0.2.0` or imports, uses, or exports `watane:workflow/*`; a world without these can still build for `wasm32-wasip2`.
 
 The guest target of a mod for `watane:host@0.2.0` is `wasm32-wasip3`
 (`spec/design/S434.md` 6; `spec/design/A1.md`: with Rust 1.100,
@@ -490,8 +369,7 @@ and `env.no_wasm_target` names `wasm32-wasip3` and the fix `rustup target add
 wasm32-wasip3`; the release build (6.4 step 5) uses `--target wasm32-wasip3`,
 with the rustflags of 6.4 under `target.wasm32-wasip3` too.
 
-What stays on `wasm32-wasip2`: the build of a mod whose world imports
-`watane:host@0.1.0`; and the unit tests of every mod (7.1, a
+What stays on `wasm32-wasip2`: a mod with no async host import; and the unit tests of every mod (7.1, a
 `wasi:cli/command` run with `wasmtime_wasi::p2`; they call pure functions
 and no host import, and an async guest builds and runs on `wasm32-wasip2`).
 So `doctor` keeps its `wasm32_wasip2` field (2.4) and gains `wasm32_wasip3`.

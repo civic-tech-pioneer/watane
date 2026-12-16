@@ -164,7 +164,7 @@ fn ac2_check_repairs_host_wit() {
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
         include_str!("../../../host/wit/v0.2.0/host.wit")
     );
-    assert!(watane_host::HOST_WIT.contains("interface manage"));
+    assert!(watane_host::ASYNC_HOST_WIT.contains("interface manage"));
 }
 
 #[test]
@@ -542,20 +542,6 @@ fn ac2_check_returns_on_link_to_fifo_deps_world_wit() {
 fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
     assert_eq!(run(dir, &["new", "rater", "--json"]).0, 0);
     let m = dir.join("rater");
-    let world = m.join("wit/world.wit");
-    let text = fs::read_to_string(&world).unwrap();
-    fs::write(
-        world,
-        text.replace("state@0.2.0", "state@0.1.0")
-            .replace("add: async func", "add: func")
-            .replace("get: async func", "get: func"),
-    )
-    .unwrap();
-    fs::write(
-        m.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
-    )
-    .unwrap();
     fs::write(
         m.join("mod.toml"),
         format!("name = \"Rater\"\nsummary = \"Rates\"\n{toml_extra}"),
@@ -573,7 +559,7 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
         m.join("wit/world.wit"),
         world.replace(
             "world rater {",
-            "world rater {\n    import watane:host/https-stream@0.1.0;",
+            "world rater {\n    import watane:host/accounts@0.2.0;",
         ),
     )
     .unwrap();
@@ -582,6 +568,25 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["errors"].as_array().is_none_or(Vec::is_empty), "{v}");
     assert_eq!(v["result"]["judge"], true, "{v}");
+}
+
+#[test]
+fn s574_check_refuses_legacy_host_import() {
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "");
+    let world = m.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(&world, text.replace("state@0.2.0", "state@0.1.0")).unwrap();
+    let (code, value) = run(&m, &["check", "--json"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.invalid");
+    assert!(
+        value["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{value}"
+    );
 }
 
 #[test]

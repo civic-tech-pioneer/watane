@@ -1514,7 +1514,7 @@ mod tests {
     }
     #[test]
     fn update_ac3_declarations_cover_every_interface_of_the_host_wit() {
-        let found = declarations(watane_host::HOST_WIT);
+        let found = declarations(watane_host::ASYNC_HOST_WIT);
         // After a trailing comment, a multi-line record, and in a one-line interface.
         for name in [
             "interface streams",
@@ -1536,8 +1536,9 @@ mod tests {
         );
         assert_eq!(found["timer-sink.fired"], "fired: func(id: string);");
         // A field change inside a multi-line record is a changed declaration.
-        let old = watane_host::HOST_WIT.replace("enabled: bool, has-page", "enabled: u8, has-page");
-        let diff = diff_declarations(&old, watane_host::HOST_WIT);
+        let old =
+            watane_host::ASYNC_HOST_WIT.replace("enabled: bool, has-page", "enabled: u8, has-page");
+        let diff = diff_declarations(&old, watane_host::ASYNC_HOST_WIT);
         assert_eq!(diff["changed"][0]["name"], "manage.record mod-info");
         assert_eq!(diff["changed"].as_array().unwrap().len(), 1);
         assert_eq!(

@@ -284,12 +284,12 @@ fn ac2_doctor_names_wasip3_for_async_mod_dev_f_13() {
     assert_eq!(codes(&v), ["env.no_wasm_target"]);
     assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip3");
     assert_eq!(v["result"]["toolchain"]["test_target"], "wasm32-wasip3");
-    let legacy = root.join("legacy");
+    let legacy = root.join("pure");
     fs::create_dir_all(legacy.join("wit")).unwrap();
-    fs::write(legacy.join("mod.toml"), "name = \"Legacy\"\n").unwrap();
+    fs::write(legacy.join("mod.toml"), "name = \"Pure\"\n").unwrap();
     fs::write(
         legacy.join("wit/world.wit"),
-        "package mods:legacy@0.1.0; world legacy { import watane:host/state@0.1.0; }",
+        "package mods:pure@0.1.0; world pure {}",
     )
     .unwrap();
     let v = report(

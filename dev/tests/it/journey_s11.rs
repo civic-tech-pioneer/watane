@@ -88,7 +88,7 @@ fn ac4_s11_call_and_event_across_two_served_mods() {
     .unwrap();
     fs::write(
         reading.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+        watane_host::ASYNC_HOST_WIT,
     )
     .unwrap();
     fs::write(reading.join("logic/src/lib.rs"), READING_LOGIC).unwrap();
@@ -107,7 +107,7 @@ watane.on(read);
     let recs = j.temp.path().join("recommendations");
     fs::write(
         recs.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+        watane_host::ASYNC_HOST_WIT,
     )
     .unwrap();
     let added = j.run("recommendations", &["add", "reading-list"], 0);

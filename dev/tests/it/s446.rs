@@ -242,7 +242,7 @@ fn regress_s450_workflow_export_only_world_gets_host_0_2_0() {
 }
 
 #[test]
-fn regress_s446_f1_3_comment_does_not_select_async_host() {
+fn s574_comment_does_not_hide_legacy_host_import() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("c");
     watane_dev::template::new_mod(&dir, "c").unwrap();
@@ -252,10 +252,14 @@ fn regress_s446_f1_3_comment_does_not_select_async_host() {
         "// watane:host/state@0.2.0\n  import watane:host/state@0.1.0;",
     );
     fs::write(&world, text).unwrap();
-    let _ = watane_dev::check::check(&dir);
+    let errors = watane_dev::check::check(&dir).unwrap_err();
+    assert!(errors.iter().any(|e| {
+        e.message
+            .contains("watane:host/state@0.1.0 is not accepted")
+    }));
     assert_eq!(
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
-        watane_host::HOST_WIT
+        watane_host::ASYNC_HOST_WIT
     );
 }
 
