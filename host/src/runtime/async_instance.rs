@@ -905,26 +905,6 @@ impl Drop for ActiveCall {
     }
 }
 
-#[cfg(test)]
-mod frame_tests {
-    use super::*;
-
-    #[test]
-    fn finished_group_keeps_frame_until_return_commit() {
-        let mut groups = HashMap::from([(1u64, ())]);
-        let active = HashSet::from([1u64]);
-        let mut finished = vec![1u64];
-        retire_finished(&mut groups, &mut finished, &active);
-        assert!(
-            groups.contains_key(&1),
-            "return commit still needs the frame"
-        );
-        assert_eq!(finished, [1]);
-        retire_finished(&mut groups, &mut finished, &HashSet::new());
-        assert!(!groups.contains_key(&1));
-        assert!(finished.is_empty());
-    }
-}
 impl TaskGroupHook for Hook {
     fn handle_start(&mut self, _: TaskGroupId) -> wasmtime::Result<()> {
         Ok(())
@@ -1598,5 +1578,26 @@ impl<T: ByteItems> StreamConsumer<super::Ctx> for ByteSink<T> {
         }
         permit.send(T::into_bytes(items));
         Poll::Ready(Ok(StreamResult::Completed))
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn finished_group_keeps_frame_until_return_commit() {
+        let mut groups = HashMap::from([(1u64, ())]);
+        let active = HashSet::from([1u64]);
+        let mut finished = vec![1u64];
+        retire_finished(&mut groups, &mut finished, &active);
+        assert!(
+            groups.contains_key(&1),
+            "return commit still needs the frame"
+        );
+        assert_eq!(finished, [1]);
+        retire_finished(&mut groups, &mut finished, &HashSet::new());
+        assert!(!groups.contains_key(&1));
+        assert!(finished.is_empty());
     }
 }

@@ -15,7 +15,7 @@ async fn concurrent_returns_keep_provider_instance_healthy() {
 
     let mut calls = tokio::task::JoinSet::new();
     for _ in 0..12 {
-        let host = host.clone();
+        let host = std::sync::Arc::clone(&host);
         let provider = provider.clone();
         calls.spawn(async move {
             for _ in 0..12 {
