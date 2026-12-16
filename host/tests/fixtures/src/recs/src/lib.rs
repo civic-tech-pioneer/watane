@@ -1,16 +1,16 @@
 wit_bindgen::generate!({ path: "../../mods/recs/wit", world: "recs", generate_all });
 struct Guest;
 impl exports::mods::recs::api::Guest for Guest {
-    fn suggest() -> String {
-        let title = mods::shelf::items::all()
+    async fn suggest() -> String {
+        let title = mods::shelf::items::all().await
             .first()
             .cloned()
             .unwrap_or_default();
-        mods::recs::events::suggested(&title);
+        mods::recs::events::suggested(title.clone()).await.expect("event delivery");
         title
     }
-    fn received() -> Vec<String> {
-        watane::host::state::get("received")
+    async fn received() -> Vec<String> {
+        watane::host::state::get("received").expect("state get")
             .map(|v| {
                 String::from_utf8(v)
                     .unwrap()
@@ -20,18 +20,19 @@ impl exports::mods::recs::api::Guest for Guest {
             })
             .unwrap_or_default()
     }
-    fn ping() -> String {
+    async fn ping() -> String {
         "pong".into()
     }
-    fn who_of_shelf() -> String {
-        mods::shelf::items::who()
+    async fn who_of_shelf() -> String {
+        mods::shelf::items::who().await
     }
 }
 impl exports::mods::shelf::events::Guest for Guest {
-    fn added(title: String) {
-        let mut titles = <Self as exports::mods::recs::api::Guest>::received();
+    async fn added(title: String) -> Result<(), watane::host::refusal::Code> {
+        let mut titles = <Self as exports::mods::recs::api::Guest>::received().await;
         titles.push(title);
-        watane::host::state::put("received", titles.join("\n").as_bytes());
+        watane::host::state::put("received", titles.join("\n").as_bytes()).expect("state put");
+        Ok(())
     }
 }
 export!(Guest);

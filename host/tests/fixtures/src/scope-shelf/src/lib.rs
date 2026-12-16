@@ -2,7 +2,7 @@
 wit_bindgen::generate!({ path: "../../mods/scope-shelf/wit", world: "shelf", generate_all });
 struct Guest;
 impl exports::mods::shelf::items::Guest for Guest {
-    fn all() -> Vec<String> {
+    async fn all() -> Vec<String> {
         watane::host::state::get("items").expect("state get")
             .map(|v| {
                 String::from_utf8(v)
@@ -13,19 +13,19 @@ impl exports::mods::shelf::items::Guest for Guest {
             })
             .unwrap_or_default()
     }
-    fn add(title: String) {
-        let mut titles = Self::all();
+    async fn add(title: String) {
+        let mut titles = Self::all().await;
         titles.push(title.clone());
         watane::host::state::put("items", titles.join("\n").as_bytes()).expect("state put");
-        mods::shelf::events::added(&title).expect("event delivery");
+        mods::shelf::events::added(title).await.expect("event delivery");
     }
-    fn add_then_fail(title: String) {
-        Self::add(title);
+    async fn add_then_fail(title: String) {
+        Self::add(title).await;
         panic!("failed add");
     }
-    fn who() -> String {
+    async fn who() -> String {
         watane::host::caller::who().expect("caller who")
     }
-    fn scope() -> Option<String> { watane::host::caller::request_scope().expect("caller scope") }
+    async fn scope() -> Option<String> { watane::host::caller::request_scope().expect("caller scope") }
 }
 export!(Guest);
