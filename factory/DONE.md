@@ -1067,3 +1067,14 @@ Why: a mod that reads a state key, awaits a call to another mod, then writes tha
 - Protects: guard.
 - Not in this slice: fixing the mods that the check flags; each gets an upkeep issue in its own project.
 - Done 2026-12-16 (PR #825, rebase b089be7c; builder Codex, reviewer Claude; 3 rounds: r1 3/7, r2 1/8, r3 0/5; adversary HELD, user-sim ACCEPTED; about 5 h from PR to merge). Digest: `watane-dev test` now warns when a handler reads a state key, awaits a call to another package, then writes or deletes that key uncommitted, naming handler, key and call, with the fix "write and commit before the call" (DEV-F-62). Deputy ruling F1.1 (C): report-only, host state semantics unchanged; so outcome 1's "read again after it" narrowed to "commit, then read again" (review P2.6). Accepted R1.1, R2.1, R2.2 (Harness only; dev/make 8.2). Polish #832-#835.
+
+### S568: the host never panics when a call's frame is gone at commit (#822)
+Sketched 2026-12-16 by Deputy Rock; upkeep let in beside the main line by the human (2026-12-16, below). Builder Codex, reviewer Claude; the adversary runs (spec 6: a mod must not end another caller's call).
+Why: `host/src/runtime/async_instance.rs:972` panics with `call frame exists until its commit` under concurrent calls (deliberation S563: 12 concurrent opens, and plain page loads on a busy space). The instance ends and every in-flight call of that mod gets a 422 `trap`.
+1. Probe first: reproduce the panic on current main with a fixture mod that runs concurrent calls in one group (the deliberation burst is the reference); find what removes the frame before the return path commits it (cancellation, an abort, an earlier commit of the same group).
+2. Fix the cause, so that a missing frame is never reached; where it can still be reached, the call ends with a typed `CallError` and the instance and the other calls go on.
+3. A regression test that panics on main and passes after the fix.
+- Touches: `host/src/runtime/async_instance.rs`, `host/src/runtime/call.rs` if the cause is there, `host/tests/`, `host/runtime/TECHNICAL.md`. Must not edit S525's or S564's files (`host/src/runtime/linker.rs`, `mod.rs`, `relay.rs`, `host/src/state.rs`, `host/src/agent/http.rs`, `dev/`) beyond a wiring line; if the cause lies there, say so on #822 and stop.
+- Protects: core (a mod's ordinary concurrent use).
+- PR body: `Fixes #822`.
+- Done 2026-12-16 (PR #829, rebase 66be6e2b; builder Codex, reviewer Claude; 2 rounds: r1 2/4 (+F1.ci Windows), r2 0/3; adversary HELD r2 (r1 BREACHED: a call committed another call's frame), user-sim ACCEPTED (24,000 plain + 3,600 channel calls, no trap; 567 failures before); about 3.5 h in flight). Digest: concurrent page and plain calls to one async mod no longer end its instance: each call keeps its own frame from start to commit, though Wasmtime reuses task-group slots (fixes #822). Accepted R2.1, R2.2 (predate the slice; to be written by #837). Polish #836.

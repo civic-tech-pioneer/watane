@@ -36,16 +36,6 @@ the adversary runs (spec 6, network grant).
 - Reference: `probes/objects/http/`.
 - Not now: F-MAKE-7 and F-MAKE-8 (the design guide and the agent check) wait until packaging and distribution work well.
 
-### S568: the host never panics when a call's frame is gone at commit (#822)
-Sketched 2026-12-16 by Deputy Rock; upkeep let in beside the main line by the human (2026-12-16, below). Builder Codex, reviewer Claude; the adversary runs (spec 6: a mod must not end another caller's call).
-Why: `host/src/runtime/async_instance.rs:972` panics with `call frame exists until its commit` under concurrent calls (deliberation S563: 12 concurrent opens, and plain page loads on a busy space). The instance ends and every in-flight call of that mod gets a 422 `trap`.
-1. Probe first: reproduce the panic on current main with a fixture mod that runs concurrent calls in one group (the deliberation burst is the reference); find what removes the frame before the return path commits it (cancellation, an abort, an earlier commit of the same group).
-2. Fix the cause, so that a missing frame is never reached; where it can still be reached, the call ends with a typed `CallError` and the instance and the other calls go on.
-3. A regression test that panics on main and passes after the fix.
-- Touches: `host/src/runtime/async_instance.rs`, `host/src/runtime/call.rs` if the cause is there, `host/tests/`, `host/runtime/TECHNICAL.md`. Must not edit S525's or S564's files (`host/src/runtime/linker.rs`, `mod.rs`, `relay.rs`, `host/src/state.rs`, `host/src/agent/http.rs`, `dev/`) beyond a wiring line; if the cause lies there, say so on #822 and stop.
-- Protects: core (a mod's ordinary concurrent use).
-- PR body: `Fixes #822`.
-
 ### R: watane accepts only `watane:host@0.2.0` (async-first R, main line; the deputy gives it an id)
 Placed 2026-12-16 from the human's answer (Human answers, 2026-12-16: "drop it as soon as everyone supports 0.2.0"). Every part of async-first before R is done (watane-mods `initiatives/async-first.md`), and every mod's `main` declares only `@0.2.0` (checked 2026-12-16: attitudes, rating, ranking, deliberation, triage, agentic-harness, system-one, context-editor, blog-based, vault, gateway; slots and match have no code). Hand out next on the main line. Builder Codex, reviewer Claude; the adversary runs (spec 6: the linker and the grant checks change).
 1. A mod whose world imports or exports any `watane:host` interface at `@0.1.0` is refused at install and by `watane-dev check`, with one message that names the interface and says to move to `@0.2.0`; nothing of it runs.
