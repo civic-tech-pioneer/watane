@@ -445,67 +445,8 @@ impl Hub {
 
     // ---- applying effects (after the chain's commit) ------------------------------------
 
-    pub fn apply(&self, host: &Host, effect: Effect, valid: bool) {
-        let mut inner = self.lock();
-        let hops = host.limits.hops;
-        match effect {
-            Effect::Push {
-                id, body, hop, by, ..
-            } => {
-                if hop >= hops {
-                    eprintln!("watane: stream item hop limit reached");
-                } else if inner
-                    .streams
-                    .get(&id)
-                    .is_some_and(|s| s.producer == Producer::Mod(by.clone()))
-                {
-                    inner.commit_push(&id, body, hop);
-                }
-            }
-            Effect::Cancel { id, by, handoffs } => {
-                if inner
-                    .streams
-                    .get(&id)
-                    .is_some_and(|s| s.consumer == by && s.handoffs == handoffs)
-                {
-                    inner.end(&id, json!("cancelled"), false);
-                }
-            }
-            Effect::HandOff { id, .. } if !valid => {
-                inner.end(&id, json!("gone"), false);
-            }
-            Effect::HandOff { id, to, .. } => {
-                if let Some(s) = inner.streams.get_mut(&id) {
-                    let old = s.consumer.key();
-                    s.consumer = Consumer::Mod(to.clone());
-                    s.handed_off = true;
-                    s.handoffs += 1;
-                    if let Some(old) = old {
-                        inner.dec_open(&old);
-                    }
-                    *inner.open.entry(to.identity.clone()).or_default() += 1;
-                    inner.schedule(&id);
-                }
-            }
-            Effect::Resume { id, by, handoffs } => {
-                if let Some(s) = inner.streams.get_mut(&id)
-                    && s.consumer == by
-                    && s.handoffs == handoffs
-                    && s.deferred.take().is_some()
-                {
-                    inner.schedule(&id);
-                }
-            }
-            Effect::TimerAfter { .. }
-            | Effect::TimerCancel { .. }
-            | Effect::ClaudeStart { .. }
-            | Effect::AccessStart { .. }
-            | Effect::ClaudeWrite { .. }
-            | Effect::AgentOpen { .. }
-            | Effect::AgentCall { .. } => {}
-        }
-        drop(inner);
-        self.cv.notify_all();
+    pub fn apply(&self, _host: &Host, _effect: Effect, _valid: bool) {
+        // The remaining 0.2 effects are handled by their owning subsystems.
     }
 
     /// The mod streams that depend on a grant: (id, consumer, producer's local name, the
