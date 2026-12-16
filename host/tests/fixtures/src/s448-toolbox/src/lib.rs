@@ -45,7 +45,7 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         let opening = watane::host::agent_tools::open(&["t".into()]).expect("open");
         let toolset = opening.toolset.await.expect("ready toolset");
         let calls = (0..33).map(|i| {
-            toolset.call(format!("k{i}"), "tool_api_slow".into(), r#"{"ms":200}"#.into())
+            toolset.call(format!("k{i}"), "tool_api_slow".into(), r#"{"ms":2000}"#.into())
         });
         futures::future::join_all(calls).await.into_iter().filter(|result| {
             matches!(result, Err(watane::host::agent_tools::ToolsError::Refused(
