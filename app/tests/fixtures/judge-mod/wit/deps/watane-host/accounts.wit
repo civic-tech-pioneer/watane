@@ -1,0 +1,12 @@
+package watane:host@0.2.0;
+
+/// A request made with an account whose credential stays in the host (TECHNICAL 19.4).
+interface accounts {
+  use claude-types.{progress};
+  use refusal.{code};
+  use wasi:http/types@0.3.0.{request, response, error-code};
+  variant error { destination, forbidden-header(string), too-large, no-app, no-account,
+                  consent-refused(string), gone, failed(string), http(error-code), refused(code) }
+  record sending { progress: stream<progress>, response: future<result<response, error>> }
+  send: func(account: string, request: request) -> result<sending, error>;
+}

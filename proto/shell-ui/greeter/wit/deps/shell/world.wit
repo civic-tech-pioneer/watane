@@ -5,32 +5,32 @@ interface registry {
   enum place { menu, toolbar }
   record item { id: string, label: string, place: place }
   /// Adds or replaces an item of the calling mod.
-  add: func(item: item);
+  add: async func(item: item);
   /// Every item, in the order they were added.
-  %list: func() -> list<item>;
+  %list: async func() -> list<item>;
   /// A contributor puts one line of text in the shell's status bar.
-  notify: func(text: string);
+  notify: async func(text: string);
   /// The last status line, as "<mod>: <text>".
-  status: func() -> option<string>;
+  status: async func() -> option<string>;
 }
 
 /// What the shell's own page calls.
 interface ui {
   /// Clears the registry and asks every contributor to add its items.
-  start: func();
+  start: async func();
   /// Tells every contributor that the item with this id was clicked.
-  click: func(id: string);
+  click: async func(id: string);
 }
 
 /// Event: the shell (re)builds its registry. Contributors call registry.add.
-interface announce { announce: func(); }
+interface announce { use watane:host/refusal@0.2.0.{code}; announce: async func() -> result<_, code>; }
 
 /// Event: an item was clicked. Every contributor gets it and filters by id.
-interface commands { invoke: func(id: string); }
+interface commands { use watane:host/refusal@0.2.0.{code}; invoke: async func(id: string) -> result<_, code>; }
 
 world shell {
-  import watane:host/state@0.1.0;
-  import watane:host/caller@0.1.0;
+  import watane:host/state@0.2.0;
+  import watane:host/caller@0.2.0;
   import announce;
   import commands;
   export registry;
