@@ -863,6 +863,7 @@ struct Hook {
 #[derive(Clone)]
 struct FrameTracker {
     book: Arc<Mutex<FrameBook>>,
+    retire: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
 #[derive(Default)]
@@ -909,7 +910,24 @@ impl Drop for ActiveCall {
         let mut book = self.frames.book.lock().expect("frame book lock poisoned");
         book.active.remove(&self.id);
         book.parked.remove(&self.id);
+        drop(book);
+        // A group may already have finished while its return commit was active.
+        // The actor can retire that frame now, even if no new call arrives.
+        let _ = self.frames.retire.send(());
     }
+}
+
+fn retire_ready(store: &mut wasmtime::component::Access<'_, super::Ctx>, frames: &FrameTracker) {
+    let mut book = frames.book.lock().expect("frame book lock poisoned");
+    let mut finished = std::mem::take(&mut book.finished);
+    let active = book.active.clone();
+    retire_finished(
+        &mut store.data_mut().groups,
+        &mut finished,
+        &mut book.owners,
+        &active,
+    );
+    book.finished = finished;
 }
 
 fn with_call_frame<R>(
@@ -944,6 +962,8 @@ impl TaskGroupHook for Hook {
         if let Some(owner) = book.owners.get(&id).copied() {
             book.finished.push((id, owner));
         }
+        drop(book);
+        let _ = self.frames.retire.send(());
         Ok(())
     }
 }
@@ -976,8 +996,10 @@ fn drive(
             .expect("relay lock poisoned")
             .advance_maker_epoch(&identity);
         drop(owner);
+        let (retire, mut retire_rx) = tokio::sync::mpsc::unbounded_channel();
         let frames = FrameTracker {
             book: Arc::new(Mutex::new(FrameBook::default())),
+            retire,
         };
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
@@ -995,7 +1017,15 @@ fn drive(
         };
         let result = runtime.block_on(store.run_concurrent(async |accessor| {
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
-            while let Some(command) = commands.recv().await {
+            loop {
+                let command = tokio::select! {
+                    command = commands.recv() => command,
+                    _ = retire_rx.recv() => {
+                        accessor.with(|mut store| retire_ready(&mut store, &frames));
+                        continue;
+                    }
+                };
+                let Some(command) = command else { break };
                 match command {
                     Command::DropObject {
                         epoch,
@@ -1311,14 +1341,8 @@ async fn call_one(
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
     let func = accessor
         .with(|mut store| -> Result<_, CallError> {
-            // A finished task's frame is kept until the next call begins: its guest
-            // subtasks may outlive task.return and still need that same context.
-            let mut book = frames.book.lock().expect("frame book lock poisoned");
-            let mut finished = std::mem::take(&mut book.finished);
-            let active = book.active.clone();
-            let FrameBook { owners, .. } = &mut *book;
-            retire_finished(&mut store.data_mut().groups, &mut finished, owners, &active);
-            book.finished = finished;
+            // A finished group may have queued retirement before this call.
+            retire_ready(&mut store, &frames);
             let (_, interface) = instance
                 .get_export(&mut store, None, &function.interface)
                 .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
@@ -1651,5 +1675,23 @@ mod frame_tests {
         assert_eq!(groups.get(&1), Some(&"new frame"));
         assert_eq!(owners.get(&1), Some(&20));
         assert!(finished.is_empty());
+    }
+
+    #[test]
+    fn completed_call_wakes_actor_to_retire_finished_frame_without_next_call() {
+        let (retire, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let frames = FrameTracker {
+            book: Arc::new(Mutex::new(FrameBook {
+                active: HashSet::from([10]),
+                finished: vec![(1, 10)],
+                ..FrameBook::default()
+            })),
+            retire,
+        };
+        drop(ActiveCall::new(10, frames.clone()));
+        assert_eq!(receiver.try_recv(), Ok(()));
+        let book = frames.book.lock().unwrap();
+        assert!(!book.active.contains(&10));
+        assert_eq!(book.finished, [(1, 10)]);
     }
 }
