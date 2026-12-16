@@ -904,6 +904,15 @@ any order, numbers by value (`1` equals `1.0`).
 
 ### 8.2 The run
 
+After each contract step, dev drains `Harness::take_state_await_warnings()`.
+Each observation is paired with the step's `call` or `deliver` handler name
+and becomes a warning-class `test.state_await_write` problem. Its message names
+the handler, state key and imported package call; its fix says to commit state
+before that call or read the key again afterward. The host tracks reads only
+within a transaction segment, marks them on an async package import, clears
+one key on a subsequent get, and resets them on `state.commit`. This is a
+report, so the contract step result and command status do not change.
+
 For each file: `watane_host::Harness::open(dir, fakes)` (a new temporary
 home with only this mod, fresh state), then each step through
 `Harness::call` or `Harness::deliver`, compared by 8.1. An event matches
