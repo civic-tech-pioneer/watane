@@ -228,8 +228,16 @@ async fn s574_claude_settings_protect_workspace_files_on_a_0_2_session() {
     let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
     assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
     let deny = settings["permissions"]["deny"].as_array().unwrap();
+    let user = std::path::PathBuf::from(std::env::var("HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    let private_read = format!("Read(/{})", user.join(".aws/**").display());
+    assert!(
+        deny.iter().any(|entry| entry == &private_read),
+        "missing {private_read}"
+    );
     for rule in [
-        "Read(**/.aws/**)",
+        "Write(**/.aws/**)",
         "Edit(.git/**)",
         "Write(.claude/**)",
         "NotebookEdit(**/AGENTS.md)",
