@@ -5,10 +5,6 @@ impl exports::mods::relay_front::api::Guest for Guest {
         let _ = mods::relay::api::after(&id, ms);
         panic!("failed after");
     }
-    fn push_then_fail(s: String, text: String) {
-        let _ = mods::relay::api::push(&s, &text);
-        panic!("failed push");
-    }
     fn who() -> String {
         mods::relay::api::who()
     }
