@@ -148,6 +148,42 @@ impl Confirm for GrantToolset {
 }
 
 #[tokio::test]
+async fn s574_claude_start_rejects_invalid_launch_fields_before_a_process() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    for (launch, field) in [
+        (r#"{"version":2,"workspace":"scratch"}"#, "version"),
+        (r#"{"version":1,"workspace":"scratch","bogus":1}"#, "bogus"),
+        (
+            r#"{"version":1,"workspace":"scratch","model":"bad model"}"#,
+            "model",
+        ),
+        (
+            r#"{"version":1,"workspace":"scratch","allow":["Read"]}"#,
+            "allow",
+        ),
+    ] {
+        let result = host
+            .call_async(
+                Caller::Page,
+                local("s448-client"),
+                "api.begin".into(),
+                json!({"launch":launch}),
+            )
+            .await
+            .unwrap();
+        assert!(
+            result
+                .as_str()
+                .is_some_and(|error| error.contains("BadLaunch") && error.contains(field)),
+            "{launch}: {result}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn s448_linked_session_moves_once_and_reads_events() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
