@@ -1,6 +1,7 @@
 package mods:toolbox@0.1.0;
 interface api {
   probe: async func(toolsets: list<string>) -> string;
+  call: async func(toolsets: list<string>, key: string, tool: string, args: string) -> string;
 }
 world toolbox {
   import watane:host/agent-tools@0.2.0;

@@ -357,7 +357,7 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
     .unwrap();
     let plan = host
         .plan(
-            ["toolbox", "tool"]
+            ["toolbox", "toolbox-front", "tool"]
                 .iter()
                 .map(|name| watane_host::Source::Folder(fixture(name)))
                 .collect(),
@@ -412,6 +412,18 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         .unwrap()
         .unwrap();
     assert!(ready.as_str().unwrap().contains("tool_api_hello"), "{ready:?}");
+
+    let relayed = host
+        .call_async(
+            Caller::Page,
+            local("toolbox-front"),
+            "api.probe".into(),
+            json!({"toolsets": ["t"]}),
+        )
+        .await
+        .unwrap();
+    assert!(relayed.as_str().unwrap().contains("NotGranted"), "{relayed:?}");
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
 }
 
 #[test]
