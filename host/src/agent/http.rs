@@ -761,9 +761,8 @@ impl Host {
             .collect()
     }
 
-    /// An account entry changed (19.4, Lifetime): the live streams that used it end `gone`.
+    /// An account entry changed (19.4, Lifetime): stop live requests that used it.
     pub fn account_changed(&self, account: &Account) {
-        self.hub.end_gone(&self.https.using(account));
         self.v2_accounts.stop_account(account);
     }
 
