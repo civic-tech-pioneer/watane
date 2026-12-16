@@ -529,9 +529,7 @@ pub(super) fn linker(
         }
     }
     link_agent_v2(&mut linker, engine, component)?;
-    for followed_read_import in [
-        "watane:host/followed-read@0.2.0",
-    ] {
+    for followed_read_import in ["watane:host/followed-read@0.2.0"] {
         if let Some(import) = ty.get_import(engine, followed_read_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-read is not an interface".into()).into());
@@ -616,9 +614,7 @@ pub(super) fn linker(
             }
         }
     }
-    for followed_keys_import in [
-        "watane:host/followed-keys@0.2.0",
-    ] {
+    for followed_keys_import in ["watane:host/followed-keys@0.2.0"] {
         if let Some(import) = ty.get_import(engine, followed_keys_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-keys is not an interface".into()).into());
@@ -2251,9 +2247,6 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     })?;
     Ok(())
 }
-/// The WIT `stream-error` (19.1), for the typed `streams.push`.
-#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
-#[component(enum)]
 /// The first 0.2.0 agent resource: a Claude session keeps its host-side state
 /// across the instance's calls, and its source is read as component handles.
 fn link_agent_v2(
@@ -2962,9 +2955,7 @@ fn link_identity_sign(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for identity_sign_import in [
-        "watane:host/identity-sign@0.2.0",
-    ] {
+    for identity_sign_import in ["watane:host/identity-sign@0.2.0"] {
         let Some(import) = ty.get_import(engine, identity_sign_import) else {
             continue;
         };
@@ -3169,9 +3160,7 @@ fn link_picked_folder(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for folder_import in [
-        "watane:host/picked-folder@0.2.0",
-    ] {
+    for folder_import in ["watane:host/picked-folder@0.2.0"] {
         let Some(import) = ty.get_import(engine, folder_import) else {
             continue;
         };

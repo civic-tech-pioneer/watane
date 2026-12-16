@@ -785,26 +785,18 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || (name == "watane:host/reader-stream@0.2.0")
             || (name == "watane:host/manage@0.2.0" && m.world().manage)
             || (name == "watane:host/state@0.2.0" && m.world().storage)
-            || (matches!(
-                name,
-                "watane:host/followed-keys@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
-            || (matches!(
-                name,
-                "watane:host/followed-read@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (matches!(name, "watane:host/followed-keys@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (matches!(name, "watane:host/followed-read@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedRead))
             || (name == "watane:host/env@0.2.0"
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
-            || (matches!(
-                name,
-                "watane:host/picked-folder@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
-            || (matches!(
-                name,
-                "watane:host/identity-sign@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
+            || (matches!(name, "watane:host/picked-folder@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::PickedFolder))
+            || (matches!(name, "watane:host/identity-sign@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS_V2.contains(&name)
                 && (name != "watane:host/accounts@0.2.0" || m.world().http)
                 && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")

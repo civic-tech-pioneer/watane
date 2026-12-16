@@ -15,7 +15,6 @@ pub(crate) mod v2;
 pub(crate) mod v2_accounts;
 
 use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
-use crate::runtime::json;
 use crate::{CallCode, CallError, Caller, Host, LocalName, RequestRecord};
 use serde_json::{Value, json};
 use std::sync::Arc;
