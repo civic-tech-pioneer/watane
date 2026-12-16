@@ -14,12 +14,14 @@ pub(crate) mod tools;
 pub(crate) mod v2;
 pub(crate) mod v2_accounts;
 
-use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
-use crate::{CallCode, CallError, Caller, Host, LocalName, RequestRecord};
+use crate::runtime::call::{Chain, Invocation, LogGuard};
+use crate::{CallCode, CallError, Host, LocalName, RequestRecord};
+#[cfg(test)]
+use crate::Caller;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use streams::{Consumer, Producer, STREAM_SINK};
+use streams::{Consumer, Producer};
 use wasmtime::component::Val;
 
 const MAX_ID: usize = 128;
@@ -287,47 +289,8 @@ impl Invocation {
     fn package_of(&self, local: &LocalName) -> Option<u64> {
         self.chain.snapshot.install_of(local)
     }
-    fn mod_ref(&self, local: &LocalName) -> Option<ModRef> {
-        self.chain
-            .snapshot
-            .mods
-            .iter()
-            .find(|m| &m.local == local && m.enabled)
-            .map(|m| ModRef {
-                local: m.local.clone(),
-                identity: m.identity.clone(),
-            })
-    }
-    fn exports_sink(&self, local: &LocalName) -> bool {
-        self.chain
-            .snapshot
-            .components
-            .get(local)
-            .is_some_and(|c| c.host_exports().iter().any(|e| e == STREAM_SINK))
-    }
-    /// The consumer that a `streams.open` of this invoke makes (19.2, Consumer of a mod stream).
-    fn open_consumer(&self, who: &Who) -> Option<Consumer> {
-        if !self.link {
-            return None;
-        }
-        match who {
-            Who::Caller(Caller::Mod(l)) => self.mod_ref(l).map(Consumer::Mod),
-            Who::Caller(Caller::Page) if self.depth == 0 => {
-                self.chain.connection.clone().map(|conn| Consumer::Page {
-                    conn,
-                    local: self.local.clone(),
-                })
-            }
-            _ => None,
-        }
-    }
     fn view(&self, log: &[Effect], id: &str) -> Option<View> {
         self.view_of(log, id, false)
-    }
-    /// The view for a consumer's `resume` and `cancel`, which also reach a stream that its
-    /// producer ended while items wait for the consumer (19.2, Deferred batch).
-    fn consumer_view(&self, log: &[Effect], id: &str) -> Option<View> {
-        self.view_of(log, id, true)
     }
     fn view_of(&self, log: &[Effect], id: &str, closing: bool) -> Option<View> {
         let mut view = log.iter().find_map(|e| match e {
@@ -422,16 +385,6 @@ impl Invocation {
             }
         }
         Some(view)
-    }
-    /// Whether this call's instance acts for the consumer (19.2, Acting side).
-    fn acts_for(&self, consumer: &Consumer) -> bool {
-        match consumer {
-            Consumer::Mod(m) => m.local == self.local && m.identity == self.identity,
-            Consumer::Page { conn, local } => {
-                self.chain.connection.as_deref() == Some(conn) && &self.local == local
-            }
-            Consumer::Held { .. } => false,
-        }
     }
     /// The gate of 19.2 (Commit): held from the checks of a call to the push of its effect, so
     /// that two chains in flight cannot both pass a limit.
