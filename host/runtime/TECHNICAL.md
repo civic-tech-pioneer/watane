@@ -573,7 +573,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    commits only at `state.commit` (7). The events of a commit follow it (9).
    A commit made after the root call returned starts its own delivery
    drain off the guest actor thread. The finished call's job remains the
-   ordering context, with the emitter's usual delivery order (9.2).
+   ordering context, with the emitter's usual delivery order (9.2). A later
+   call may observe that the guest task group has finished before this commit;
+   the host keeps that group's frame until its return commit completes. If the
+   frame is nevertheless absent, this call fails with `internal` without ending
+   the instance or another call.
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its

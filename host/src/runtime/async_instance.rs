@@ -3,7 +3,7 @@
 use super::relay::{Relay, Wire};
 use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -859,6 +859,66 @@ struct Hook {
     current: Arc<Mutex<Option<TaskGroupId>>>,
     finished: Arc<Mutex<Vec<TaskGroupId>>>,
 }
+
+fn retire_finished<K: Eq + std::hash::Hash, V>(
+    groups: &mut HashMap<K, V>,
+    finished: &mut Vec<K>,
+    active: &HashSet<K>,
+) {
+    finished.retain(|id| {
+        if active.contains(id) {
+            true
+        } else {
+            groups.remove(id);
+            false
+        }
+    });
+}
+
+struct ActiveCall {
+    group: TaskGroupId,
+    groups: Arc<Mutex<HashSet<TaskGroupId>>>,
+}
+
+impl ActiveCall {
+    fn new(group: TaskGroupId, groups: Arc<Mutex<HashSet<TaskGroupId>>>) -> Self {
+        groups
+            .lock()
+            .expect("active call lock poisoned")
+            .insert(group);
+        Self { group, groups }
+    }
+}
+
+impl Drop for ActiveCall {
+    fn drop(&mut self) {
+        self.groups
+            .lock()
+            .expect("active call lock poisoned")
+            .remove(&self.group);
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn finished_group_keeps_frame_until_return_commit() {
+        let mut groups = HashMap::from([(1u64, ())]);
+        let active = HashSet::from([1u64]);
+        let mut finished = vec![1u64];
+        retire_finished(&mut groups, &mut finished, &active);
+        assert!(
+            groups.contains_key(&1),
+            "return commit still needs the frame"
+        );
+        assert_eq!(finished, [1]);
+        retire_finished(&mut groups, &mut finished, &HashSet::new());
+        assert!(!groups.contains_key(&1));
+        assert!(finished.is_empty());
+    }
+}
 impl TaskGroupHook for Hook {
     fn handle_start(&mut self, _: TaskGroupId) -> wasmtime::Result<()> {
         Ok(())
@@ -909,6 +969,7 @@ fn drive(
             .advance_maker_epoch(&identity);
         drop(owner);
         let finished = Arc::new(Mutex::new(Vec::new()));
+        let active = Arc::new(Mutex::new(HashSet::new()));
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
         // actual limit or trap cause to every call that was in flight.
@@ -957,6 +1018,7 @@ fn drive(
                         let pending_call = Arc::clone(&pending_wire);
                         let gate = Arc::clone(&sync_gate);
                         let finished = Arc::clone(&finished);
+                        let active = Arc::clone(&active);
                         let host = host
                             .upgrade()
                             .ok_or_else(|| wasmtime::Error::msg("host ended"))?;
@@ -1017,7 +1079,7 @@ fn drive(
                                 Ok(params) => {
                                     call_one(
                                         accessor, instance, function, params, *frame, finished,
-                                        commit,
+                                        active, commit,
                                     )
                                     .await
                                 }
@@ -1088,6 +1150,7 @@ fn drive(
                         let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
                         let finished = Arc::clone(&finished);
+                        let active = Arc::clone(&active);
                         accessor.spawn(async move |accessor| {
                             // A sync export owns the instance from start through its commit.
                             // Async exports can overlap it until their own commit point.
@@ -1097,7 +1160,8 @@ fn drive(
                                 Some(gate.lock().await)
                             };
                             let outcome = call_one(
-                                accessor, instance, function, params, *frame, finished, commit,
+                                accessor, instance, function, params, *frame, finished, active,
+                                commit,
                             )
                             .await;
                             let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
@@ -1233,6 +1297,7 @@ async fn call_one(
     params: Vec<Val>,
     frame: CallFrame,
     finished: Arc<Mutex<Vec<TaskGroupId>>>,
+    active: Arc<Mutex<HashSet<TaskGroupId>>>,
     commit: Commit,
 ) -> Result<AsyncReturn, (CallError, bool)> {
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
@@ -1240,9 +1305,11 @@ async fn call_one(
         .with(|mut store| -> Result<_, CallError> {
             // A finished task's frame is kept until the next call begins: its guest
             // subtasks may outlive task.return and still need that same context.
-            for id in finished.lock().expect("task group lock poisoned").drain(..) {
-                store.data_mut().groups.remove(&id);
-            }
+            retire_finished(
+                &mut store.data_mut().groups,
+                &mut finished.lock().expect("task group lock poisoned"),
+                &active.lock().expect("active call lock poisoned"),
+            );
             let (_, interface) = instance
                 .get_export(&mut store, None, &function.interface)
                 .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
@@ -1268,6 +1335,7 @@ async fn call_one(
     accessor.with(|mut store| {
         store.data_mut().groups.insert(group, frame);
     });
+    let _active_call = ActiveCall::new(group, active);
     let outcome = tokio::select! {
         biased;
         error = refusal.wait() => {
@@ -1326,11 +1394,9 @@ async fn call_one(
     // itself stays installed under the group for `state.commit` and cancellation.
     let timer_requested = accessor
         .with(|mut store| {
-            let frame = store
-                .data_mut()
-                .groups
-                .get_mut(&group)
-                .expect("call frame exists until its commit");
+            let frame = store.data_mut().groups.get_mut(&group).ok_or_else(|| {
+                CallError::new(CallCode::Internal, "call frame ended before commit")
+            })?;
             frame._inbound = None;
             let timer_requested = frame.timer_requested;
             commit(frame)?;
