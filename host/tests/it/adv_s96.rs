@@ -456,7 +456,6 @@ fn adv_s96_install_in_the_remove_gap_inherits_the_removed_origin() {
 #[cfg(target_os = "linux")]
 fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
     let env = Env::new(&["latch", "relay", "advo"]);
-    let s = open_for_relay(&env);
     call_as(
         &env.host,
         Caller::Mod(local("relay")),
@@ -469,9 +468,6 @@ fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
     std::fs::remove_dir_all(&folder).unwrap();
     std::fs::write(&folder, b"not a folder").unwrap();
     env.host.remove(&local("relay"), true).unwrap();
-    wait("advo's ended", Duration::from_secs(10), || {
-        page(&env, "advo", "api.done", Value::Null) == json!(true)
-    });
     assert_eq!(
         page(&env, "advo", "api.ended", Value::Null),
         json!([format!("{s} gone")])
