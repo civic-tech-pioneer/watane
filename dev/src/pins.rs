@@ -1517,9 +1517,8 @@ mod tests {
         let found = declarations(watane_host::ASYNC_HOST_WIT);
         // After a trailing comment, a multi-line record, and in a one-line interface.
         for name in [
-            "interface streams",
-            "streams.open",
-            "streams.variant outcome",
+            "interface reader-stream",
+            "reader-stream.write",
             "manage.record mod-info",
             "manage.mods",
             "picked-folder.list",
@@ -1534,7 +1533,7 @@ mod tests {
                 .keys()
                 .any(|k| k.contains("use ") || k.contains("version-need {"))
         );
-        assert_eq!(found["timer-sink.fired"], "fired: func(id: string);");
+        assert_eq!(found["timer-sink.fired"], "fired: async func(id: string);");
         // A field change inside a multi-line record is a changed declaration.
         let old =
             watane_host::ASYNC_HOST_WIT.replace("enabled: bool, has-page", "enabled: u8, has-page");

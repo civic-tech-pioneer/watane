@@ -1038,7 +1038,10 @@ fn update_ac3_a_verified_old_host_wit_gives_a_declaration_diff() {
     let p = simple();
     let old = format!(
         "{}\ninterface gone {{\n  old: func();\n}}\n",
-        watane_host::ASYNC_HOST_WIT.replace("delete: func(key: string);", "delete: func(key: u8);")
+        watane_host::ASYNC_HOST_WIT.replace(
+            "delete: func(key: string) -> result<_, state-error>;",
+            "delete: func(key: u8) -> result<_, state-error>;"
+        )
     );
     let digest = keep_wit(&p, &old);
     old_pin(&p, "0.0.1", &digest);
