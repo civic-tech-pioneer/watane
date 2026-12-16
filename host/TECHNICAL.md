@@ -63,8 +63,8 @@ redb = "4.5"
 blake3 = "1.8"
 base64 = "0.22"
 getrandom = "0.3"
-# The tokio feature `process` and a process-group crate run `claude` (19.3). The HTTPS client of
-# `https-stream` (19.4): one HTTP/1.1 connection per stream, made of
+# The tokio feature `process` and a process-group crate run `claude` (19.3).
+# The WASI HTTP client uses one checked connection per request (19.4):
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }   # TokioIo
 http-body-util = "0.1"                       # the body's frames, a `Full` request body
@@ -74,8 +74,7 @@ webpki-roots = "1"                           # the roots of every connection (19
 url = "2"                                    # the one parse of a request URL (19.4)
 # and the tokio feature `io-util`. All were in Cargo.lock already. No `reqwest`: it follows
 # redirects unless told, adds headers and retries; hyper's connection does none of them.
-# SSE is split by `Sse` in `https_stream.rs` (a small parser of the WHATWG rules, tested), so no
-# `sse-stream` crate. rustls runs on `ring`, as every other crate of the workspace that uses it.
+# rustls runs on `ring`, as every other crate of the workspace that uses it.
 
 [features]
 test-streams = []                            # test source, held consumer, clock and writer stats for streams; tests only
@@ -93,7 +92,7 @@ Evidence: wasmtime 48 (an LTS line) asks for `wit-parser` ^0.254.1 in its
 one copy. Since the colos prototype
 (wasmtime 38): `LinkerInstance::func_new` takes a closure
 `Fn(StoreContextMut<T>, ComponentFunc, &[Val], &mut [Val])`, and HTTP
-requests use the `https-stream` client of 19.4. Local toolchain: rustc 1.97,
+requests use the WASI HTTP client of 19.4. Local toolchain: rustc 1.97,
 target `wasm32-wasip2`.
 
 ### 1.1 Layout
@@ -129,8 +128,7 @@ target `wasm32-wasip2`.
 | `src/agent/mod.rs` | the host functions of `streams` and `timers` at the call (19.2, 19.6), the effects of a chain and their application after its commit |
 | `src/agent/streams.rs` | stream table, FIFO per consumer, batches, backpressure, ends (19.2) |
 | `src/agent/claude/` (`launch.rs`, `run.rs`, `control.rs`, `init.rs`, `mod.rs`) and `src/agent/accounts.rs` | launch parsing, flags, the process, stdin and stdout, `initialize` and `init` checks (19.3) |
-| `src/agent/https_stream.rs` | `https-stream.start` at the call, one HTTPS connection per stream, SSE splitting, idle timeout, the account `openai` with its consent, the live-stream table for withdrawal, sign-out and a lost grant (19.4) |
-| `src/agent/https_stream/preview.rs` | checked OpenAI streams through the preview's loopback fake (19.9) |
+| `src/agent/http.rs` | account and grant checks for WASI HTTP requests; debug test routes (19.4, 19.9) |
 | `src/agent/timers.rs` | timers per mod in host state (19.6); request effects are in `src/runtime/call.rs` |
 | `src/agent/consent.rs` | consents per origin client in `installed.json` (19.7) |
 | `src/agent/tools.rs` | the handles, their toolset consents, tokens and jobs (19.5) |
@@ -407,7 +405,6 @@ run on the preview install path.
 | `tests/it/program.rs` | HOST-S-1, HOST-S-2, HOST-S-3 through `env!("CARGO_BIN_EXE_watane")`; SIGTERM removes `run.json`; `--bad` exits 2 | the stdout line parsed as plain JSON; exit codes; file presence |
 | `tests/it/program/hostile.rs` | `/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function_host_f_12`); a body field `caller` → 400; `/call` with the origin of another mod → 403; `/api/...` with any `Origin` → 403; `Host: evil.example:<port>` → 421; a token of toolset `a` on `/mcp/b` → 403; a 2 MiB `/call` body → 413; `counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36`); exact and repeated Host checks on both loopbacks; preflight without CORS; streamed and declared oversized bodies; mod/API route isolation; raw path tricks; cross-origin events; HOST-S-11 to HOST-S-13 through the program | status codes, literal headers and JSON, fixture page bytes; every step-1 probe uses `Preview` |
 | `tests/it/binds.rs` | HOST-S-33 to HOST-S-35: signed picks, persistence, bind-only updates, removal, validation, preview matching and local API rejection | literal binds, links, JSON, caller and confirmation count |
-| `tests/it/https_stream.rs` | HOST-S-27: wrong host and scheme give `destination` without a socket; a granted HTTPS host succeeds | literal error and test server request count |
 | `tests/it/manage.rs` | HOST-S-40 to HOST-S-47 with `manager`, `counter`, `shelf`, `recs` in a participant home whose `Confirm` fake records `reduced`, `manage` and `install` calls and answers `manage` from a script; the harness rows of 6.10; `manager` refused at plan when the world lacks `manage` but the component imports it (5.3) | literal `mod-info` JSON; `installed.json` parsed as plain JSON; the fake's recorded calls; request ids matched by the regex `^[0-9a-f]{32}$`; page-bus messages read from `/events` of a served manager |
 | `tests/it/streams.rs` | agentic-harness cases 7, 36 and 51 (host parts) and 58, with `relay`, `latch` and the test streams of 19.9 (feature `test-streams`: `Host::test_stream`, `TestConsumer::Held`, `TestClock`, no `claude`, HTTPS or agent tools): 19.2 and FUNCTIONAL HOST-S-48 to HOST-S-52; a page consumer through a served `relay` and a `reqwest` reader of `/events`; a page that stops reading is a reader that stops polling the body, with items of 64 KiB so the socket buffers fill | literal item numbers and bodies read from the consumer's state; `ended` lines; `TestStream::deliveries()` |
 | `tests/it/requests.rs` | agentic-harness cases 20 and 21 with `relay`; the rows of 19.6 (limits, replacement, rollback); with `relay-front` for the nested rollback; FUNCTIONAL HOST-S-53 to HOST-S-56 | literal `fired` lines; `timers` table read from `state/state.redb` after `drop(host)`; a restart on the same home |
@@ -457,9 +454,7 @@ Realises: – (the security properties across capabilities; V5)
 | A failing check cannot let a tool run | `onFailure: block` confirmed in `initialize` (19.3). Files: `init.rs`, `control.rs` | agentic-harness cases 10, 14 |
 | "Safe" cannot widen the mode | a check is answered `none` or `deny`, never `allow` (19.3). File: `control.rs` | agentic-harness case 15 |
 | Writes cannot plant code that runs later | the protected paths of the host's `--settings=` (19.3). File: `run.rs` | agentic-harness case 18 |
-| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; MCP tokens on fd 3; handle names, not handles (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/https_stream.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | HOST-S-63, HOST-S-67, HOST-S-68; `tests/it/https_stream.rs` |
-| A plan token goes only to OpenAI's agent endpoints | the account binding of `openai`, the forbidden headers, no redirects (19.4); the preview binds the fake token to loopback with TLS name verification (19.9). Files: `src/agent/https_stream.rs`, `src/agent/https_stream/preview.rs` | agentic-harness case 19 |
-| A judge key goes only to its judge | the binding of `judge`: identity, value, one origin parse, `POST`, `[http]`, no redirects, `no-account` (19.4). File: `https_stream.rs` | agentic-harness cases 19, 33 |
+| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; MCP tokens on fd 3; handle names, not handles (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/http.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | HOST-S-63, HOST-S-67, HOST-S-68 |
 | A mod in the middle gains no authority | consent per origin client, carried with the chain by identity (19.7); a subscriber is its own origin client (19, Terms); the grants and the origin client checked again at apply (19.6); the firing-origin read confers no authority (19.6); a toolset consent covers only the functions it named, and `remove` or a `grant` of `Manage` drops that mod's names from it (19.5, 4.4); `remove` leaves no timer carrying the removed mod (4.4); a tool on borrowed authority opens no handle, stream or timer (19.5, Borrowed authority). Files: `src/agent/consent.rs`, `src/agent/mod.rs`, `src/runtime/call.rs`, `src/runtime/events.rs` | HOST-S-61, HOST-S-62, HOST-S-65, HOST-S-66, HOST-S-68 |
 | A stream has one consumer and cannot starve the host | consumer rules, byte budgets, the lag clock and the deferral backstop (19.2). File: `src/agent/streams.rs` | agentic-harness cases 36, 51, 58 |
 | A repeated call changes nothing | job keys and numbered items (19.5, 19.2). Files: `tools.rs`, `streams.rs` | `tests/it/streams.rs`, `tests/it/agent_tools.rs` |
