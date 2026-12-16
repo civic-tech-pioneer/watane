@@ -1,4 +1,4 @@
-//! S466 compatible outlet updates and sync-model subscription admission (TECHNICAL 9.2).
+//! S466 compatible outlet updates and subscription admission (TECHNICAL 9.2).
 #![allow(clippy::unwrap_used, reason = "test fixtures may panic")]
 
 use serde_json::{Value, json};
@@ -26,7 +26,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 #[tokio::test]
-async fn regress_s466_compatible_provider_update_keeps_sync_subscriber() {
+async fn regress_s466_compatible_provider_update_keeps_subscriber() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(
@@ -145,7 +145,7 @@ async fn regress_s466_removing_another_mod_keeps_subscription_link() {
 }
 
 #[test]
-fn regress_s466_sync_model_subscriber_type_mismatch_is_refused_at_install() {
+fn regress_s466_subscriber_type_mismatch_is_refused_at_install() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     let error = host

@@ -2,8 +2,8 @@
 wit_bindgen::generate!({ path: "../../mods/signer-caller/wit", world: "signer-caller", generate_all });
 struct Guest;
 impl exports::mods::signer_caller::api::Guest for Guest {
-    fn run() -> String {
-        mods::signer_holder::api::sign("attitudes/vote", b"yes")
+    async fn run() -> String {
+        mods::signer_holder::api::sign("attitudes/vote".into(), b"yes".to_vec()).await
     }
 }
 export!(Guest);
