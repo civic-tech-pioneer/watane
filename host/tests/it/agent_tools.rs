@@ -363,7 +363,9 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
                 .collect(),
         )
         .unwrap();
-    host.install(plan, watane_host::Requester::App).await.unwrap();
+    host.install(plan, watane_host::Requester::App)
+        .await
+        .unwrap();
 
     let absent = host
         .call_async(
@@ -374,14 +376,14 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         )
         .await
         .unwrap();
-    assert!(absent.as_str().unwrap().contains("NotGranted"), "{absent:?}");
+    assert!(
+        absent.as_str().unwrap().contains("NotGranted"),
+        "{absent:?}"
+    );
     assert!(app.asked.lock().unwrap().is_empty());
 
-    host.set_toolset(
-        &ToolsetName::parse("t").unwrap(),
-        vec!["tool:api".into()],
-    )
-    .unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
     let caller = Arc::clone(&host);
     let pending = tokio::spawn(async move {
         caller
@@ -411,7 +413,35 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(ready.as_str().unwrap().contains("tool_api_hello"), "{ready:?}");
+    assert!(
+        ready.as_str().unwrap().contains("tool_api_hello"),
+        "{ready:?}"
+    );
+
+    let unknown = host
+        .call_async(
+            Caller::Page,
+            local("toolbox"),
+            "api.call".into(),
+            json!({"toolsets": ["t"], "key": "bad", "tool": "not_a_tool", "args": "{}"}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        unknown.as_str().unwrap().contains("UnknownTool"),
+        "{unknown:?}"
+    );
+
+    let called = host
+        .call_async(
+            Caller::Page,
+            local("toolbox"),
+            "api.call".into(),
+            json!({"toolsets": ["t"], "key": "hello", "tool": "tool_api_hello", "args": "{\"name\":\"Ada\"}"}),
+        )
+        .await
+        .unwrap();
+    assert!(called.as_str().unwrap().contains("Ada"), "{called:?}");
 
     let relayed = host
         .call_async(
@@ -422,7 +452,10 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         )
         .await
         .unwrap();
-    assert!(relayed.as_str().unwrap().contains("NotGranted"), "{relayed:?}");
+    assert!(
+        relayed.as_str().unwrap().contains("NotGranted"),
+        "{relayed:?}"
+    );
     assert_eq!(app.asked.lock().unwrap().len(), 1);
 }
 
