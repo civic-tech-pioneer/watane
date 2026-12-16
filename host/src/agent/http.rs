@@ -13,7 +13,7 @@ use std::time::Duration;
 use wasmtime_wasi_http::{Error, ForbiddenHeaderFilter, RequestOptions, WasiBody, WasiHttpHooks};
 
 /// Bound both streamed directions, including bodies without a declared size.
-pub(crate) const MAX_BODY: usize = 1 << 20;
+pub(crate) const MAX_BODY: usize = 2 << 20;
 /// Internal markers, impossible as `HttpHost` values, carried over the existing runtime seam.
 pub(crate) const ANY_MARKER: &str = "*";
 pub(crate) const PREVIEW_ANY_MARKER: &str = "*preview";
@@ -137,6 +137,15 @@ impl<B> BoundedBody<B> {
             response,
         }
     }
+}
+
+/// Apply the receiving store's byte bound before a moved HTTP body enters its table.
+pub(crate) fn bound_moved_request(request: Request<WasiBody>) -> Request<WasiBody> {
+    request.map(|body| BoundedBody::new(body, false).boxed_unsync())
+}
+
+pub(crate) fn bound_moved_response(response: Response<WasiBody>) -> Response<WasiBody> {
+    response.map(|body| BoundedBody::new(body, true).boxed_unsync())
 }
 impl<B> Body for BoundedBody<B>
 where

@@ -192,6 +192,24 @@ fn linked_resource_name(
     }
     let engine = component.engine();
     let ty = component.component_type();
+    for (interface_name, item) in ty.imports(engine) {
+        if !interface_name.starts_with("wasi:http/types@0.3.") {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(interface) = item.ty else {
+            continue;
+        };
+        for (name, item) in interface.exports(engine) {
+            let found = match item.ty {
+                ComponentItem::Resource(found) => found == resource,
+                ComponentItem::Type(Type::Own(found) | Type::Borrow(found)) => found == resource,
+                _ => false,
+            };
+            if found {
+                return Some(format!("{interface_name}.{name}"));
+            }
+        }
+    }
     for (interface_name, item) in ty.imports(engine).chain(ty.exports(engine)) {
         if !interface_name.starts_with("mods:") {
             continue;
@@ -216,7 +234,14 @@ fn linked_resource_name(
 fn contains_host_resource(ty: &Type, component: &Component) -> bool {
     match ty {
         Type::Own(resource) | Type::Borrow(resource) => {
-            host_resource_name(component, *resource).is_some()
+            if host_resource_name(component, *resource).is_some() {
+                return true;
+            }
+            linked_resource_name(component, *resource).is_some_and(|name| {
+                name.starts_with("wasi:http/types@0.3.")
+                    && (matches!(ty, Type::Borrow(_))
+                        || !name.ends_with(".request") && !name.ends_with(".response"))
+            })
         }
         Type::List(list) => contains_host_resource(&list.ty(), component),
         Type::Map(map) => {
@@ -1650,6 +1675,50 @@ mod tests {
             Some(format!("provider export type mismatch at {link}.session")),
             "a guest-defined resource cannot match a host session resource"
         );
+    }
+
+    #[test]
+    fn s525_http_resources_match_by_wit_type_across_components() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let source = r#"
+            (component
+                (import "wasi:http/types@0.3.0"
+                    (instance $http
+                        (export "request" (type $request (sub resource)))
+                        (export "response" (type $response (sub resource)))))
+                (alias export $http "request" (type $request))
+                (alias export $http "response" (type $response))
+                (import "mods:gateway/api@0.1.0"
+                    (instance $api
+                        (export "forward" (func (param "req" (own $request)) (result (own $response))))))
+            )
+        "#;
+        let a = wasmtime::component::Component::new(&engine, source).unwrap();
+        let b = wasmtime::component::Component::new(&engine, source).unwrap();
+        let param = |component: &wasmtime::component::Component| {
+            let ComponentItem::ComponentInstance(api) = component
+                .component_type()
+                .get_import(&engine, "mods:gateway/api@0.1.0")
+                .unwrap()
+                .ty
+            else {
+                panic!("gateway is an instance")
+            };
+            let ComponentItem::ComponentFunc(func) = api.get_export(&engine, "forward").unwrap().ty
+            else {
+                panic!("forward is a function")
+            };
+            (
+                func.params().next().unwrap().1,
+                func.results().next().unwrap(),
+            )
+        };
+        let (a_request, a_response) = param(&a);
+        let (b_request, b_response) = param(&b);
+        assert!(super::linked_type_matches(&a_request, &b_request, &a, &b));
+        assert!(super::linked_type_matches(&a_response, &b_response, &a, &b));
+        assert!(!super::linked_type_matches(&a_request, &b_response, &a, &b));
     }
 
     #[test]

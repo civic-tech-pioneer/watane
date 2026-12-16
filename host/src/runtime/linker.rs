@@ -1106,6 +1106,43 @@ pub(super) fn linker(
             if let ComponentItem::Resource(resource) = item.ty
                 && super::host_resource_name(component, resource).is_none()
             {
+                let resource_name = super::linked_resource_name(component, resource);
+                if resource_name.as_deref().is_some_and(|name| {
+                    name.starts_with("wasi:http/types@0.3.") && name.ends_with(".request")
+                }) {
+                    interface.resource(
+                        name,
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Request>(
+                        ),
+                        |mut cx, rep| {
+                            cx.data_mut().table.delete(wasmtime::component::Resource::<
+                                wasmtime_wasi_http::p3::Request,
+                            >::new_own(
+                                rep
+                            ))?;
+                            Ok(())
+                        },
+                    )?;
+                    continue;
+                }
+                if resource_name.as_deref().is_some_and(|name| {
+                    name.starts_with("wasi:http/types@0.3.") && name.ends_with(".response")
+                }) {
+                    interface.resource(
+                        name,
+                        wasmtime::component::ResourceType::host::<wasmtime_wasi_http::p3::Response>(
+                        ),
+                        |mut cx, rep| {
+                            cx.data_mut().table.delete(wasmtime::component::Resource::<
+                                wasmtime_wasi_http::p3::Response,
+                            >::new_own(
+                                rep
+                            ))?;
+                            Ok(())
+                        },
+                    )?;
+                    continue;
+                }
                 let defining = super::linked_resource_name(component, resource)
                     .and_then(|identity| {
                         identity

@@ -8,11 +8,28 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use wasmtime::AsContextMut;
 use wasmtime::component::{ResourceAny, ResourceDynamic, ResourceType, Val};
+use wasmtime_wasi_http::{Error as HttpError, WasiBody, p3};
+
+type HttpCompletion = Box<dyn std::future::Future<Output = Result<(), HttpError>> + Send>;
+
+async fn completed(rx: tokio::sync::oneshot::Receiver<HttpCompletion>) -> Result<(), HttpError> {
+    match rx.await {
+        Ok(done) => Box::into_pin(done).await,
+        Err(_) => Err(HttpError::HttpProtocolError),
+    }
+}
 
 /// A value that can cross stores. ResourceAny itself is never sent as a value.
-#[derive(Debug)]
 pub(crate) enum Wire {
     Plain(Val),
+    HttpRequest(
+        http::Request<WasiBody>,
+        tokio::sync::oneshot::Sender<HttpCompletion>,
+    ),
+    HttpResponse(
+        http::Response<WasiBody>,
+        tokio::sync::oneshot::Sender<HttpCompletion>,
+    ),
     Object {
         entry: u64,
         generation: u64,
@@ -294,6 +311,7 @@ impl Relay {
                         drops.push((saved.maker, saved.store_epoch, saved.handle));
                     }
                 }
+                Wire::HttpRequest(..) | Wire::HttpResponse(..) => {}
                 Wire::List(values) | Wire::Tuple(values) => drops.extend(self.discard_wire(values)),
                 Wire::Record(fields) => {
                     drops.extend(self.discard_wire(fields.into_iter().map(|(_, v)| v).collect()))
@@ -317,6 +335,21 @@ impl Relay {
         resource: ResourceAny,
         exports: &[(ResourceType, u32)],
     ) -> wasmtime::Result<Wire> {
+        if resource.ty() == ResourceType::host::<p3::Request>() {
+            let request = resource.try_into_resource::<p3::Request>(&mut store)?;
+            let request = store.as_context_mut().data_mut().table.delete(request)?;
+            let (done, receiver) = tokio::sync::oneshot::channel();
+            let (mut request, _) = request.into_http(&mut store, completed(receiver))?;
+            request.headers_mut().remove(http::header::HOST);
+            return Ok(Wire::HttpRequest(request, done));
+        }
+        if resource.ty() == ResourceType::host::<p3::Response>() {
+            let response = resource.try_into_resource::<p3::Response>(&mut store)?;
+            let response = store.as_context_mut().data_mut().table.delete(response)?;
+            let (done, receiver) = tokio::sync::oneshot::channel();
+            let response = response.into_http(&mut store, completed(receiver))?;
+            return Ok(Wire::HttpResponse(response, done));
+        }
         if let Some((_, payload)) = exports.iter().find(|(ty, _)| *ty == resource.ty()) {
             if !resource.owned() {
                 wasmtime::bail!("cannot move a borrowed maker resource");
@@ -441,6 +474,24 @@ impl Relay {
     ) -> wasmtime::Result<Val> {
         let mut store = store.as_context_mut();
         Ok(match value {
+            Wire::HttpRequest(request, done) => {
+                let (request, completion) = p3::Request::from_http(
+                    &mut store.as_context_mut().data_mut().http_hooks,
+                    crate::agent::http::bound_moved_request(request),
+                );
+                let _ = done.send(Box::new(completion));
+                let resource = store.as_context_mut().data_mut().table.push(request)?;
+                Val::Resource(ResourceAny::try_from_resource(resource, &mut store)?)
+            }
+            Wire::HttpResponse(response, done) => {
+                let (response, completion) = p3::Response::from_http(
+                    &mut store.as_context_mut().data_mut().http_hooks,
+                    crate::agent::http::bound_moved_response(response),
+                );
+                let _ = done.send(Box::new(completion));
+                let resource = store.as_context_mut().data_mut().table.push(response)?;
+                Val::Resource(ResourceAny::try_from_resource(resource, &mut store)?)
+            }
             Wire::Object {
                 entry,
                 generation,
@@ -531,12 +582,154 @@ impl Relay {
 mod tests {
     use super::*;
 
+    use bytes::Bytes;
+    use futures_util::stream;
+    use http_body::Frame;
+    use http_body_util::{BodyExt, StreamBody};
+
     fn store() -> wasmtime::Store<Ctx> {
         super::super::linker::async_store(
             &super::super::engine().unwrap(),
             &super::super::limits::Limits::default(),
             std::sync::Arc::new(crate::CallInterrupt::new()),
         )
+    }
+
+    #[tokio::test]
+    async fn s525_http_request_and_response_move_with_two_mib_in_order() {
+        let mut relay = Relay::default();
+        let mut a = store();
+        let mut b = store();
+        let body = || {
+            StreamBody::new(stream::iter((0usize..256).map(|i| {
+                Ok::<_, HttpError>(Frame::data(Bytes::from(vec![i as u8; 8192])))
+            })))
+            .boxed_unsync()
+        };
+        let request = http::Request::builder()
+            .uri("https://upstream.test/echo")
+            .header("x-from", "a")
+            .body(body())
+            .unwrap();
+        let (request, _done) = p3::Request::from_http(&mut a.data_mut().http_hooks, request);
+        let resource = a.data_mut().table.push(request).unwrap();
+        let old_rep = resource.rep();
+        let resource = ResourceAny::try_from_resource(resource, &mut a).unwrap();
+        let wire = relay
+            .lift_value(&mut a, "a", Val::Resource(resource), &[])
+            .unwrap();
+        assert!(
+            a.data()
+                .table
+                .get(&wasmtime::component::Resource::<p3::Request>::new_borrow(
+                    old_rep
+                ))
+                .is_err()
+        );
+        let Val::Resource(resource) = relay.lower_value(&mut b, "b", wire).unwrap() else {
+            panic!("moved request is a resource")
+        };
+        let resource = resource.try_into_resource::<p3::Request>(&mut b).unwrap();
+        let request = b.data_mut().table.delete(resource).unwrap();
+        let (request, _) = request.into_http(&mut b, async { Ok(()) }).unwrap();
+        assert_eq!(request.headers()["x-from"], "a");
+        assert_eq!(request.uri().host(), Some("upstream.test"));
+        let bytes = request.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(bytes.len(), 2 << 20);
+        for (i, chunk) in bytes.chunks(8192).enumerate() {
+            assert!(chunk.iter().all(|byte| *byte == i as u8));
+        }
+
+        let response = http::Response::builder().status(200).body(body()).unwrap();
+        let (response, _done) = p3::Response::from_http(&mut b.data_mut().http_hooks, response);
+        let resource = b.data_mut().table.push(response).unwrap();
+        let resource = ResourceAny::try_from_resource(resource, &mut b).unwrap();
+        let wire = relay
+            .lift_value(&mut b, "b", Val::Resource(resource), &[])
+            .unwrap();
+        let Val::Resource(resource) = relay.lower_value(&mut a, "a", wire).unwrap() else {
+            panic!("moved response is a resource")
+        };
+        let resource = resource.try_into_resource::<p3::Response>(&mut a).unwrap();
+        let response = a.data_mut().table.delete(resource).unwrap();
+        let response = response.into_http(&mut a, async { Ok(()) }).unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(bytes.len(), 2 << 20);
+        for (i, chunk) in bytes.chunks(8192).enumerate() {
+            assert!(chunk.iter().all(|byte| *byte == i as u8));
+        }
+    }
+
+    #[test]
+    fn s525_receiving_store_filters_forbidden_headers_at_handoff() {
+        let mut relay = Relay::default();
+        let mut receiver = store();
+        let request = http::Request::builder()
+            .uri("https://upstream.test/")
+            .header("openai-secret", "must-disappear")
+            .header("x-safe", "kept")
+            .body(
+                http_body_util::Empty::<Bytes>::new()
+                    .map_err(|never| match never {})
+                    .boxed_unsync(),
+            )
+            .unwrap();
+        let (done, _rx) = tokio::sync::oneshot::channel();
+        let Val::Resource(resource) = relay
+            .lower_value(&mut receiver, "b", Wire::HttpRequest(request, done))
+            .unwrap()
+        else {
+            panic!("moved request is a resource")
+        };
+        let resource = resource
+            .try_into_resource::<p3::Request>(&mut receiver)
+            .unwrap();
+        let request = receiver.data_mut().table.delete(resource).unwrap();
+        let headers: http::HeaderMap = request.headers.into();
+        assert!(!headers.contains_key("openai-secret"));
+        assert_eq!(headers["x-safe"], "kept");
+    }
+
+    #[tokio::test]
+    async fn s525_failed_source_body_and_closed_completion_do_not_hang_receiver() {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        drop(sender);
+        assert!(matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), completed(receiver)).await,
+            Ok(Err(HttpError::HttpProtocolError))
+        ));
+
+        let mut relay = Relay::default();
+        let mut receiver = store();
+        let body = StreamBody::new(stream::iter([Err::<Frame<Bytes>, HttpError>(
+            HttpError::ConnectionTerminated,
+        )]))
+        .boxed_unsync();
+        let (sender, _done) = tokio::sync::oneshot::channel();
+        let response = http::Response::new(body);
+        let Val::Resource(resource) = relay
+            .lower_value(
+                &mut receiver,
+                "receiver",
+                Wire::HttpResponse(response, sender),
+            )
+            .unwrap()
+        else {
+            panic!("moved response is a resource")
+        };
+        let resource = resource
+            .try_into_resource::<p3::Response>(&mut receiver)
+            .unwrap();
+        let response = receiver.data_mut().table.delete(resource).unwrap();
+        let response = response.into_http(&mut receiver, async { Ok(()) }).unwrap();
+        assert!(matches!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                response.into_body().collect()
+            )
+            .await,
+            Ok(Err(HttpError::ConnectionTerminated))
+        ));
     }
 
     #[test]

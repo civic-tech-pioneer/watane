@@ -589,9 +589,17 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `no_function`. A third mod that receives an object through another interface has no
    separate comparison of its view of the maker's methods; Wasmtime's dynamic resource
    checks still apply.
-   The host admits a host resource only as the owned Ok of a provider export's
+   An owned `wasi:http/types@0.3` request or response moves between stores as
+   a `wasi:http` host resource, including inside a wrapper. The sender's
+   table entry is removed; the receiver gets a new entry. The source store
+   pumps a streamed body while the receiving store reads it. Conversion into
+   the receiving store applies its forbidden-header filter and 2 MiB bound.
+   The sender's request options are discarded. The receiving mod may build a
+   new request with its own options; sending the moved request unchanged uses
+   default transport timeouts. Its network grant is checked at `send`.
+   Other host resources are admitted only as the owned Ok of a provider export's
    top-level `result<session,E>` (with no host resource in E). The host and pkg
-   refuse every other resource shape at link admission; the allowed hand-off
+   refuse every other host resource shape at link admission; the allowed hand-off
    still gets its move and ownership checks.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
@@ -605,8 +613,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the host cannot re-pipe a wrapped result. A nested-call parameter with a
    future or stream at any depth is refused for the same cross-store reason.
    Inside one mod's store any payload is fine.
-   A pipe carries no host resource: pkg and the host refuse such a linked
-   signature at admission (19.1). A `session` can move once only as
+   A pipe carries no host resource except the body inside a moved HTTP request
+   or response: pkg and the host refuse other such linked signatures at
+   admission (19.1). A `session` can move once only as
    a provider's top-level `result<session,E>` Ok. A `toolset` never crosses a
    link. A linked function that carries a mod-defined object cannot also carry
    a future, stream or error context: pkg and the host refuse it at admission.
@@ -644,8 +653,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    arrives in a nested `CallWire` result after its caller's store has ended,
    the missing `discard_wire` leaves it in the maker until the maker's store restarts.
    A posted teardown drop during a borrow method on the same object can fail
-   `resource_drop_concurrent`; its error is ignored, so that object may also
-   leak. The borrow-method race needs a probe in S525.
+   `resource_drop_concurrent`; its error is ignored, so that object may leak
+   until the maker store restarts. In Wasmtime 51.0.1, the queued drop task
+   returns `Ok(())` even if `resource_drop_impl` returns an error, and the
+   caller receives that error through a oneshot. This does not poison the
+   maker's store. This is an accepted leak on holder teardown.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
    wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store

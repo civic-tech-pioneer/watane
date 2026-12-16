@@ -351,6 +351,9 @@ the errors are in `host/TECHNICAL.md` 19.
     it out of the sender's table, converts it, and puts it into the receiver's; its body becomes
     a pipe between the two stores, so both must keep running while it flows. A send is checked
     against the network grant of the mod that sends it, not of the mod that built the request.
+    The receiving store applies its forbidden-header filter and 2 MiB body bound at handoff.
+    Request options from the constructing store do not move. The receiving mod
+    may build a new request with its own options or use default timeouts.
   - A `toolset` still never crosses, and a `session` keeps its one hand-off. Objects end at a
     restart: a durable workflow cannot store one. A typed stream between mods waits for a
     Wasmtime version with a generic reader (section 9).

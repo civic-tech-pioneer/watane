@@ -508,6 +508,133 @@ fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
 }
 
 #[test]
+#[ignore = "slow: S525 two guest stores and TLS body exchange"]
+fn s525_moved_request_sends_under_gateway_grant_and_returns_two_mib() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![
+            watane_host::Source::Folder(fixture("s525-gateway")),
+            watane_host::Source::Folder(fixture("s525-client")),
+        ])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head(
+            "200 OK",
+            &[("content-length", "2097152"), ("x-saw-gateway", "b")],
+        )
+        .await;
+        for i in 0..256 {
+            assert!(conn.write(&vec![i as u8; 8192]).await);
+        }
+        conn.finish().await;
+    });
+    assert_eq!(
+        rig.call(Caller::Page, "s525-client", "api.direct", json!(null)),
+        json!("denied"),
+        "A has no grant to B's upstream"
+    );
+    assert_eq!(
+        rig.call(Caller::Page, "s525-client", "api.run", json!(null)),
+        json!("ok:2097152")
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].target, "/echo");
+    assert_eq!(requests[0].body.len(), 2 << 20);
+    assert_eq!(requests[0].header("x-from"), ["a"]);
+    assert_eq!(requests[0].header("x-gateway"), ["b"]);
+    for (i, chunk) in requests[0].body.chunks(8192).enumerate() {
+        assert!(chunk.iter().all(|byte| *byte == i as u8));
+    }
+}
+
+#[test]
+#[ignore = "slow: S525 disabled source during a streamed response"]
+fn s525_stopping_gateway_during_response_gives_client_an_error() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![
+            watane_host::Source::Folder(fixture("s525-gateway")),
+            watane_host::Source::Folder(fixture("s525-client")),
+        ])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let (partial_tx, partial_rx) = std::sync::mpsc::channel();
+    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
+    let resume = Arc::new(Mutex::new(Some(resume_rx)));
+    rig.serve("api.openai.com", move |mut conn| {
+        let partial_tx = partial_tx.clone();
+        let resume = Arc::clone(&resume);
+        async move {
+            conn.head(
+                "200 OK",
+                &[("content-length", "2097152"), ("x-saw-gateway", "b")],
+            )
+            .await;
+            conn.write(&vec![0; 8192]).await;
+            partial_tx.send(()).unwrap();
+            let wait = resume.lock().unwrap().take().unwrap();
+            let _ = wait.await;
+            conn.finish().await;
+        }
+    });
+    let calling = Arc::clone(rig.host());
+    let call = std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                calling.call_async(
+                    Caller::Page,
+                    local("s525-client"),
+                    "api.run".into(),
+                    json!(null),
+                ),
+            )
+            .await
+        })
+    });
+    partial_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    let disabling = Arc::clone(rig.host());
+    let (disabled_tx, disabled_rx) = std::sync::mpsc::channel();
+    let disable = std::thread::spawn(move || {
+        disabled_tx
+            .send(disabling.disable(&local("s525-gateway")))
+            .unwrap();
+    });
+    disabled_rx
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap()
+        .unwrap();
+    disable.join().unwrap();
+    let _ = resume_tx.send(());
+    let result = call
+        .join()
+        .unwrap()
+        .expect("client call hung after gateway stopped");
+    match result {
+        Ok(value) => assert!(
+            value
+                .as_str()
+                .is_some_and(|text| text.starts_with("response:")),
+            "expected body error, got {value}"
+        ),
+        Err(error) => assert!(
+            !error.to_string().is_empty(),
+            "expected a reported call error"
+        ),
+    }
+}
+
+#[test]
 fn s491_direct_credential_headers_reach_named_grant_only_without_leaking_value() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let plan = rig

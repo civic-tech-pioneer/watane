@@ -505,7 +505,9 @@ This list includes imported and exported linked interfaces. A linked function th
 mod-defined object anywhere in its signature carries no future or stream; pkg refuses it with
 `<interface>.<function>: an object link holds no future or stream`.
 The host excludes functions that
-carry resources from its page-callable list (host 6.9). A host resource may cross a mod link only as the owned `session`
+carry resources from its page-callable list (host 6.9). An owned `wasi:http/types@0.3` `request`
+or `response` may cross a mod link in a parameter or result, including a wrapper; a borrowed
+HTTP resource cannot cross. Other host resources may cross a mod link only as the owned `session`
 in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
 import. Type aliases of that session, including a re-export through `claude-code`, keep the
 defining `claude-session` type. Any host resource in a parameter, an Err arm, or a wrapper such
