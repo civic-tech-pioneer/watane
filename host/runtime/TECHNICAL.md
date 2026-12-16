@@ -604,6 +604,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    table entry is removed; the receiver gets a new entry. The source store
    pumps a streamed body while the receiving store reads it. Conversion into
    the receiving store applies its forbidden-header filter and 2 MiB bound.
+   While a moved body is in flight, disabling the source mod or ending its store makes the reader get
+   `connection-terminated` even if the source already closed its writer; data not yet read is lost.
    The sender's request options are discarded. The receiving mod may build a
    new request with its own options; sending the moved request unchanged uses
    default transport timeouts. Its network grant is checked at `send`.

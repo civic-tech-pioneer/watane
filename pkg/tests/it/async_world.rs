@@ -95,6 +95,17 @@ world asyncmod {{ import wasi:http/types@0.3.0; export api; }}"
     read_http(&world("request")).unwrap();
     read_http(&world("option<request>")).unwrap();
     read_http(&world("list<request>")).unwrap();
+    let alongside_stream = "package mods:asyncmod@0.1.0;
+interface api { use wasi:http/types@0.3.0.{request, response};
+  forward: async func(req: request, body: stream<u8>) -> result<response, string>; }
+world asyncmod { import wasi:http/types@0.3.0; export api; }";
+    let Err(ModError::Invalid(violations)) = read_http(alongside_stream) else {
+        panic!("an HTTP request next to a stream must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message == "api.forward: a resource link holds no future or stream"
+    }));
     let Err(ModError::Invalid(violations)) = read_http(&world("borrow<request>")) else {
         panic!("a borrowed request must be refused")
     };

@@ -459,6 +459,7 @@ domain-safety preflight, regardless of the participant's list.
 
 Not protected:
 - Host-side header bytes of a moved wasi:http resource are not charged to the inbound allowance (the sender holds them under its own handle budget).
+- A teardown can race a moved body's final poll, so a cut-off body may appear complete when stop arrives between the final stop check and a clean EOF.
 - Where authority goes once an object is handed out: the plan shows the grants between mods,
   not which objects will pass between them at run time. The design guide (F-MAKE-7), the agent
   check (F-MAKE-8) and people's own evaluations (V6) cover it.

@@ -554,12 +554,6 @@ fn s525_moved_request_sends_under_gateway_grant_and_returns_two_mib() {
 }
 
 #[test]
-#[ignore = "slow: S525 disabled source while its store pumps a response"]
-fn s525_stopping_gateway_during_response_gives_client_an_error() {
-    regress_s525_stopping_gateway_that_pumps_its_own_body_gives_client_an_error();
-}
-
-#[test]
 fn s491_direct_credential_headers_reach_named_grant_only_without_leaking_value() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let plan = rig

@@ -27,9 +27,15 @@ async fn completed(rx: tokio::sync::oneshot::Receiver<HttpCompletion>) -> Result
 /// source lifetime attached to the HTTP body even if trailers resolved first.
 struct SourceBody {
     inner: Pin<Box<WasiBody>>,
-    interrupt: tokio::sync::watch::Receiver<bool>,
-    store: tokio::sync::watch::Receiver<bool>,
+    stop: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
     ended: bool,
+}
+
+async fn wait_for_stop(mut signal: tokio::sync::watch::Receiver<bool>) {
+    if signal.wait_for(|stopped| *stopped).await.is_err() {
+        // A dropped sender without a stop notification is not a stop.
+        std::future::pending::<()>().await;
+    }
 }
 
 impl Body for SourceBody {
@@ -43,26 +49,19 @@ impl Body for SourceBody {
         if self.ended {
             return Poll::Ready(None);
         }
-        if *self.interrupt.borrow() || *self.store.borrow() {
-            self.ended = true;
-            return Poll::Ready(Some(Err(HttpError::ConnectionTerminated)));
-        }
-        // Register both wakers before polling the stream, so teardown wins
-        // even if dropping a guest writer would otherwise look like EOF.
-        {
-            let mut changed = Box::pin(self.interrupt.changed());
-            let _ = changed.as_mut().poll(cx);
-        }
-        {
-            let mut changed = Box::pin(self.store.changed());
-            let _ = changed.as_mut().poll(cx);
-        }
-        if *self.interrupt.borrow() || *self.store.borrow() {
+        // This future remains registered while the inner body is pending.
+        if self.stop.as_mut().poll(cx).is_ready() {
             self.ended = true;
             return Poll::Ready(Some(Err(HttpError::ConnectionTerminated)));
         }
         let frame = self.inner.as_mut().poll_frame(cx);
         if matches!(frame, Poll::Ready(None)) {
+            // Narrow the teardown race when an apparent EOF arrives just as
+            // the source store stops.
+            if self.stop.as_mut().poll(cx).is_ready() {
+                self.ended = true;
+                return Poll::Ready(Some(Err(HttpError::ConnectionTerminated)));
+            }
             self.ended = true;
         }
         frame
@@ -77,10 +76,16 @@ impl Body for SourceBody {
 }
 
 fn source_body(body: WasiBody, store: &Ctx) -> WasiBody {
+    let interrupt = store.interrupt.signal.subscribe();
+    let store_stop = store.body_stop.subscribe();
     SourceBody {
         inner: Box::pin(body),
-        interrupt: store.interrupt.signal.subscribe(),
-        store: store.body_stop.subscribe(),
+        stop: Box::pin(async move {
+            tokio::select! {
+                _ = wait_for_stop(interrupt) => {},
+                _ = wait_for_stop(store_stop) => {},
+            }
+        }),
         ended: false,
     }
     .boxed_unsync()
@@ -855,6 +860,31 @@ mod tests {
             .await,
             Ok(Err(HttpError::ConnectionTerminated))
         ));
+    }
+
+    #[tokio::test]
+    async fn adv_s525_stopped_forwarder_wakes_idle_moved_body_reader() {
+        let mut relay = Relay::default();
+        let mut forwarder = store();
+        let upstream = stream::pending::<Result<Frame<Bytes>, HttpError>>();
+        let response = http::Response::new(StreamBody::new(upstream).boxed_unsync());
+        let (response, _) = p3::Response::from_http(&mut forwarder.data_mut().http_hooks, response);
+        let response = forwarder.data_mut().table.push(response).unwrap();
+        let response = ResourceAny::try_from_resource(response, &mut forwarder).unwrap();
+        let Wire::HttpResponse(response, _done) = relay
+            .lift_value(&mut forwarder, "forwarder", Val::Resource(response), &[])
+            .unwrap()
+        else {
+            panic!("moved response")
+        };
+        let reader = tokio::spawn(response.into_body().collect());
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        forwarder.data().body_stop.send_replace(true);
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(2), reader).await;
+        assert!(
+            matches!(outcome, Ok(Ok(Err(HttpError::ConnectionTerminated)))),
+            "reader was not woken after the forwarding store stopped"
+        );
     }
 
     #[test]
