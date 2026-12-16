@@ -413,7 +413,7 @@ item fails it). A contract test proves the HTTP fake: a contract test of a mod w
 `wasi:http/client` fake has body `["ab", "cd"]` and `"read-error":true`:
 the exact bytes, then the fake's error.
 
-The `scripted_host::*` tests cover 0.1.0 mods.
+The `scripted_host::*` tests cover current mods.
 
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.
