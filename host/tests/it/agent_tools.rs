@@ -344,6 +344,76 @@ impl Home {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s574_v2_toolset_requires_configuration_and_consent() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::default());
+    let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
+    let host = Host::open(
+        dir.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["toolbox", "tool"]
+                .iter()
+                .map(|name| watane_host::Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, watane_host::Requester::App).await.unwrap();
+
+    let absent = host
+        .call_async(
+            Caller::Page,
+            local("toolbox"),
+            "api.probe".into(),
+            json!({"toolsets": []}),
+        )
+        .await
+        .unwrap();
+    assert!(absent.as_str().unwrap().contains("NotGranted"), "{absent:?}");
+    assert!(app.asked.lock().unwrap().is_empty());
+
+    host.set_toolset(
+        &ToolsetName::parse("t").unwrap(),
+        vec!["tool:api".into()],
+    )
+    .unwrap();
+    let caller = Arc::clone(&host);
+    let pending = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox"),
+                "api.probe".into(),
+                json!({"toolsets": ["t"]}),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while app.asked.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
+    app.held.lock().unwrap()[0]
+        .take()
+        .unwrap()
+        .send(ConsentAnswer::Granted)
+        .unwrap();
+    let ready = tokio::time::timeout(Duration::from_secs(20), pending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(ready.as_str().unwrap().contains("tool_api_hello"), "{ready:?}");
+}
+
 #[test]
 #[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s448_borrowed_authority_refuses_v2_toolset_open() {
