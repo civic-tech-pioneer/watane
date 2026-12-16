@@ -367,15 +367,18 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         .await
         .unwrap();
 
-    let absent = host
-        .call_async(
+    let absent = tokio::time::timeout(
+        Duration::from_secs(8),
+        host.call_async(
             Caller::Page,
             local("toolbox"),
             "api.probe".into(),
             json!({"toolsets": []}),
-        )
-        .await
-        .unwrap();
+        ),
+    )
+    .await
+    .expect("absent toolset reply")
+    .unwrap();
     assert!(
         absent.as_str().unwrap().contains("NotGranted"),
         "{absent:?}"
@@ -418,40 +421,49 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
         "{ready:?}"
     );
 
-    let unknown = host
-        .call_async(
+    let unknown = tokio::time::timeout(
+        Duration::from_secs(8),
+        host.call_async(
             Caller::Page,
             local("toolbox"),
             "api.call".into(),
             json!({"toolsets": ["t"], "key": "bad", "tool": "not_a_tool", "args": "{}"}),
-        )
-        .await
-        .unwrap();
+        ),
+    )
+    .await
+    .expect("unknown tool reply")
+    .unwrap();
     assert!(
         unknown.as_str().unwrap().contains("UnknownTool"),
         "{unknown:?}"
     );
 
-    let called = host
-        .call_async(
+    let called = tokio::time::timeout(
+        Duration::from_secs(8),
+        host.call_async(
             Caller::Page,
             local("toolbox"),
             "api.call".into(),
             json!({"toolsets": ["t"], "key": "hello", "tool": "tool_api_hello", "args": "{\"name\":\"Ada\"}"}),
-        )
+        ),
+    )
         .await
+        .expect("allowed tool reply")
         .unwrap();
     assert!(called.as_str().unwrap().contains("Ada"), "{called:?}");
 
-    let relayed = host
-        .call_async(
+    let relayed = tokio::time::timeout(
+        Duration::from_secs(8),
+        host.call_async(
             Caller::Page,
             local("toolbox-front"),
             "api.probe".into(),
             json!({"toolsets": ["t"]}),
-        )
-        .await
-        .unwrap();
+        ),
+    )
+    .await
+    .expect("relayed toolset reply")
+    .unwrap();
     assert!(
         relayed.as_str().unwrap().contains("NotGranted"),
         "{relayed:?}"
