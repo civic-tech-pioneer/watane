@@ -574,9 +574,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    A commit made after the root call returned starts its own delivery
    drain off the guest actor thread. The finished call's job remains the
    ordering context, with the emitter's usual delivery order (9.2). A later
-   call may observe that the guest task group has finished before this commit;
-   the host keeps that group's frame until its return commit completes. If the
-   frame is nevertheless absent, this call fails with `internal` without ending
+   call may observe that the guest task group has finished before this commit.
+   Wasmtime can reuse a finished group's ID for another call; the host keeps
+   the old frame under its own call identity until its return commit completes.
+   Only the current owner of a group ID supplies that group's imports. If the
+   call's frame is nevertheless absent, it fails with `internal` without ending
    the instance or another call.
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
