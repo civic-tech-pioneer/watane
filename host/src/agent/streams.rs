@@ -449,25 +449,6 @@ impl Hub {
         let mut inner = self.lock();
         let hops = host.limits.hops;
         match effect {
-            Effect::Open {
-                id,
-                consumer,
-                producer,
-                origin,
-                origin_gen,
-                via,
-                ..
-            } => {
-                inner.create(
-                    id.clone(),
-                    consumer,
-                    (Producer::Mod(producer), (origin, origin_gen), via),
-                    false,
-                );
-                if !valid {
-                    inner.end(&id, json!("gone"), false);
-                }
-            }
             Effect::Push {
                 id, body, hop, by, ..
             } => {

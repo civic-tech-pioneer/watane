@@ -37,19 +37,6 @@ pub(crate) struct ModRef {
 /// A request or stream effect of a call, applied after the whole chain succeeded and committed (19.6).
 #[derive(Clone, Debug)]
 pub(crate) enum Effect {
-    Open {
-        id: String,
-        consumer: Consumer,
-        producer: ModRef,
-        origin: String,
-        origin_gen: Option<u64>,
-        /// The consumer's `Call` link interface that `open` ran through (19.2, Ends).
-        via: Option<watane_pkg::InterfaceName>,
-        /// The install generations of the producer and of a mod consumer at the call: at apply
-        /// a side updated, removed or reinstalled since ends the stream `gone` (19.2, Ends).
-        producer_gen: Option<u64>,
-        consumer_gen: Option<u64>,
-    },
     Push {
         id: String,
         body: Vec<u8>,
@@ -149,7 +136,6 @@ impl Effect {
     /// The key of the consumer's 32-streams limit, for an effect that opens a stream.
     fn consumer_key(&self) -> Option<String> {
         match self {
-            Self::Open { consumer, .. } => consumer.key(),
             Self::ClaudeStart { consumer, .. } => Consumer::Mod(consumer.clone()).key(),
             Self::AccessStart { owner, .. } => Consumer::Mod(owner.clone()).key(),
             _ => None,
@@ -182,10 +168,6 @@ fn timer_now(_inv: &Invocation) -> u64 {
 pub(crate) fn records(log: &[Effect]) -> Vec<RequestRecord> {
     log.iter()
         .filter_map(|e| match e {
-            Effect::Open { .. } => Some(RequestRecord {
-                function: "streams.open".into(),
-                args: json!({}),
-            }),
             Effect::TimerAfter { id, delay_ms, .. } => Some(RequestRecord {
                 function: "timers.after".into(),
                 args: json!({"id": id, "delay-ms": delay_ms}),
@@ -271,14 +253,6 @@ impl Invocation {
     }
     fn view_of(&self, log: &[Effect], id: &str, closing: bool) -> Option<View> {
         let mut view = log.iter().find_map(|e| match e {
-            Effect::Open {
-                id: i, consumer, ..
-            } if i == id => Some(View {
-                consumer: consumer.clone().into(),
-                handed_off: false,
-                handoffs: 0,
-                in_chain: true,
-            }),
             // A Claude stream opened in this chain
             // (19.2, Commit).
             Effect::ClaudeStart {
@@ -563,38 +537,6 @@ impl Host {
                     .timers
                     .arm(crate::state::timer_key(&owner.identity, &id), due),
                 Effect::TimerCancel { .. } => {}
-                Effect::Open {
-                    ref producer,
-                    ref consumer,
-                    ref origin,
-                    origin_gen,
-                    ref via,
-                    producer_gen,
-                    consumer_gen,
-                    ..
-                } => {
-                    // The checks of the call are made again where the effect lands, under the
-                    // catalog lock that a catalog change takes too (19.6, At apply).
-                    let catalog = self
-                        .catalog
-                        .lock()
-                        .expect("lock poisoned: another thread panicked while holding it");
-                    let live = |local: Option<&LocalName>, identity: &str, pkg: Option<u64>| {
-                        live_mod(&catalog, local, identity, pkg)
-                    };
-                    let valid = live(Some(&producer.local), &producer.identity, producer_gen)
-                        && live(None, origin, origin_gen)
-                        && match consumer {
-                            Consumer::Mod(c) => {
-                                live(Some(&c.local), &c.identity, consumer_gen)
-                                    && via.as_ref().is_none_or(|via| {
-                                        via_holds(&catalog, c, &producer.local, via)
-                                    })
-                            }
-                            _ => true,
-                        };
-                    self.hub.apply(self, effect, valid);
-                }
                 Effect::HandOff { ref to, to_gen, .. } => {
                     // The new consumer must still be the install that was called (19.6, At apply).
                     let catalog = self
