@@ -250,7 +250,13 @@ pub(crate) fn call_as(
     let function = function.to_owned();
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || host.call(&caller, &target, &function, args))
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(host.call_async(caller, target, function, args))
+        })
         .unwrap()
         .join()
         .unwrap()
