@@ -1363,7 +1363,7 @@ mod tests {
     }
 
     #[test]
-    fn s449_async_linker_does_not_link_legacy_agent_import() {
+    fn s574_linker_does_not_link_legacy_agent_import() {
         let engine = super::engine().unwrap();
         let component = wasmtime::component::Component::new(
             &engine,
@@ -1376,10 +1376,10 @@ mod tests {
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/counter");
         let m = watane_pkg::Mod::read(&fixture).unwrap();
-        let sync = super::linker::linker(&engine, &component, &m, false).unwrap();
-        let _pre = sync.instantiate_pre(&component).unwrap();
-        let async_linker = super::linker::linker(&engine, &component, &m, true).unwrap();
-        assert!(async_linker.instantiate_pre(&component).is_err());
+        for async_model in [false, true] {
+            let linker = super::linker::linker(&engine, &component, &m, async_model).unwrap();
+            assert!(linker.instantiate_pre(&component).is_err());
+        }
     }
 
     #[test]
