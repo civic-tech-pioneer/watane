@@ -3,9 +3,11 @@
 wit_bindgen::generate!({ path: "../../mods/toolbox/wit", world: "toolbox", generate_all });
 
 struct Toolbox;
+static ATTEMPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl exports::mods::toolbox::api::Guest for Toolbox {
     async fn probe(toolsets: Vec<String>) -> String {
+        ATTEMPTED.store(true, std::sync::atomic::Ordering::SeqCst);
         let opening = match watane::host::agent_tools::open(&toolsets) {
             Ok(opening) => opening,
             Err(error) => return format!("open:{error:?}"),
@@ -25,6 +27,10 @@ impl exports::mods::toolbox::api::Guest for Toolbox {
             Ok(toolset) => format!("call:{:?}", toolset.call(key, tool, args).await),
             Err(error) => format!("ready:{error:?}"),
         }
+    }
+
+    fn attempted() -> bool {
+        ATTEMPTED.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
