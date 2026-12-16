@@ -1,5 +1,5 @@
 package mods:relay@0.1.0;
-interface api { after: func(id: string, ms: u64) -> result<_, string>; cancel-timer: func(id: string); after-then-fail: func(id: string, ms: u64); fired: func() -> list<string>; who: func() -> string; firing-origin: func() -> option<string>; firing-context: func() -> list<string>; }
+interface api { after: async func(id: string, ms: u64) -> result<_, string>; cancel-timer: async func(id: string); after-then-fail: async func(id: string, ms: u64); fired: async func() -> list<string>; who: async func() -> string; firing-origin: async func() -> option<string>; firing-context: async func() -> list<string>; }
 world relay {
   import watane:host/state@0.2.0;
   import watane:host/caller@0.2.0;

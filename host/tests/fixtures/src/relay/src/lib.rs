@@ -20,7 +20,7 @@ fn add_line(key: &str, line: String) {
 }
 
 impl exports::mods::relay::api::Guest for Guest {
-    fn after(id: String, ms: u64) -> Result<(), String> {
+    async fn after(id: String, ms: u64) -> Result<(), String> {
         watane::host::timers::after(&id, ms).map_err(|e| match e {
             watane::host::timers::TimerError::TooMany => "too-many".into(),
             watane::host::timers::TimerError::BadId => "bad-id".into(),
@@ -29,28 +29,28 @@ impl exports::mods::relay::api::Guest for Guest {
         })
     }
 
-    fn cancel_timer(id: String) {
+    async fn cancel_timer(id: String) {
         watane::host::timers::cancel(&id).expect("timer cancel");
     }
 
-    fn after_then_fail(id: String, ms: u64) {
+    async fn after_then_fail(id: String, ms: u64) {
         let _ = watane::host::timers::after(&id, ms);
         panic!("failed after");
     }
 
-    fn fired() -> Vec<String> {
+    async fn fired() -> Vec<String> {
         lines("fired")
     }
 
-    fn who() -> String {
+    async fn who() -> String {
         watane::host::caller::identity().expect("caller identity")
     }
 
-    fn firing_origin() -> Option<String> {
+    async fn firing_origin() -> Option<String> {
         watane::host::timers::firing_origin().expect("firing origin")
     }
 
-    fn firing_context() -> Vec<String> {
+    async fn firing_context() -> Vec<String> {
         lines("firing-context")
     }
 }
@@ -59,7 +59,7 @@ impl exports::watane::host::timer_sink::Guest for Guest {
     async fn fired(id: String) {
         if id == "origin-probe" {
             let origin = watane::host::timers::firing_origin().expect("firing origin");
-            let nested = mods::latch::api::firing_origin();
+            let nested = mods::latch::api::firing_origin().await;
             let caller = watane::host::caller::identity().expect("caller identity");
             add_line("firing-context", format!("{origin:?} {nested:?} {caller}"));
         }

@@ -1,5 +1,5 @@
 package mods:advo-front@0.1.0;
-interface api { try-after-then-sleep: func(id: string, ms: u64, sleep: u64) -> string; }
+interface api { try-after-then-sleep: async func(id: string, ms: u64, sleep: u64) -> string; }
 world advo-front {
   import watane:host/state@0.2.0;
   import mods:advo/api@0.1.0;
