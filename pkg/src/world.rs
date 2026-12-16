@@ -1127,12 +1127,7 @@ pub(crate) fn read(
                 }
                 continue;
             }
-            if !import
-                && matches!(
-                    text.as_str(),
-                    "watane:host/timer-sink@0.2.0"
-                )
-            {
+            if !import && matches!(text.as_str(), "watane:host/timer-sink@0.2.0") {
                 world.host_exports.push(interface);
                 continue;
             }
@@ -1155,9 +1150,7 @@ pub(crate) fn read(
                             identity_sign = Some(text.clone());
                             true
                         }
-                        "watane:host/agent-access@0.2.0" => {
-                            slug.as_str() == "agent"
-                        }
+                        "watane:host/agent-access@0.2.0" => slug.as_str() == "agent",
                         "watane:host/caller@0.2.0"
                         | "watane:host/claude-types@0.2.0"
                         | "watane:host/claude-code@0.2.0"

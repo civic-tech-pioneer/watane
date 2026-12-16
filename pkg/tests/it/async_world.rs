@@ -64,10 +64,14 @@ fn s574_legacy_host_import_and_export_name_the_move() {
         let Err(ModError::Invalid(violations)) = read_with_host(&world, Some(host), None) else {
             panic!("legacy host interface must be refused")
         };
-        assert!(violations.iter().any(|v| {
-            v.rule == rule
-                && v.message == "watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"
-        }), "{violations:?}");
+        assert!(
+            violations.iter().any(|v| {
+                v.rule == rule
+                    && v.message
+                        == "watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"
+            }),
+            "{violations:?}"
+        );
     }
 }
 
@@ -406,13 +410,21 @@ fn s574_legacy_agent_imports_are_refused_in_every_world() {
         let legacy = format!(
             "package mods:asyncmod@0.1.0; interface api {{ run: func(); }} world asyncmod {{ import watane:host/{name}@0.1.0; export api; }}"
         );
-        for world in [legacy.clone(), legacy.replace("run: func()", "run: async func()")] {
+        for world in [
+            legacy.clone(),
+            legacy.replace("run: func()", "run: async func()"),
+        ] {
             let Err(ModError::Invalid(v)) = read_with_host(&world, Some(&host), None) else {
                 panic!("expected a refusal for {name}")
             };
-            assert!(v.iter().any(|v| v.rule == Rule::Import
-                && v.message == format!("watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0")),
-                "{name}: {v:?}");
+            assert!(
+                v.iter().any(|v| v.rule == Rule::Import
+                    && v.message
+                        == format!(
+                            "watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                        )),
+                "{name}: {v:?}"
+            );
         }
     }
 }
@@ -427,8 +439,14 @@ fn s574_legacy_host_sink_exports_are_refused() {
         let Err(ModError::Invalid(v)) = read_with_host(&main, Some(&host), None) else {
             panic!("expected a refusal for {sink}")
         };
-        assert!(v.iter().any(|v| v.rule == Rule::Export
-            && v.message == format!("watane:host/{sink}@0.1.0 is not accepted; move to watane:host@0.2.0")), "{sink}: {v:?}");
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Export
+                && v.message
+                    == format!(
+                        "watane:host/{sink}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                    )),
+            "{sink}: {v:?}"
+        );
     }
 }
 
@@ -444,7 +462,11 @@ world asyncmod { import watane:host/state@0.1.0; import watane:host/caller@0.1.0
         panic!("expected legacy host imports to be refused")
     };
     for name in ["state", "caller"] {
-        assert!(v.iter().any(|v| v.message == format!("watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0")), "{v:?}");
+        assert!(
+            v.iter().any(|v| v.message
+                == format!("watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0")),
+            "{v:?}"
+        );
     }
 }
 

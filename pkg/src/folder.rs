@@ -618,9 +618,7 @@ impl Mod {
             }
         }
         if let (Some(meta), Some(deps), Some(contract)) = (&meta, &deps, &contract) {
-            if meta.env_prefix.is_some()
-                != contract.imports.contains("watane:host/env@0.2.0")
-            {
+            if meta.env_prefix.is_some() != contract.imports.contains("watane:host/env@0.2.0") {
                 add(
                     &mut violations,
                     Rule::ModToml,
@@ -816,27 +814,45 @@ impl Mod {
         if w.manage {
             grants.push(Grant::Manage);
         }
-        if self.contract.imports.contains("watane:host/claude-code@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/claude-code@0.2.0")
         {
             grants.push(Grant::ClaudeCode);
         }
-        if self.contract.imports.contains("watane:host/claude-code-shell@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/claude-code-shell@0.2.0")
         {
             grants.push(Grant::ClaudeCodeShell);
         }
-        if self.contract.imports.contains("watane:host/followed-keys@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/followed-keys@0.2.0")
         {
             grants.push(Grant::FollowedKeys);
         }
-        if self.contract.imports.contains("watane:host/identity-sign@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/identity-sign@0.2.0")
         {
             grants.push(Grant::IdentitySign);
         }
-        if self.contract.imports.contains("watane:host/picked-folder@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/picked-folder@0.2.0")
         {
             grants.push(Grant::PickedFolder);
         }
-        if self.contract.imports.contains("watane:host/followed-read@0.2.0")
+        if self
+            .contract
+            .imports
+            .contains("watane:host/followed-read@0.2.0")
         {
             grants.push(Grant::FollowedRead);
         }

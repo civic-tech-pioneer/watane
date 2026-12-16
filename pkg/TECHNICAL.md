@@ -161,7 +161,7 @@ release = "<ReleaseRef>"               # the release this mod was made from
 
 `optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; a workflow Call uses `call watane:workflow/workflow`. It deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
-`[env]` is present exactly when `watane:host/env@0.1.0` is imported. Its sole key is `prefix`: `[A-Z][A-Z0-9_]{2,}_`, at most 64 bytes. Refuse every prefix beginning `WATANE_` except `WATANE_VAULT_` itself or a prefix beneath that fixed subtree. Outside it, refuse a prefix that begins a protected exact name, or overlaps a protected family in either direction (host 6.15). `WATANE_DRIVER_`, `CLAUDE_CODE_`, `GITHUB_`, `GH_`, and `CARGO_` are refused; `WATANE_VAULT_` and `HOMEBREW_` are valid. `pkg::env::protected_name(name: &str) -> bool` and `pkg::env::prefix_overlaps_protected(prefix: &str) -> bool` own the shared exact-name and prefix-family registry; host and app call them, and a new host environment consumer updates them. An imported env without this table or a table without the import is rule `mod-toml`. `Mod::env_prefix() -> Option<&str>` exposes the checked value.
+`[env]` is present exactly when `watane:host/env@0.2.0` is imported. Its sole key is `prefix`: `[A-Z][A-Z0-9_]{2,}_`, at most 64 bytes. Refuse every prefix beginning `WATANE_` except `WATANE_VAULT_` itself or a prefix beneath that fixed subtree. Outside it, refuse a prefix that begins a protected exact name, or overlaps a protected family in either direction (host 6.15). `WATANE_DRIVER_`, `CLAUDE_CODE_`, `GITHUB_`, `GH_`, and `CARGO_` are refused; `WATANE_VAULT_` and `HOMEBREW_` are valid. `pkg::env::protected_name(name: &str) -> bool` and `pkg::env::prefix_overlaps_protected(prefix: &str) -> bool` own the shared exact-name and prefix-family registry; host and app call them, and a new host environment consumer updates them. An imported env without this table or a table without the import is rule `mod-toml`. `Mod::env_prefix() -> Option<&str>` exposes the checked value.
 
 `[request_scopes]` has at most 16 bytewise sorted, unique keys of the form `mods:<slug>/<interface>`, without an interface version, as for Call optional marks. Each key matches exactly one external Call import after removing its version; provider version bumps keep the key and scope. Values are 1..=4096 UTF-8 bytes. LF and TAB are allowed; other Unicode Cc and Cf, every Unicode Default_Ignorable_Code_Point, the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, and U+2028/U+2029 are refused using the 4.4 table. No other interpretation of scope text is made. Missing key means no scope; an empty value is invalid. `Mod::request_scopes() -> &BTreeMap<String, String>` exposes checked pairs.
 
@@ -304,7 +304,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
 | import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3) | an HTTP client; `send` reaches exact named grants or, under separately approved `HttpAny`, any HTTPS host passing host 6.8; needs named hosts or `any_host = true` (rule `http`) | one `Http { host }` per named host and `HttpAny` when requested |
 | import | other `wasi:*` | — | rule `import` |
-| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; 4.7). A 0.1.0 sync world uses the legacy void/list form. An async-model world uses the error-bearing form (4.7). | none |
+| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; 4.7). The async world uses the error-bearing form (4.7). | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
@@ -422,7 +422,7 @@ with wit-bindgen`. `check_component` traces each callable export through compone
 **Outlet ABI (C10).** A function of an own-package outlet or a
 subscription export may be async in a 0.2.0 world. The provider and subscriber
 use the same WIT interface, including its async ABI. Their parameters and payload
-contain no `future`, `stream` or resource. In a legacy 0.1.0 sync world an event returns
+contain no `future`, `stream` or resource. An event returns
 nothing and a collect returns `list<T>`. In an async-model world an event
 returns `result<_, watane:host/refusal@0.2.0.code>` and a collect returns
 `result<list<T>, watane:host/refusal@0.2.0.code>`. The outlet interface imports
@@ -462,7 +462,7 @@ component otherwise selects the async model.
 
 **Async outlet rule.** An async-model world may import its own
 `mods:*` event or collect outlet only in the error-bearing C10 form. The
-legacy form in that world is rule `import`; the admitted 0.1.0 synchronous
+legacy form in that world is rule `import`; the retired synchronous
 outlet remains available. If an undeclared compiled import selects the async
 model while WIT declares a legacy outlet, `check_component` refuses it under
 rule `component`: `` logic.wasm uses the async model with legacy outlet `<interface>` ``.
@@ -681,9 +681,8 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
    agrees with the declared WIT. A nested-call caller has no synchronous
    callable export (4.7, Nested calls in the async model). A decoded component
    whose imports or exports select the async model is refused with rule
-   `component` when its declared or decoded world carries a 0.1.0 agent
-   import or a 0.1.0 sink export, even when the async trigger is an undeclared
-   base WASI 0.3 import. The async-model trigger includes `wasi:http/*@0.3.x`.
+   `component` for any decoded 0.1.0 host import or export, including one
+   absent from the declared world. The async-model trigger includes `wasi:http/*@0.3.x`.
 
 ## 5. Grants, providers and the version rule
 
@@ -1129,7 +1128,7 @@ pub struct World {                                // each list sorted, no duplic
     pub subscriptions: Vec<InterfaceName>,
     pub host_exports: Vec<InterfaceName>,         // stream-sink, stream-producer, timer-sink (4.5)
     pub storage: bool,
-    pub http: bool,                               // imports 0.1.0 https-stream, 0.2.0 accounts or wasi:http@0.3
+    pub http: bool,                               // imports 0.2.0 accounts or wasi:http@0.3
     pub manage: bool,                             // imports watane:host/manage (4.5)
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1391,6 +1390,6 @@ Nothing at build time. These are the facts that the formats above rely on:
 | From | Need |
 |---|---|
 | `log` | `PublicKey` is 32 bytes (Ed25519), with `as_bytes(&self) -> &[u8; 32]` and a fallible constructor from `&[u8; 32]`; its text form is the `PublisherKey` text of section 3. An entry `kind` is a string, and a body of `MAX_RELEASE_BYTES` (32 KiB) fits. |
-| `host` | The canonical text of `watane:host@0.1.0` (spec §4) as a `pub const`, which `dev` copies to `wit/deps/watane-host/host.wit`. To install a package of another participant: `Entry` kind = `RELEASE_KIND`, `Release::decode(body)`, `release.package == package.id()`, `unpack`, `release.check(&m, &package)`. |
+| `host` | The canonical text of `watane:host@0.2.0` (spec §4) as a `pub const`, which `dev` copies to `wit/deps/watane-host/host.wit`. To install a package of another participant: `Entry` kind = `RELEASE_KIND`, `Release::decode(body)`, `release.package == package.id()`, `unpack`, `release.check(&m, &package)`. |
 | `dev` | The builder writes the component to `<mod>/logic.wasm`. The template follows 4.1–4.2 (no `slug` or `version` in `mod.toml`; package line `mods:<slug>@0.1.0`). `add <mod folder>` calls `add_provider(dir, &provider, None)`. |
 | `dist` | The body of a `release` entry is `Release::encode`. Publish refuses a second release of one slug and version in the own channel; when reading, the first release of a slug and version in a channel is the one that a `ReleaseRef` names. Fetch refuses more than `release.size` bytes, then compares `PackageId::of`. |
