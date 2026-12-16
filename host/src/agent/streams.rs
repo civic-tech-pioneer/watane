@@ -528,12 +528,10 @@ impl Hub {
             Effect::TimerAfter { .. }
             | Effect::TimerCancel { .. }
             | Effect::ClaudeStart { .. }
-            | Effect::HttpsStart { .. }
             | Effect::AccessStart { .. }
             | Effect::ClaudeWrite { .. }
             | Effect::AgentOpen { .. }
-            | Effect::AgentCall { .. }
-            | Effect::Fake { .. } => {}
+            | Effect::AgentCall { .. } => {}
         }
         drop(inner);
         self.cv.notify_all();
