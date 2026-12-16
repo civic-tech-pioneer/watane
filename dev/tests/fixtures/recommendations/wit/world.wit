@@ -1,8 +1,8 @@
 package mods:recommendations@0.1.0;
-interface api { all: func() -> list<string>; %list: func() -> list<string>; received: func() -> list<string>; }
-interface changes { received: func(title: string); }
+interface api { all: async func() -> list<string>; %list: async func() -> list<string>; received: async func() -> list<string>; }
+interface changes { use watane:host/refusal@0.2.0.{code}; received: async func(title: string) -> result<_, code>; }
 world recommendations {
-    import watane:host/state@0.1.0;
+    import watane:host/state@0.2.0;
     import mods:reading-list/books@0.1.0;
     import changes;
     export mods:reading-list/events@0.1.0;
