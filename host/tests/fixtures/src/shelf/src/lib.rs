@@ -2,7 +2,7 @@ wit_bindgen::generate!({ path: "../../mods/shelf/wit", world: "shelf", generate_
 struct Guest;
 impl exports::mods::shelf::items::Guest for Guest {
     fn all() -> Vec<String> {
-        watane::host::state::get("items")
+        watane::host::state::get("items").expect("state get")
             .map(|v| {
                 String::from_utf8(v)
                     .unwrap()
@@ -15,15 +15,15 @@ impl exports::mods::shelf::items::Guest for Guest {
     fn add(title: String) {
         let mut titles = Self::all();
         titles.push(title.clone());
-        watane::host::state::put("items", titles.join("\n").as_bytes());
-        mods::shelf::events::added(&title);
+        watane::host::state::put("items", titles.join("\n").as_bytes()).expect("state put");
+        mods::shelf::events::added(&title).expect("event delivery");
     }
     fn add_then_fail(title: String) {
         Self::add(title);
         panic!("failed add");
     }
     fn who() -> String {
-        watane::host::caller::who()
+        watane::host::caller::who().expect("caller who")
     }
 }
 export!(Guest);
