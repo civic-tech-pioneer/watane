@@ -308,7 +308,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `test.unit_limit` | 1 | a unit test binary passed the time or memory limit | `unit tests stopped at <test> after <n> s` / `... used more than 512 MiB` | — |
 | `test.contract_file` | 1 | a test file does not parse or has a wrong field | serde's text, or the field | `See the contract test form in AGENTS.md` |
 | `test.contract` | 1 | each failed contract step | `<file> step <n> (<call>): expected <x>, got <y>` | — |
-| `test.state_await_write` | warning | contract handler writes a key read before an awaited package call | `<handler> reads state key \`<key>\` before awaiting \`<call>\` and writes it afterward` | `Commit state before awaiting \`<call>\`, or commit, then read \`<key>\` again after it`; for an overlaid key: `Commit state before awaiting \`<call>\`` |
+| `test.state_await_write` | warning | contract handler writes a key read before an awaited package call | `<handler> reads state key \`<key>\` before awaiting \`<call>\` and writes it afterward` | `Write \`<key>\` and commit before awaiting \`<call>\`, or commit, then read \`<key>\` again after it`; for an overlaid key: `Write \`<key>\` and commit before awaiting \`<call>\`` |
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
@@ -507,7 +507,8 @@ so doctor can suggest serving the same mod.
 contracts so both failures reach the agent.
 Contract steps also produce warning-class `test.state_await_write` when a
 handler writes a state key read before a faked awaited package call; the warning
-names the handler, key and call and offers commit-before-call or commit-then-read fixes.
+names the handler, key and call and offers commit-before-call or commit-then-read fixes
+(only write-and-commit before the call for a key already written before it).
 When `.watane-dev.json` records local providers, `test` runs each source-backed
 provider's full test (check, build, unit tests and contracts) once, uses existing
 prebuilt components where there is no source, and uses the public host plan to check the current

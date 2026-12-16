@@ -514,6 +514,7 @@ impl State {
             read: None,
             reads: BTreeMap::new(),
             stale_reads: BTreeMap::new(),
+            reported_keys: BTreeSet::new(),
             await_warnings: self
                 .await_warnings
                 .lock()
@@ -591,6 +592,7 @@ pub(crate) struct Transaction {
     /// silently replace a value computed from an older read (TECHNICAL 7).
     reads: BTreeMap<String, Option<Vec<u8>>>,
     stale_reads: BTreeMap<String, (String, bool)>,
+    reported_keys: BTreeSet<String>,
     await_warnings: Option<Arc<Mutex<Vec<crate::harness::StateAwaitWarning>>>>,
     overlay: BTreeMap<String, Option<Vec<u8>>>,
     limits: Limits,
@@ -612,6 +614,7 @@ impl Transaction {
             read: None,
             reads: BTreeMap::new(),
             stale_reads: BTreeMap::new(),
+            reported_keys: BTreeSet::new(),
             await_warnings: self.await_warnings.clone(),
             overlay: BTreeMap::new(),
             limits: self.limits.clone(),
@@ -664,18 +667,7 @@ impl Transaction {
                 "state put exceeds key, value or call write size limit",
             ));
         }
-        if let Some((awaited_call, commit_only)) = self.stale_reads.remove(&key)
-            && let Some(warnings) = &self.await_warnings
-        {
-            warnings
-                .lock()
-                .expect("await warnings lock")
-                .push(crate::harness::StateAwaitWarning {
-                    key: key.clone(),
-                    awaited_call,
-                    commit_only,
-                });
-        }
+        self.observe_write(&key);
         self.written = total;
         self.stats
             .bytes_written
@@ -687,6 +679,9 @@ impl Transaction {
     pub(crate) fn note_awaited_call(&mut self, call: String) {
         if self.await_warnings.is_some() {
             for key in self.reads.keys() {
+                if self.reported_keys.contains(key) {
+                    continue;
+                }
                 self.stale_reads
                     .entry(key.clone())
                     .or_insert_with(|| (call.clone(), self.overlay.contains_key(key)));
@@ -694,7 +689,23 @@ impl Transaction {
         }
     }
     pub fn delete(&mut self, key: String) {
+        self.observe_write(&key);
         self.overlay.insert(key, None);
+    }
+    fn observe_write(&mut self, key: &str) {
+        if let Some((awaited_call, commit_only)) = self.stale_reads.remove(key)
+            && self.reported_keys.insert(key.to_owned())
+            && let Some(warnings) = &self.await_warnings
+        {
+            warnings
+                .lock()
+                .expect("await warnings lock")
+                .push(crate::harness::StateAwaitWarning {
+                    key: key.to_owned(),
+                    awaited_call,
+                    commit_only,
+                });
+        }
     }
     /// Commits the overlay and the chain's timer operations in one write transaction (7).
     /// `timers` is called inside the transaction, after `begin_write`: redb runs one write
@@ -853,9 +864,10 @@ mod tests {
     }
 
     #[test]
-    fn adv_s564_reread_after_await_admits_lost_update() {
+    fn s564_reread_after_await_keeps_first_read_conflict() {
         let dir = tempfile::tempdir().unwrap();
         let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
         let limits = Limits::default();
         let mut waiting = state.transaction("m", &limits).unwrap();
         assert_eq!(waiting.get("count").unwrap(), None);
@@ -867,6 +879,7 @@ mod tests {
 
         assert_eq!(waiting.get("count").unwrap(), None);
         waiting.put("count".into(), b"3".to_vec()).unwrap();
+        assert_eq!(state.take_await_warnings().len(), 1);
         assert_eq!(
             waiting.commit(&Vec::new, false).unwrap_err().code,
             CallCode::Conflict
@@ -897,6 +910,78 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].awaited_call, "mods:peer/api.first");
         assert!(warnings[0].commit_only);
+    }
+
+    #[test]
+    fn regress_s564_delete_after_await_is_observed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.get("count").unwrap();
+        tx.note_awaited_call("mods:peer/api.tick".into());
+        tx.delete("count".into());
+        let warnings = state.take_await_warnings();
+        assert_eq!(
+            warnings.len(),
+            1,
+            "delete after an awaited call is not reported"
+        );
+        assert_eq!(warnings[0].key, "count");
+        assert_eq!(warnings[0].awaited_call, "mods:peer/api.tick");
+        assert!(!warnings[0].commit_only);
+    }
+
+    #[test]
+    fn s564_delete_preserves_first_call_and_overlay_repair() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.get("count").unwrap();
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        tx.note_awaited_call("mods:peer/api.first".into());
+        tx.note_awaited_call("mods:peer/api.second".into());
+        tx.delete("count".into());
+        let warnings = state.take_await_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].key, "count");
+        assert_eq!(warnings[0].awaited_call, "mods:peer/api.first");
+        assert!(warnings[0].commit_only);
+    }
+
+    #[test]
+    fn s564_once_per_key_per_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.get("count").unwrap();
+        tx.note_awaited_call("mods:peer/api.first".into());
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        tx.note_awaited_call("mods:peer/api.second".into());
+        tx.delete("count".into());
+        assert_eq!(state.take_await_warnings().len(), 1);
+        let mut next = tx.renew();
+        next.get("count").unwrap();
+        next.note_awaited_call("mods:peer/api.third".into());
+        next.delete("count".into());
+        assert_eq!(state.take_await_warnings().len(), 1);
+    }
+
+    #[test]
+    fn s564_overlay_of_another_key_keeps_both_repairs() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        state.enable_await_warnings();
+        let mut tx = state.transaction("m", &Limits::default()).unwrap();
+        tx.put("other".into(), b"1".to_vec()).unwrap();
+        tx.get("count").unwrap();
+        tx.note_awaited_call("mods:peer/api.tick".into());
+        tx.put("count".into(), b"1".to_vec()).unwrap();
+        let warnings = state.take_await_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(!warnings[0].commit_only);
     }
 
     #[test]

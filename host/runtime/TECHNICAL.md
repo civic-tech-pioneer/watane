@@ -38,9 +38,9 @@ The contract Harness enables state observation in its disposable host.
 `take_state_await_warnings() -> Vec<StateAwaitWarning>` drains observations;
 each item has `key: String`, `awaited_call: String` (the import interface
 without version, followed by its function), and `commit_only: bool`. A key
-read before an async package call and put later in the segment is reported;
-an overlay already present at the call permits only the commit-before-call
-repair. Observation is enabled only in the Harness. The read snapshot and
+read before an async package call and written (put or delete) later in the
+segment is reported once per key. An overlay of that key at the call permits
+only the commit-before-call repair. Observation is enabled only in the Harness. The read snapshot and
 first-read conflict baseline remain unchanged across calls (section 7).
 Async `watane:host/*` imports are not marked by this package-call check.
 
