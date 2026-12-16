@@ -563,10 +563,12 @@ fn consumer(f: &Fixture) -> PathBuf {
     .unwrap();
     let path = dir.join("logic/src/lib.rs");
     let text = fs::read_to_string(&path).unwrap();
+    let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+    assert!(text.contains(original), "template get body changed");
     fs::write(
         path,
         text.replace(
-            "async fn get() -> u32 {\n        decode(state::get(\"count\").await.expect(\"state get\").as_deref())\n    }",
+            original,
             "async fn get() -> u32 { mods::ratings::api::get().await }",
         ),
     )

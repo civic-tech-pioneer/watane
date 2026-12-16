@@ -1524,7 +1524,7 @@ mod tests {
             "picked-folder.list",
             "claude-code.start",
             "interface timer-sink",
-            "timer-sink.fired",
+            "state.get",
         ] {
             assert!(found.contains_key(name), "{name}: {:?}", found.keys());
         }
@@ -1533,7 +1533,10 @@ mod tests {
                 .keys()
                 .any(|k| k.contains("use ") || k.contains("version-need {"))
         );
-        assert_eq!(found["timer-sink.fired"], "fired: async func(id: string);");
+        assert_eq!(
+            found["state.get"],
+            "get: func(key: string) -> result<option<list<u8>>, state-error>;"
+        );
         // A field change inside a multi-line record is a changed declaration.
         let old =
             watane_host::ASYNC_HOST_WIT.replace("enabled: bool, has-page", "enabled: u8, has-page");
