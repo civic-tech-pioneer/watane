@@ -1409,9 +1409,10 @@ async fn call_one(
             false,
         ));
     }
-    // The value remains in the actor until the commit succeeds. `task.return`
-    // does not imply the guest's later subtasks have finished, so the frame
-    // itself stays installed under the group for `state.commit` and cancellation.
+    // The value remains in the actor until the commit succeeds. If the guest
+    // group still exists, its frame stays in Ctx.groups for later state.commit
+    // and cancellation. A finished group's slot may be reused before this
+    // commit; the old call's frame is then parked under its host call ID.
     let timer_requested = accessor
         .with(|mut store| {
             with_call_frame(&mut store, &frames, group, id, |frame| {
