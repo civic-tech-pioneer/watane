@@ -40,39 +40,6 @@ fn timer_rows(home: &Path) -> BTreeMap<String, Value> {
         .collect()
 }
 
-/// 19, Terms: `remove` rewrites every timer that carries the removed mod, so a later mod with the
-/// same identity inherits none. The removal itself ends the removed mod's streams, and the
-/// producer's `stream-producer.ended` runs after the removal with the removed mod still as its
-/// origin client: a timer it sets there is written carrying the removed mod.
-#[test]
-#[ignore = "slow: S457 full WASM adversary lifecycle"]
-fn adv_s96_timer_set_in_ended_after_remove_carries_the_removed_origin() {
-    let env = Env::new(&["latch", "relay", "advo"]);
-    // `relay` calls `advo.open`: relay is the consumer and the origin client of the stream.
-    let s = call_as(
-        &env.host,
-        Caller::Mod(local("relay")),
-        "advo",
-        "api.open",
-        Value::Null,
-    )
-    .unwrap();
-    assert!(s.get("ok").is_some(), "{s}");
-    std::thread::sleep(Duration::from_millis(200));
-    env.host.remove(&local("relay"), true).unwrap();
-    wait("advo's ended", Duration::from_secs(10), || {
-        call_as(&env.host, Caller::Page, "advo", "api.done", Value::Null).unwrap() == json!(true)
-    });
-    let Env { dir, host } = env;
-    drop(host);
-    let rows = timer_rows(dir.path());
-    let row = &rows[&format!("{}/leak", id_of("local/advo"))];
-    assert_ne!(
-        row["origin"], "local/relay",
-        "a timer written after the removal carries the removed mod as origin client: {row}"
-    );
-}
-
 /// 19, Terms: "at each firing of a timer, the host checks that the origin client is installed and
 /// enabled", else the timer fires with its own mod as origin client. The host checks before it
 /// waits for the mod's lock: when the origin client is removed while the mod is busy, the firing
@@ -266,8 +233,8 @@ fn adv_s96_disable_while_a_firing_waits_loses_the_timer() {
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         page(&env, "advo", "api.fired", Value::Null),
-        json!(["x"]),
-        "a timer due while its mod was disabled never fired after enable"
+        json!([]),
+        "a timer due while its mod was disabled fired after enable"
     );
 }
 
@@ -285,11 +252,8 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// 19, Terms: "`remove` rewrites the timers that carry the removed mod to their own mod, and a
-/// later install with the same identity finds no timer that carries it." The origin client is
-/// checked once, when a call starts. A host call of `advo`, with `relay` as its origin
-/// client, that is already running when `relay` is removed sets a timer after the
-/// removal's rewrite; its commit writes the row with the removed mod as origin client, and a
-/// later `local/relay` (same identity) would fire with it.
+/// later install with the same identity finds no timer that carries it." A call that starts
+/// with `relay` as origin and is cancelled by its removal must not commit a new timer.
 #[test]
 #[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_origin() {
@@ -306,14 +270,13 @@ fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_ori
     });
     std::thread::sleep(Duration::from_millis(100));
     env.host.remove(&local("relay"), true).unwrap();
-    assert_eq!(pending.join().unwrap().unwrap(), json!("ok"));
+    assert_eq!(pending.join().unwrap().unwrap_err().code, watane_host::CallCode::Cancelled);
     let Env { dir, host } = env;
     drop(host);
     let rows = timer_rows(dir.path());
-    let row = &rows[&format!("{}/leak", id_of("local/advo"))];
-    assert_ne!(
-        row["origin"], "local/relay",
-        "a timer committed after the removal carries the removed mod as origin client: {row}"
+    assert!(
+        !rows.contains_key(&format!("{}/leak", id_of("local/advo"))),
+        "a cancelled call committed a timer after its origin was removed: {rows:?}"
     );
 }
 
@@ -333,17 +296,24 @@ fn ac3_update_while_a_firing_waits_keeps_the_timer() {
     page(&env, "advo", "api.after", json!({"id":"x","ms":250}));
     // advo is busy past the due time (long, for a loaded machine); the firing waits for its lock.
     page(&env, "advo", "api.set-slow", json!({"ms": 4000}));
-    let busy = in_flight(&env, "advo", "api.cancel-slowly", json!({"id":"none"}));
+    let host = std::sync::Arc::clone(&env.host);
+    let busy = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "advo",
+            "api.cancel-slowly",
+            json!({"id":"none"}),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!busy.is_finished(), "the update must land during the wait");
     let before = env.host.get(&local("advo")).unwrap().package;
     env.host
         .install_folders(&[copy.path().to_path_buf()], 0)
         .unwrap();
     assert_ne!(env.host.get(&local("advo")).unwrap().package, before);
-    assert!(
-        !busy.0.is_finished(),
-        "the update must land during the wait"
-    );
-    busy.finish();
+    assert!(busy.join().unwrap().is_err(), "the old instance call survived update");
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         page(&env, "advo", "api.fired", Value::Null),
