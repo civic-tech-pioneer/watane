@@ -6,10 +6,10 @@ impl exports::mods::s574_host_info::api::Guest for Guest {
     }
     async fn start(launch: String) -> String {
         match watane::host::claude_code::start(&launch) {
-            Ok(starting) => {
-                drop(starting);
-                "started".into()
-            }
+            Ok(starting) => match starting.session.await {
+                Ok(_session) => "started".into(),
+                Err(error) => format!("{error:?}"),
+            },
             Err(error) => format!("{error:?}"),
         }
     }
