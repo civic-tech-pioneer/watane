@@ -320,16 +320,14 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|interface| interface.get("send"))
             .cloned();
         #[cfg(all(watane_dev_profile, debug_assertions))]
-        {
-            self.http_hooks.net = frame.and_then(|frame| {
-                frame.invocation.chain.host().ok().and_then(|host| {
-                    host.test_net
-                        .lock()
-                        .expect("test network lock poisoned")
-                        .clone()
-                })
+        self.http_hooks.net = frame.and_then(|frame| {
+            frame.invocation.chain.host().ok().and_then(|host| {
+                host.test_net
+                    .lock()
+                    .expect("test network lock poisoned")
+                    .clone()
             })
-        };
+        });
         wasmtime_wasi_http::WasiHttpCtxView {
             ctx: &mut self.http,
             table: &mut self.table,
