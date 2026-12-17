@@ -157,7 +157,7 @@ prefix = "WATANE_VAULT_"
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
 
-`[http]` may carry `hosts`, `any_host = true`, or both. A nonempty named-host list is still at most 16 distinct `HttpHost`s; `*` is never a host. Absent `hosts` means no named-host grants only when `any_host = true`; `hosts = []` is valid only then. `[http]` with neither a nonempty host list nor `any_host = true` is rule `http`. `any_host = false` grants nothing by itself. Only `wasi:http@0.3` uses the broad grant; `accounts` and legacy `https-stream` continue to require named hosts. `judge = true` still needs named hosts, since its account destination is unchanged.
+`[http]` may carry `hosts`, `any_host = true`, or both. A nonempty named-host list is still at most 16 distinct `HttpHost`s; `*` is never a host. Absent `hosts` means no named-host grants only when `any_host = true`; `hosts = []` is valid only then. `[http]` with neither a nonempty host list nor `any_host = true` is rule `http`. `any_host = false` grants nothing by itself. Only `wasi:http@0.3` uses the broad grant; `accounts` continues to require named hosts. `judge = true` still needs named hosts, since its account destination is unchanged.
 
 `optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; a workflow Call uses `call watane:workflow/workflow`. It deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
@@ -402,7 +402,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `wasi:http@0.3` imported with neither named `[http] hosts` nor `any_host = true`, `any_host = true` without a `wasi:http@0.3` import, accounts or legacy `https-stream` imported without named hosts, hosts listed without an HTTP import, or an `[http]` table with neither named hosts nor `any_host = true` |
+| `http` | `mod.toml` | `wasi:http@0.3` imported with neither named `[http] hosts` nor `any_host = true`, `any_host = true` without a `wasi:http@0.3` import, accounts imported without named hosts, hosts listed without an HTTP import, or an `[http]` table with neither named hosts nor `any_host = true` |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 
@@ -1121,7 +1121,7 @@ pub struct World {                                // each list sorted, no duplic
     pub collects: Vec<InterfaceName>,             // the outlets of `events` with a collect (4.5)
     pub calls: Vec<InterfaceName>,
     pub subscriptions: Vec<InterfaceName>,
-    pub host_exports: Vec<InterfaceName>,         // stream-sink, stream-producer, timer-sink (4.5)
+    pub host_exports: Vec<InterfaceName>,         // timer-sink (4.5)
     pub storage: bool,
     pub http: bool,                               // imports 0.2.0 accounts or wasi:http@0.3
     pub manage: bool,                             // imports watane:host/manage (4.5)
@@ -1276,7 +1276,7 @@ Realises: PKG-F-9, PKG-F-12, PKG-F-13, PKG-F-14
 | One meaning, one byte string | canonical package bytes (6.3) and canonical release CBOR (7.2) with decode-then-re-encode; so one id and one signature per meaning. |
 | A package matches its release | `Release::check` re-derives the body from the unpacked mod and compares every field. |
 | The two Claude Code grants are never implied (W38) | only an import of `watane:host/claude-code` gives `ClaudeCode` and only an import of `claude-code-shell` gives `ClaudeCodeShell` (4.5); no other import, no `mod.toml` key and no provider gives either, so the plan, the manager and F-INST-7's "no new grant" check see each one as a grant of its own. A release that left them out would make that check blind, so they are in the body (7.2). |
-| An interface of the agent layer is never a stand-in for network access (W39) | `https-stream` gives only the `Http` grants of `[http] hosts` (4.5), and `watane:host/stream-sink`, `stream-producer` and `timer-sink` are the only `watane:host` exports; any other is rule `export`, so a mod cannot export an interface that the host would call as something else. |
+| An interface of the agent layer is never a stand-in for network access (W39) | `accounts` and `wasi:http@0.3` derive only their declared `Http` grants (and `HttpAny` only when requested). `watane:host/timer-sink@0.2.0` is the only host export; any other is rule `export`. |
 | `pkg` runs nothing | it only parses; it starts no process and loads no Wasm into a runtime. |
 
 Residual: a fault in `wit-parser` or `wasmparser` (stack overflow is not
