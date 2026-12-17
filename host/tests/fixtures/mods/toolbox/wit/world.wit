@@ -3,6 +3,7 @@ interface api {
   probe: async func(toolsets: list<string>) -> string;
   call: async func(toolsets: list<string>, key: string, tool: string, args: string) -> string;
   attempted: async func() -> bool;
+  spin: async func(ms: u32) -> u32;
 }
 world toolbox {
   import watane:host/agent-tools@0.2.0;

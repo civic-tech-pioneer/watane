@@ -480,7 +480,7 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     .unwrap();
     let plan = host
         .plan(
-            ["s448-toolbox", "tool"]
+            ["s448-toolbox", "tool", "toolbox"]
                 .iter()
                 .map(|name| Source::Folder(fixture(name)))
                 .collect(),
@@ -489,6 +489,11 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     host.install(plan, Requester::App).await.unwrap();
     host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
         .unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("limit").unwrap(),
+        vec!["toolbox:api".into()],
+    )
+    .unwrap();
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         host.call_async(

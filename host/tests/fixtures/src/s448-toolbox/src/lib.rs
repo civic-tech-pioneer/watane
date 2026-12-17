@@ -41,14 +41,17 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         }
         seen.join("|")
     }
-    async fn probe_limit() -> String {
-        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open");
+    async fn probe_limit() -> u32 {
+        let opening = watane::host::agent_tools::open(&["limit".into()]).expect("open");
         let toolset = opening.toolset.await.expect("ready toolset");
         let calls = (0..33).map(|i| {
-            toolset.call(format!("k{i}"), "tool_api_slow".into(), r#"{"ms":2000}"#.into())
+            toolset.call(format!("k{i}"), "toolbox_api_spin".into(), r#"{"ms":4000}"#.into())
         });
-        let results = futures::future::join_all(calls).await;
-        format!("{results:?}")
+        futures::future::join_all(calls).await.into_iter().filter(|result| {
+            matches!(result, Err(watane::host::agent_tools::ToolsError::Refused(
+                watane::host::refusal::Code::LimitToolCalls
+            )))
+        }).count() as u32
     }
     async fn probe_withdraw() -> String {
         let opening = watane::host::agent_tools::open(&["t".into()]).expect("open");

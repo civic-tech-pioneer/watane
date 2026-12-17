@@ -32,6 +32,14 @@ impl exports::mods::toolbox::api::Guest for Toolbox {
     async fn attempted() -> bool {
         ATTEMPTED.load(std::sync::atomic::Ordering::SeqCst)
     }
+
+    async fn spin(ms: u32) -> u32 {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(u64::from(ms)) {
+            std::hint::spin_loop();
+        }
+        ms
+    }
 }
 
 export!(Toolbox);
