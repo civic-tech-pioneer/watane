@@ -292,9 +292,9 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `watane:host/claude-types@0.2.0` | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
 | import | `watane:host/claude-code@0.2.0` | start Claude Code, unchecked (host 19.3) | `ClaudeCode` |
 | import | `watane:host/claude-code-shell@0.2.0` | start Claude Code with shell and web, unchecked (host 19.3) | `ClaudeCodeShell` |
-| import | `watane:host/claude-session@0.2.0` | say, answer, interrupt and compact on the stream a mod consumes (host 19.3) | none |
+| import | `watane:host/claude-session@0.2.0` | the `session` resource: its events, and say, answer, interrupt and compact (host 19.3) | none |
 | import | `watane:host/accounts@0.2.0` (`spec/design/S434.md` 1.3) | send a request with an account that the host holds, as `sending`: `progress` and a `future` of the response (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
-| import | `watane:host/agent-tools@0.2.0` | open, describe, call and close toolsets (host 19.5) | none |
+| import | `watane:host/agent-tools@0.2.0` | open a `toolset` resource, then describe and call it; dropping it closes it (host 19.5) | none |
 | import | `watane:host/timers@0.2.0` | per-mod timers (host 19.6) | none |
 | import | `watane:host/host-info@0.2.0` | the host's start number (host 19.1) | none |
 | import | `watane:host/agent-access@0.2.0` | ask the participant about the kernel's profiles (host 19.1); only `mods:agent` may import it, all other slugs get rule `import` | none |

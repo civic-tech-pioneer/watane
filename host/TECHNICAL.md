@@ -125,7 +125,7 @@ target `wasm32-wasip2`.
 | `src/bin/watane.rs` | the program (section 12.2) |
 | `src/bin/watane/scripted_openai.rs` | development CLI settings and lifetime of the scripted Responses child (19.9) |
 | `wit/v0.2.0/host.wit` | the `watane:host@0.2.0` package (section 6.4; 19.1) |
-| `src/agent/mod.rs` | the host functions of `streams` and `timers` at the call (19.2, 19.6), the effects of a chain and their application after its commit |
+| `src/agent/mod.rs` | the host functions of `timers` at the call (19.6), the effects of a chain and their application after its commit (6.2) |
 | `src/agent/streams.rs` | stream table, FIFO per consumer, batches, backpressure, ends (19.2) |
 | `src/agent/claude/` (`launch.rs`, `run.rs`, `control.rs`, `init.rs`, `mod.rs`) and `src/agent/accounts.rs` | launch parsing, flags, the process, stdin and stdout, `initialize` and `init` checks (19.3) |
 | `src/agent/http.rs` | account and grant checks for WASI HTTP requests; debug test routes (19.4, 19.9) |
@@ -451,12 +451,11 @@ Realises: – (the security properties across capabilities; V5)
 | A failing check cannot let a tool run | `onFailure: block` confirmed in `initialize` (19.3). Files: `init.rs`, `control.rs` | agentic-harness cases 10, 14 |
 | "Safe" cannot widen the mode | a check is answered `none` or `deny`, never `allow` (19.3). File: `control.rs` | agentic-harness case 15 |
 | Writes cannot plant code that runs later | the protected paths of the host's `--settings=` (19.3). File: `run.rs` | agentic-harness case 18 |
-| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; MCP tokens on fd 3; handle names, not handles (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/http.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | HOST-S-63, HOST-S-67, HOST-S-68 |
+| No mod sees a credential that the app or the host holds | tokens, keys and the `claude` path only through `AccountSource`; a `toolset` is an owned resource that no mod can name or pass on, and a tool's mod sees the caller `agent:h<30 hex>`, never the toolset (19.4, 19.5); the protected reads of 19.3 (deny rules, relative file-tool allows and no bare one, no `allow` answer outside the workspaces by path or pattern). Files: `src/agent/http.rs`, `src/agent/tools.rs`, `src/agent/claude/launch.rs`, `run.rs`, `control.rs`, app account files | HOST-S-63, HOST-S-67, HOST-S-68 |
 | A mod in the middle gains no authority | consent per origin client, carried with the chain by identity (19.7); a subscriber is its own origin client (19, Terms); the grants and the origin client checked again at apply (19.6); the firing-origin read confers no authority (19.6); a toolset consent covers only the functions it named, and `remove` or a `grant` of `Manage` drops that mod's names from it (19.5, 4.4); `remove` leaves no timer carrying the removed mod (4.4); a tool on borrowed authority opens no handle, stream or timer (19.5, Borrowed authority). Files: `src/agent/consent.rs`, `src/agent/mod.rs`, `src/runtime/call.rs`, `src/runtime/events.rs` | HOST-S-61, HOST-S-62, HOST-S-65, HOST-S-66, HOST-S-68 |
-| A stream has one consumer and cannot starve the host | consumer rules, byte budgets, the lag clock and the deferral backstop (19.2). File: `src/agent/streams.rs` | agentic-harness cases 36, 51, 58 |
-| A repeated call changes nothing | job keys and numbered items (19.5, 19.2). Files: `tools.rs`, `streams.rs` | `tests/it/streams.rs`, `tests/it/agent_tools.rs` |
+| A session's events have one consumer and cannot starve the host | `events` gives its pair at most once (19.1); the session queue holds at most two items and 4 MiB, plus the reserve of the ask closes, and a full queue stops the run reading `claude` (19.3). Files: `src/agent/v2.rs`, `src/agent/claude/run.rs` | agentic-harness cases 36, 51, 58 |
 | An ask shows the tool call that will run | the host serializes each `ask` and `check` from its own parsed value, with the call's `tool_use_id` and `expires-at`; no `claude` line passes as a host item (19.3). File: `control.rs` | `tests/it/claude.rs` |
-| A rolled-back call has no outside effect | requests and stream effects ride up the chain and apply only after its durable commit; a deferred or failed call drops its own and those of the calls nested in it (19.6). File: `src/runtime/call.rs` | agentic-harness cases 21, 36; HOST-S-53 |
+| A rolled-back call leaves no state or timer | a task's timers commit in the transaction of its state writes, and a failed task leaves neither; outside effects happen when a call makes them (C3), and the host fences a request when a grant, owner or origin install is lost (19.6). File: `src/runtime/call.rs` | HOST-S-53 |
 
 Not protected (spec §6): another program of the same user, which can read
 the home and call `/call` or `/events` with a forged `Origin`, and can write
@@ -485,15 +484,8 @@ the deny rules of the host's `--settings=` are the limit (accepted by the
 product owner). Resource use under a compromised
 `claude`: a process that keeps `claude`'s
 stdout open and never ends it (a `setsid` grandchild) keeps that run's reader
-thread, pipes and run folder until it exits; the stream itself still ends at a
-cancel, disable or app quit (accepted by the product owner). One
-stream's kept ask input (up to 64 asks of up to 4 MiB) can hold its origin
-client's whole 128 MiB budget, so the owner's other streams get `full` and end
-`lagging` (accepted by the product owner). And each `claude` stdout line takes the host's chains gate
-and sums the pending pushes of every chain in flight, so a mod that keeps many
-chains with many queued pushes makes every line slower, and an apply that holds
-the gate delays them; a running per-origin total of pending push bytes would
-make it constant time. A cost, not a wrong decision.
+thread, pipes and run folder until it exits; the session itself still ends at a
+cancel, disable or app quit (accepted by the product owner).
 
 Also accepted, not protected (deputy decisions):
 a picked workspace path that another same-user program changes after the last

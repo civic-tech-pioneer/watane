@@ -623,6 +623,72 @@ fn regress_s574_specs_describe_no_legacy_host_surface() {
         ("host/agent/FUNCTIONAL.md", "Given a host stream"),
         ("host/agent/FUNCTIONAL.md", "`https-stream.start`"),
         ("host/agent/FUNCTIONAL.md", "item call of a host stream"),
+        ("host/agent/TECHNICAL.md", "`streams.cancel`"),
+        ("host/agent/TECHNICAL.md", "| `streams`, starts |"),
+        (
+            "host/agent/TECHNICAL.md",
+            "`consumer-failed`, `idle-timeout`, `replaced`, `lagging`, `gone` | stream outcomes",
+        ),
+        (
+            "host/agent/TECHNICAL.md",
+            "`not-granted`, `unknown-handle`, `unknown-tool`",
+        ),
+        ("host/agent/TECHNICAL.md", "delivered to Claude on fd 3"),
+        (
+            "host/agent/TECHNICAL.md",
+            "a job of 19.5 or a `tools/call` on `/mcp/agent`",
+        ),
+        (
+            "host/agent/TECHNICAL.md",
+            "an `ended` or `ready`, an item call",
+        ),
+        ("host/agent/TECHNICAL.md", "once on the request's stream"),
+        ("host/agent/FUNCTIONAL.md", "the stream's first item is"),
+        (
+            "host/agent/FUNCTIONAL.md",
+            "end every live stream that used that account",
+        ),
+        (
+            "host/claude/TECHNICAL.md",
+            "they return a stream id at once",
+        ),
+        ("host/claude/TECHNICAL.md", "the lag clock bounds"),
+        (
+            "host/claude/TECHNICAL.md",
+            "counts against its origin client's and the host's byte budgets",
+        ),
+        ("host/TECHNICAL.md", "the host functions of `streams`"),
+        ("host/TECHNICAL.md", "MCP tokens on fd 3"),
+        (
+            "host/TECHNICAL.md",
+            "the lag clock and the deferral backstop",
+        ),
+        ("host/TECHNICAL.md", "job keys and numbered items"),
+        (
+            "host/TECHNICAL.md",
+            "requests and stream effects ride up the chain",
+        ),
+        ("host/TECHNICAL.md", "kept ask input (up to 64 asks"),
+        ("host/TECHNICAL.md", "line takes the host's chains gate"),
+        (
+            "host/edge/TECHNICAL.md",
+            "past it the connection's streams end `lagging`",
+        ),
+        (
+            "host/edge/TECHNICAL.md",
+            "there is no page queue and no 16 MiB limit",
+        ),
+        (
+            "host/runtime/TECHNICAL.md",
+            "retained only for internal stream accounting",
+        ),
+        ("spec/TECHNICAL.md", "MCP tokens on fd 3"),
+        ("pkg/TECHNICAL.md", "on the stream a mod consumes"),
+        (
+            "pkg/TECHNICAL.md",
+            "open, describe, call and close toolsets",
+        ),
+        ("dev/fakes/TECHNICAL.md", "supports both interface versions"),
     ] {
         let text = fs::read_to_string(root.join(doc)).unwrap();
         if text.contains(phrase) {

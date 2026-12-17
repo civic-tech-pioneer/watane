@@ -28,9 +28,9 @@ says which part builds it.
 
 **Terms.** A component-model stream has one producer and one consumer.
 The *origin client* is the mod whose authority a chain carries: for a page
-call, the mod of the page; for an agent call (a job of 19.5 or a `tools/call` on `/mcp/agent`), the handle's origin client with the install generation it had when the handle opened, never the tool's mod,
-and only for work that ends with the call (19.5, Borrowed authority); for an item call, a job call or a timer call, the origin client of the
-call that opened the stream, job or timer; for an event delivery (9.2), and
+call, the mod of the page; for an agent call (a `toolset.call` of 19.5, or a `tools/call` on `/mcp/agent`), the toolset's origin client with the install generation it had when the toolset opened, never the tool's mod,
+and only for work that ends with the call (19.5, Borrowed authority); for a timer call, the origin client of the
+call that set the timer; for an event delivery (9.2), and
 for a collect answer (9.4) and every call nested in it, the subscriber
 itself, never the emitter or the collector: the participant, not the
 emitter, chooses the subscribers (F-RUN-6), so authority does not travel
@@ -44,7 +44,7 @@ enabled with the identity it carried and the install generation it had (19.6,
 At apply); a timer row stores the identity only (7), and its firing checks that. Else a request ends its stream `gone`,
 and a timer fires with its own mod as origin client. The host checks when a
 call starts, after the mod's call lock is taken, not before the wait: a call of
-the host's own (an `ended` or `ready`, an item call, a firing) whose origin
+the host's own (a timer firing) whose origin
 client is gone runs with the called mod's own identity as origin client. An
 identity alone does
 not tell two installs apart (a local mod's is `local/<slug>`), so `remove`
@@ -318,9 +318,15 @@ development-only scripted OpenAI are in 19.9.
 
 `agent-tools.open(toolsets)` returns `opening { progress, toolset }`. The future resolves to an owned `toolset` resource after the origin client's consent. `consent-pending(what)` appears once on `progress`. A refusal, timeout, dropped future or dropped progress stream closes the opening so a later open asks again. The resource is bound to the opening mod and origin client; a linked function cannot carry it (4.7). Dropping it closes it.
 
-The toolset exposes `describe` and an async `call` that returns a result directly. There is no string handle, keyed job, or host stream (removed in S574: 0.1.0 only). The host checks ownership, the origin client's current install and consent, the tool's current install and grant, and the consented function list at each call. A function added later, a function of a removed or replaced tool mod, or a manager function not named by consent remains unavailable. `@parallel` and `@idempotent` annotations come from the tool mod's WIT comments and affect ordering and retry policy, never authority.
+The toolset exposes `describe` and an async `call` that returns a result directly. There is no string handle, keyed job or host stream. Removed in S574 (0.1.0 only). The host checks ownership, the origin client's current install and consent, the tool's current install and grant, and the consented function list at each call. A function added later, a function of a removed or replaced tool mod, or a manager function not named by consent remains unavailable. `@parallel` and `@idempotent` annotations come from the tool mod's WIT comments and affect ordering and retry policy, never authority.
 
-At most 32 calls may be in flight on one toolset resource or MCP token; another is `limit/tool_calls`. An agent tool runs with the toolset's origin-client authority and the caller identity `agent:h<30 hex>`; the borrowed-authority fence above prevents it from starting work that outlives that call. The host checks the same authority at dispatch, including after a tool mod update. `/mcp/agent` uses a memory-only token delivered to Claude on fd 3; no page or other MCP route receives it. A withdrawn consent or the end of either owning mod closes the resource and stops dependent work.
+At most 32 calls may be in flight on one toolset resource; another is `refused(limit-tool-calls)`. An agent tool runs with the toolset's origin-client authority and the caller identity `agent:h<30 hex>`; the borrowed-authority fence above prevents it from starting work that outlives that call. A withdrawn consent or the end of either owning mod closes the resource and stops dependent work.
+
+**Limits** (host-internal, cheap to undo). At most 32 live toolsets per (origin client, opening mod); an `open` past it fails `not-granted` (no new WIT case). At most one consent question waits per (origin client, toolset): a later `open` that needs the same toolset waits on that answer instead of asking again, so a looping mod can neither spawn questions nor waiting threads without bound.
+
+**Known limit** (accepted by the product owner). A normal update of the tool's mod that lands after a `toolset.call` looked the tool up and before the call resolves the export can make that call fail with a generic refusal (`refused(no-mod)`, `refused(no-function)`, or `refused(bad-request)` for arguments that no longer decode) before the host's authority check at the call decides (above): the tool still does not run, but the caller gets that refusal instead of `unknown-tool`.
+
+**Claude Code.** No 0.2.0 launch carries a toolset to `claude`: a `toolset` is an owned resource whose id a mod never sees, so a launch document cannot name it (19.3, The run, MCP). A 0.2.0 Claude Code session therefore does not get its mod's agent tools, and the memory-only `/mcp/agent` tokens (10.2) reach no 0.2.0 `claude`. This is a current limit.
 
 ### 19.6 Requests and timers
 
@@ -360,7 +366,7 @@ stay as the text below says.
 
 **Requests.** `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask` and `wasi:http` send have their 0.2.0 async results and progress streams (19.1). They begin after local validation. The host checks grants, consents, ownership and install generations at the effect boundary and again at subsequent resource use. If the starting task traps, is refused or fails its commit, its immediate session, toolset or access resource is closed before the failure is reported. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. A nested callee's committed writes and timers remain committed if its caller later fails (6.6, 7).
 
-`timers.after` and `timers.cancel` stage timer operations in the current task's transaction. They commit with its state writes, including at `state.commit`; a failed task leaves no uncommitted timer. The deferred top-level request chain, guest stream effects, `effect_entries` and `effect_bytes` limits, and "durable first" effect log are (removed in S574: 0.1.0 only). The host still fences an admitted task when a grant, owner, or origin install is lost.
+`timers.after` and `timers.cancel` stage timer operations in the current task's transaction. They commit with its state writes, including at `state.commit`; a failed task leaves no uncommitted timer. The deferred top-level request chain, guest stream effects and the "durable first" effect log of requests are removed. Removed in S574 (0.1.0 only). The `effect_entries` and `effect_bytes` caps stay on the chain's effect log; 6.2 says what that log holds now. The host still fences an admitted task when a grant, owner, or origin install is lost.
 
 **Timers.** Per mod: ids of at most 128 bytes (else `bad-id`), at most 256
 live (`too-many`), delays up to 30 days (else `bad-delay`), kept in host
@@ -502,7 +508,7 @@ after grant, then ends `closed`. At the 30-minute deadline, the stream closes, t
 ends `consent-refused("manage")`, `("profile:<client>:<profile>")`,
 `("store:<profile>")` or `("remove:<profile>")`. Closing the page channel
 or changing an installation named by an open `allow` question refuses it.
-`streams.cancel` withdraws the question or lease. A preview or a home with
+Dropping the returned stream withdraws the question or lease. A preview or a home with
 no app refuses immediately unless dev configured a fake answer for that
 kind. The host stores no profile answer in `installed.json`.
 
@@ -543,9 +549,10 @@ SHA-256 of that connection ID.
   the profile with proposed change text (`None` for removal).
 - **Origin client.** As in the terms above: carried by the host with the
   chain, never read from a request field.
-- **While a consent waits,** a request's requester gets the item
-  `{"type":"consent-pending","what":"<what>"}` once on the request's stream
-  (`agent-tools` as 19.5 says); `what` is `workspace:<via>:<folder>`,
+- **While a consent waits,** a request's requester gets `consent-pending(what)`
+  once on the request's `progress` stream (19.1); `agent-access.ask` has no
+  `progress`, so its stream's first item is
+  `{"type":"consent-pending","what":"<what>"}`; `what` is `workspace:<via>:<folder>`,
   `account:<via>:openai` or `toolset:<name>`, the same in `consent-refused(what)`
   (`<via>` the identity, which holds no `:`; the folder is the rest of the text).
 - **Withdrawal** (`Host::withdraw_consent`, errors: `no_mod` for an unknown mod, `bad_request`
@@ -592,19 +599,19 @@ Every error carries a message that names the cause.
 
 | Code | Where | Meaning |
 |---|---|---|
-| `not-yours`, `unknown-stream`, `full`, `too-large` | `streams`, starts | 19.2 |
-| `consumer-failed`, `idle-timeout`, `replaced`, `lagging`, `gone` | stream outcomes | 19.2, 19.4 |
+| `not-yours`, `too-large` | `claude-session`, `agent-tools`, starts | 19.1 |
+| `closed`, `cancelled`, `gone` | a session's `end` | 19.1, 19.3 |
 | `bad-launch {field, reason}` | `claude-code`, `claude-code-shell` | a value outside its grammar (19.3) |
-| `no-binary`, `version {found, need}`, `mismatch {field}` | stream outcome | 19.3 |
+| `no-binary`, `version {found, need}`, `mismatch {field}` | a start's `session` future, a session's `end` | 19.3 |
 | `slash-command`, `unknown-ask`, `not-allowed-here` | `claude-session` | 19.3 |
 | `consent-refused {what}`, item `consent-pending {what}` | any request | 19.7 |
 | `destination`, `forbidden-header`, `too-large`, `no-app`, `no-account` | `accounts.send` | 19.4 |
-| `not-granted`, `unknown-handle`, `unknown-tool` | `agent-tools` | 19.5 |
+| `not-granted`, `unknown-tool`, `not-yours` | `agent-tools` | 19.5 |
 | `too-many`, `bad-id`, `bad-delay` | `timers` | 19.6 |
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
-| `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
+| `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the session is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
-> For a 0.2.0 mod: The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours` for a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
+> For a 0.2.0 mod: Each interface has a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `not-yours` answers a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). The other refusals are `refused(code)` (6.7); `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call

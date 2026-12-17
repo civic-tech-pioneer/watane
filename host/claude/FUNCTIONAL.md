@@ -62,7 +62,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 - **HOST-S-64 Lookalike bytes** (HOST-F-67, 69). `say` of `"\u{FEFF}/skill"`,
   `"\u{200B}/skill"` and `"\u{00A0}/skill"` each fail `slash-command`, and
   the recorded stdin holds no `user` line for them. The legacy HTTPS stream
-  header case is (removed in S574: 0.1.0 only); `wasi:http@0.3` and
+  header case is gone. Removed in S574 (0.1.0 only). `wasi:http@0.3` and
   `accounts.send` enforce their current header rules in host 19.4.
 - **HOST-S-67 Bare file-tool allow** (HOST-F-74). A launch with `allow` `Read`,
   `Write`, `Edit`, `Glob`, `Grep` or `NotebookEdit` (no parentheses) fails

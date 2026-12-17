@@ -333,7 +333,7 @@ once. The maker tools offer the fake `claude` instead:
 The fake's replies are scripts, never the output of a model, so a preview
 shows how a mod handles a stream, not what an agent would say.
 
-> The preview host supports both interface versions. A 0.2.0 mod sends
+> The preview host accepts only the 0.2.0 interfaces. A mod sends
 > account requests through `accounts.send`; an ordinary granted host uses
 > `wasi:http@0.3`. `fake-claude` is started as today.
 

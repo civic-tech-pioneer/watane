@@ -236,7 +236,14 @@ result ends, waitables, buffers) is its own to bound with the component model's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
 `effect_entries` and
-`effect_bytes` is retained only for internal stream accounting (19.6).
+`effect_bytes` cap the effect log of one call chain: the `agent-tools.open` and
+`claude-session` writes that the host applies after the chain's durable commit
+(19.6). Past either cap a synchronous export's call fails `limit`/`call_buffer`
+when it returns. A 0.2.0 import queues nothing there in the normal path: it opens
+its `toolset` and writes to a live session at the call (19.5, 19.3), and its
+timers commit with the task's transaction (19.6). It queues a `claude-session`
+write only for a session that is no longer live, so under 0.2.0 the log stays
+almost empty and the caps are a backstop.
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
