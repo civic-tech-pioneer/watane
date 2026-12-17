@@ -379,10 +379,13 @@ async fn s574_refusal_stores_no_consent_and_a_later_open_asks_again() {
         })
         .await
         .expect("a fresh consent question");
-        let request = &app.asked.lock().unwrap()[attempt];
-        assert_eq!(request.origin, local("toolbox"));
-        assert_eq!(request.via, local("toolbox"));
-        assert_eq!(request.functions, TOOL_NAMES.map(str::to_owned));
+        {
+            let asked = app.asked.lock().unwrap();
+            let request = &asked[attempt];
+            assert_eq!(request.origin, local("toolbox"));
+            assert_eq!(request.via, local("toolbox"));
+            assert_eq!(request.functions, TOOL_NAMES.map(str::to_owned))
+        };
         app.held.lock().unwrap()[attempt]
             .take()
             .unwrap()

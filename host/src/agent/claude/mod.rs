@@ -528,17 +528,11 @@ pub(crate) fn session_call(
     let id = text_arg(args, 0, function)?;
     let host = inv.chain.host()?;
     let me = inv.me();
-    let mut log = inv.log();
-    let Some(view) = inv.view(&log, &id) else {
+    let Some(view) = inv.view(&id) else {
         return err("unknown-stream");
     };
-    // A Claude start in this chain opens a session, including a shell start.
-    let session = if view.in_chain {
-        started_session_in_chain(&log, &id)
-    } else {
-        host.sessions.get(&id).is_some()
-    };
-    if view.consumer != super::ViewConsumer::Mod(me.clone()) || !session {
+    let session = host.sessions.get(&id).is_some();
+    if view.consumer.as_ref() != Some(&me) || !session {
         return err("not-yours");
     }
     let what = match function {
@@ -552,9 +546,11 @@ pub(crate) fn session_call(
         "answer" => {
             let ask = text_arg(args, 1, function)?;
             let decision = decision_arg(args.get(2))?;
-            // A stream started in this chain has no ask open yet.
-            let live = (!view.in_chain).then(|| host.sessions.get(&id)).flatten();
-            match live.map(|s| s.check_answer(&host.hub, &ask, &decision)) {
+            match host
+                .sessions
+                .get(&id)
+                .map(|s| s.check_answer(&host.hub, &ask, &decision))
+            {
                 Some(Ok(())) => Write::Answer { ask, decision },
                 Some(Err(refused)) => return err(refused.case()),
                 None => return err("unknown-ask"),
@@ -569,17 +565,11 @@ pub(crate) fn session_call(
         }
     };
     if host.v2_sessions.by_id(&id).is_some() {
-        drop(log);
         host.claude_write(&id, what, &me);
     } else {
-        log.push(Effect::ClaudeWrite { id, what, by: me });
+        inv.log().push(Effect::ClaudeWrite { id, what, by: me });
     }
     Ok(json!({"ok": null}))
-}
-
-fn started_session_in_chain(log: &[Effect], id: &str) -> bool {
-    log.iter()
-        .any(|e| matches!(e, Effect::ClaudeStart { id: started, .. } if started == id))
 }
 
 impl Host {
@@ -614,8 +604,7 @@ impl Host {
             inv.origin_gen,
             launch,
             shell,
-            true,
-            Some(bridge),
+            bridge,
             valid,
         );
         drop(catalog);
@@ -623,8 +612,8 @@ impl Host {
             self.claude_run(job);
         }
     }
-    /// Applies a `start` of a committed chain: the stream, and the thread that runs `claude`
-    /// (19.6, At apply).
+    /// Applies a 0.2.0 `start`: the session, its bridge, and the thread that runs `claude`
+    /// (19.3).
     #[expect(clippy::too_many_arguments, reason = "the fields of one effect")]
     pub(crate) fn claude_start(
         &self,
@@ -634,36 +623,20 @@ impl Host {
         origin_gen: Option<u64>,
         launch: Arc<Launch>,
         shell: bool,
-        v2: bool,
-        bridge: Option<Arc<super::v2::SessionBridge>>,
+        bridge: Arc<super::v2::SessionBridge>,
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
             Session::new(id.clone(), origin.clone(), launch.check)
                 .scoped(consumer.clone(), origin_gen, launch.picked())
-                .with_bridge(bridge.clone()),
+                .with_bridge(Some(Arc::clone(&bridge))),
         );
-        if !v2 {
-            let hook = Arc::clone(&session);
-            self.hub.open_host(
-                id.clone(),
-                consumer,
-                (origin, origin_gen),
-                Box::new(move || hook.stop()),
-            );
-        }
-        if let Some(bridge) = bridge {
-            self.v2_sessions.insert(Arc::clone(&bridge));
-            if let Some(host) = self.weak.upgrade() {
-                bridge.drive(Arc::downgrade(&host));
-            }
+        self.v2_sessions.insert(Arc::clone(&bridge));
+        if let Some(host) = self.weak.upgrade() {
+            bridge.drive(Arc::downgrade(&host));
         }
         if !valid {
-            if v2 {
-                self.stop_v2_session(&id, json!("gone"));
-            } else {
-                self.hub.end_gone(&[id]);
-            }
+            self.stop_v2_session(&id, json!("gone"));
             return None;
         }
         #[cfg(windows)]
@@ -674,12 +647,6 @@ impl Host {
                     json!({"failed": "Claude sessions require Unix process-group controls"}),
                 );
             }
-            if !v2 {
-                self.hub.finish(
-                    &id,
-                    json!({"failed": "Claude sessions require Unix process-group controls"}),
-                );
-            }
             None
         }
         #[cfg(unix)]
@@ -687,10 +654,6 @@ impl Host {
             if self.sessions.register(&session).is_err() {
                 if let Some(bridge) = &session.bridge {
                     bridge.finish(json!({"failed": "too many claude processes"}));
-                }
-                if !v2 {
-                    self.hub
-                        .finish(&id, json!({"failed": "too many claude processes"}));
                 }
                 return None;
             }
@@ -786,7 +749,6 @@ impl Host {
 #[cfg(all(test, unix))] // Exercises Unix process groups and PID records.
 mod tests {
     use super::*;
-    use crate::LocalName;
 
     #[test]
     fn s487_stopped_session_keeps_quota_until_its_process_exits() {
@@ -845,27 +807,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn s221_a_shell_start_is_a_session_for_say_in_the_same_call() {
-        let launch = Launch::parse(
-            r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#,
-            Kind::Shell,
-        )
-        .unwrap();
-        let effect = Effect::ClaudeStart {
-            id: "started".into(),
-            consumer: ModRef {
-                local: LocalName::parse("m").unwrap(),
-                identity: "owner".into(),
-            },
-            consumer_gen: None,
-            origin: "owner".into(),
-            origin_gen: None,
-            launch: std::sync::Arc::new(launch),
-            shell: true,
-        };
-        assert!(started_session_in_chain(&[effect], "started"));
-    }
     /// 3.1 step 3, 19.3 step 5 (review r6, F6.4): a run removes only its own line of `runs/pids`.
     #[test]
     fn s100_fix18_ac4_a_run_removes_its_own_record_and_not_a_newer_one_of_the_same_pgid() {

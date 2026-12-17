@@ -587,10 +587,3 @@ async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id_host_f_62_host_f
     drop(page);
     w.served.shutdown().await;
 }
-
-// The legacy page queue used host stream push; S487 covers 0.2.0 stream order.
-pub(crate) async fn wait_async(what: &'static str, check: impl Fn() -> bool + Send + 'static) {
-    tokio::task::spawn_blocking(move || wait(what, Duration::from_secs(15), check))
-        .await
-        .unwrap();
-}

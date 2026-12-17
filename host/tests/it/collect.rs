@@ -46,9 +46,21 @@ fn withhold_subscribe(host: &Host, name: &str) {
         .grant;
     host.revoke(&local(name), &grant).unwrap();
 }
-/// Whether the state of `local/<slug>` holds `key`. Closes the host first.
+/// Whether the state of `local/<slug>` holds `key`. Closes the host first. A background thread
+/// of the async runtime may still hold the last host reference for a moment after the test's
+/// drop, so the state database can be open briefly; it waits up to 10 s for it to close.
 fn has_key(home: &Path, slug: &str, key: &str) -> bool {
-    let db = redb::Database::open(home.join("state/state.redb")).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let db = loop {
+        match redb::Database::open(home.join("state/state.redb")) {
+            Err(redb::DatabaseError::DatabaseAlreadyOpen)
+                if std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => break other.unwrap(),
+        }
+    };
     let id = blake3::hash(format!("local/{slug}").as_bytes()).to_hex()[..32].to_owned();
     let name = format!("s/{id}");
     let txn = db.begin_read().unwrap();

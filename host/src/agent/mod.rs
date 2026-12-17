@@ -35,31 +35,6 @@ pub(crate) struct ModRef {
 /// A request or stream effect of a call, applied after the whole chain succeeded and committed (19.6).
 #[derive(Clone, Debug)]
 pub(crate) enum Effect {
-    Push {
-        id: String,
-        body: Vec<u8>,
-        hop: u8,
-        by: ModRef,
-        origin: String,
-    },
-    Cancel {
-        id: String,
-        /// The consumer the call acted for: applied only while it still is the stream's, and
-        /// the stream has changed consumer as often as it had at the call.
-        by: Consumer,
-        handoffs: u32,
-    },
-    HandOff {
-        id: String,
-        to: ModRef,
-        /// The install generation of `to` at the call (19.6, At apply).
-        to_gen: Option<u64>,
-    },
-    Resume {
-        id: String,
-        by: Consumer,
-        handoffs: u32,
-    },
     TimerAfter {
         owner: ModRef,
         id: String,
@@ -71,16 +46,6 @@ pub(crate) enum Effect {
     TimerCancel {
         owner: ModRef,
         id: String,
-    },
-    /// `claude-code.start` or `claude-code-shell.start` (19.3).
-    ClaudeStart {
-        id: String,
-        consumer: ModRef,
-        consumer_gen: Option<u64>,
-        origin: String,
-        origin_gen: Option<u64>,
-        launch: Arc<claude::launch::Launch>,
-        shell: bool,
     },
     AccessStart {
         id: String,
@@ -129,7 +94,6 @@ impl Effect {
     /// The key of the consumer's 32-streams limit, for an effect that opens a stream.
     fn consumer_key(&self) -> Option<String> {
         match self {
-            Self::ClaudeStart { consumer, .. } => Consumer::Mod(consumer.clone()).key(),
             Self::AccessStart { owner, .. } => Consumer::Mod(owner.clone()).key(),
             _ => None,
         }
@@ -206,28 +170,10 @@ pub(crate) fn timer_ops(
         .collect()
 }
 
-/// What the call knows of a stream: the hub's view, changed by the effects of this chain.
+/// What the call knows of a stream: its consumer mod, from a 0.2.0 Claude session or the hub;
+/// none for a consumer that a test holds.
 struct View {
-    consumer: ViewConsumer,
-    handed_off: bool,
-    handoffs: u32,
-    in_chain: bool,
-}
-
-/// A session owner in a call view. Keep this separate from the page stream
-/// consumer so retiring guest stream sinks cannot change Claude ownership.
-#[derive(Clone, Debug, PartialEq)]
-enum ViewConsumer {
-    Mod(ModRef),
-    Other(Consumer),
-}
-impl From<Consumer> for ViewConsumer {
-    fn from(consumer: Consumer) -> Self {
-        match consumer {
-            Consumer::Mod(owner) => Self::Mod(owner),
-            other => Self::Other(other),
-        }
-    }
+    consumer: Option<ModRef>,
 }
 
 impl Invocation {
@@ -241,67 +187,23 @@ impl Invocation {
     fn package_of(&self, local: &LocalName) -> Option<u64> {
         self.chain.snapshot.install_of(local)
     }
-    fn view(&self, log: &[Effect], id: &str) -> Option<View> {
-        self.view_of(log, id, false)
-    }
-    fn view_of(&self, log: &[Effect], id: &str, closing: bool) -> Option<View> {
-        let mut view = log.iter().find_map(|e| match e {
-            // A Claude stream opened in this chain
-            // (19.2, Commit).
-            Effect::ClaudeStart {
-                id: i, consumer, ..
-            } if i == id => Some(View {
-                consumer: ViewConsumer::Mod(consumer.clone()),
-                handed_off: false,
-                handoffs: 0,
-                in_chain: true,
-            }),
-            _ => None,
-        });
-        if view.is_none() {
-            let host = self.chain.host().ok()?;
-            if let Some(bridge) = host.v2_sessions.by_id(id) {
-                // Shared Claude method checks use this view. The v2 session
-                // itself stays in the direct table, never in the legacy hub.
-                view = Some(View {
-                    consumer: ViewConsumer::Mod(
-                        bridge.owner.lock().expect("session owner lock").clone(),
-                    ),
-                    handed_off: bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
-                    handoffs: u32::from(
-                        bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
-                    ),
-                    in_chain: false,
-                });
-            } else {
-                let info = if closing {
-                    host.hub.info_closing(id)?
-                } else {
-                    host.hub.info(id)?
-                };
-                view = Some(View {
-                    consumer: info.consumer.into(),
-                    handed_off: info.handed_off,
-                    handoffs: info.handoffs,
-                    in_chain: false,
-                });
-            }
+    /// What a call may know of a stream (19.2): a 0.2.0 Claude session, else a host stream.
+    fn view(&self, id: &str) -> Option<View> {
+        let host = self.chain.host().ok()?;
+        if let Some(bridge) = host.v2_sessions.by_id(id) {
+            // Shared Claude method checks use this view. The v2 session
+            // itself stays in the direct table, never in the legacy hub.
+            let owner = bridge.owner.lock().expect("session owner lock").clone();
+            return Some(View {
+                consumer: Some(owner),
+            });
         }
-        let mut view = view?;
-        for e in log {
-            match e {
-                Effect::Cancel { id: i, .. } if i == id => {
-                    return None;
-                }
-                Effect::HandOff { id: i, to, .. } if i == id => {
-                    view.consumer = ViewConsumer::Mod(to.clone());
-                    view.handed_off = true;
-                    view.handoffs += 1;
-                }
-                _ => {}
-            }
-        }
-        Some(view)
+        let consumer = match host.hub.info(id)?.consumer {
+            Consumer::Mod(owner) => Some(owner),
+            #[cfg(test)]
+            Consumer::Held { .. } => None,
+        };
+        Some(View { consumer })
     }
     /// The gate of 19.2 (Commit): held from the checks of a call to the push of its effect, so
     /// that two chains in flight cannot both pass a limit.
@@ -442,146 +344,44 @@ fn live_mod(
     })
 }
 
-/// Whether the consumer still holds the enabled mod, the `Call` link `via` to this provider and
-/// the grant of it (19.2, Ends; Q46).
-fn via_holds(
-    catalog: &crate::catalog::Catalog,
-    consumer: &ModRef,
-    producer: &LocalName,
-    via: &watane_pkg::InterfaceName,
-) -> bool {
-    catalog.mods.iter().any(|m| {
-        m.local == consumer.local
-            && m.identity == consumer.identity
-            && m.enabled
-            && m.links.iter().any(|l| {
-                matches!(l.kind, crate::LinkKind::Call)
-                    && l.interface == *via
-                    && l.provider.as_ref() == Some(producer)
-            }) && m.grants.iter().any(|g| {
-            g.granted
-                && matches!(&g.grant, watane_pkg::Grant::Call { interface, .. } if interface == via)
-        })
-    })
-}
-
 impl Host {
-    /// Ends the mod streams whose consumer lost the `Call` grant, the link or the provider that
-    /// `open` ran through (19.2, Ends). Called after every catalog write.
-    pub(crate) fn end_lost_streams(&self) {
-        // A stream of `https-stream` depends on the `Http` grant of its host (19.4).
-        let vias = self.hub.vias();
-        if vias.is_empty() {
-            return;
-        }
-        let lost: Vec<String> = {
-            let catalog = self
-                .catalog
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
-            vias.into_iter()
-                .filter(|(_, consumer, producer, via)| {
-                    !via_holds(&catalog, consumer, producer, via)
-                })
-                .map(|(id, ..)| id)
-                .collect()
-        };
-        self.hub.end_gone(&lost);
-    }
-    /// Runs `f` with the bytes that the chains in flight have queued for `origin` and in all,
-    /// holding their gate (19.2, Commit): host admission counts them as a mod's push does.
-    pub(crate) fn with_pending<R>(&self, origin: &str, f: impl FnOnce((usize, usize)) -> R) -> R {
-        let chains = self
+    /// Runs `f` holding the gate of the chains in flight (19.2, Commit). No 0.2.0 effect queues
+    /// stream bytes in a chain, so the pending bytes it passes, for the origin and in all, are 0.
+    pub(crate) fn with_pending<R>(&self, _origin: &str, f: impl FnOnce((usize, usize)) -> R) -> R {
+        let _gate = self
             .chains
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
-        let pending = pending_in_flight(&chains);
-        f((pending.0.get(origin).copied().unwrap_or(0), pending.1))
+        f((0, 0))
     }
-    /// The pending bytes of the chains in flight, by origin and in all, without waiting for their
-    /// gate: `None` when the gate or a chain's log is busy. The hub lock is held by the caller,
-    /// which is after the gate in the lock order, so it may only try (19.2, Commit).
+    /// The pending bytes of the chains in flight, without waiting for their gate: `None` when the
+    /// gate or a chain's log is busy. The hub lock is held by the caller, which is after the gate
+    /// in the lock order, so it may only try (19.2, Commit).
     pub(crate) fn try_pending(&self) -> Option<Pending> {
         let chains = self.chains.try_lock().ok()?;
-        let logs: Option<Vec<_>> = chains
+        chains
             .iter()
             .filter_map(std::sync::Weak::upgrade)
-            .map(|c| c.log.try_lock().ok().map(|log| pending_of(&log)))
-            .collect();
-        Some(sum_pending(logs?))
+            .all(|c| c.log.try_lock().is_ok())
+            .then(Pending::default)
     }
-    /// A chain ended, committed or rolled back: its pending bytes are no longer held, so the
-    /// producers refused for them are scanned again, with the gate held (19.2, In flight).
+    /// A chain ended, committed or rolled back: the producers refused while it ran are scanned
+    /// again, with the gate held (19.2, In flight).
     pub(crate) fn chain_ended(&self) {
-        let chains = self
+        let _gate = self
             .chains
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
-        self.hub.scan_ready_with(pending_in_flight(&chains));
+        self.hub.scan_ready_with(Pending::default());
     }
     /// Applies the effects of a succeeded chain, in call order (19.6, At apply).
     pub(crate) fn apply_effects(&self, effects: Vec<Effect>) {
-        // A `claude` process starts after the whole chain is applied, so that a `cancel` of the
-        // same chain ends the stream before any process starts (19.3, At apply).
-        let mut runs = Vec::new();
         for effect in effects {
             match effect {
                 Effect::TimerAfter { owner, id, due, .. } => self
                     .timers
                     .arm(crate::state::timer_key(&owner.identity, &id), due),
                 Effect::TimerCancel { .. } => {}
-                Effect::HandOff { ref to, to_gen, .. } => {
-                    // The new consumer must still be the install that was called (19.6, At apply).
-                    let catalog = self
-                        .catalog
-                        .lock()
-                        .expect("lock poisoned: another thread panicked while holding it");
-                    let valid = catalog.mods.iter().any(|m| {
-                        m.local == to.local
-                            && m.identity == to.identity
-                            && m.enabled
-                            && m.error.is_none()
-                            && to_gen.is_some_and(|g| catalog.install_of(&m.local) == Some(g))
-                    });
-                    self.hub.apply(self, effect, valid);
-                }
-                Effect::ClaudeStart {
-                    id,
-                    consumer,
-                    consumer_gen,
-                    origin,
-                    origin_gen,
-                    launch,
-                    shell,
-                } => {
-                    // The stream opens under the catalog lock, so that a `remove` of the
-                    // origin either comes first (not valid) or ends the stream (19.6, At apply).
-                    let catalog = self
-                        .catalog
-                        .lock()
-                        .expect("lock poisoned: another thread panicked while holding it");
-                    let valid = {
-                        let grant = if shell {
-                            watane_pkg::Grant::ClaudeCodeShell
-                        } else {
-                            watane_pkg::Grant::ClaudeCode
-                        };
-                        live_mod(
-                            &catalog,
-                            Some(&consumer.local),
-                            &consumer.identity,
-                            consumer_gen,
-                        ) && live_mod(&catalog, None, &origin, origin_gen)
-                            && catalog.mods.iter().any(|m| {
-                                m.local == consumer.local
-                                    && m.grants.iter().any(|g| g.granted && g.grant == grant)
-                            })
-                    };
-                    runs.extend(self.claude_start(
-                        id, consumer, origin, origin_gen, launch, shell, false, None, valid,
-                    ));
-                    drop(catalog);
-                }
                 Effect::AccessStart {
                     id,
                     owner,
@@ -657,11 +457,7 @@ impl Host {
                         valid,
                     );
                 }
-                other => self.hub.apply(self, other, true),
             }
-        }
-        for job in runs {
-            self.claude_run(job);
         }
     }
 }
@@ -673,62 +469,6 @@ pub(crate) type Pending = (
     usize,
     std::collections::HashMap<String, (usize, usize)>,
 );
-
-fn pending_of(log: &[Effect]) -> Pending {
-    let (mut by_origin, mut all, mut by_stream) = (
-        std::collections::HashMap::new(),
-        0,
-        std::collections::HashMap::new(),
-    );
-    for e in log {
-        if let Effect::Push {
-            body, origin, id, ..
-        } = e
-        {
-            *by_origin.entry(origin.clone()).or_insert(0) += body.len();
-            all += body.len();
-            let c: &mut (usize, usize) = by_stream.entry(id.clone()).or_insert((0, 0));
-            c.0 += 1;
-            c.1 += body.len();
-        }
-    }
-    (by_origin, all, by_stream)
-}
-/// The pending bytes of the chains in flight, under their gate.
-fn pending_in_flight(chains: &[std::sync::Weak<Chain>]) -> Pending {
-    sum_pending(
-        chains
-            .iter()
-            .filter_map(std::sync::Weak::upgrade)
-            .map(|c| {
-                pending_of(
-                    &c.log
-                        .lock()
-                        .expect("lock poisoned: another thread panicked while holding it"),
-                )
-            })
-            .collect(),
-    )
-}
-fn sum_pending(logs: Vec<Pending>) -> Pending {
-    let (mut by_origin, mut all, mut by_stream) = (
-        std::collections::HashMap::new(),
-        0,
-        std::collections::HashMap::new(),
-    );
-    for (o, a, st) in logs {
-        for (k, v) in o {
-            *by_origin.entry(k).or_insert(0) += v;
-        }
-        for (k, v) in st {
-            let c: &mut (usize, usize) = by_stream.entry(k).or_insert((0, 0));
-            c.0 += v.0;
-            c.1 += v.1;
-        }
-        all += a;
-    }
-    (by_origin, all, by_stream)
-}
 
 #[cfg(test)]
 mod tests {
@@ -757,33 +497,5 @@ mod tests {
             "local/s448-provider",
             generation
         ));
-    }
-
-    /// 19.3 step 5 (review r7, F7.1): the pending of the chains in flight counts each stream's
-    /// own items and bytes, summed over the chains, beside the origin's and host's bytes.
-    #[test]
-    fn s100_fix19_pending_counts_each_streams_items_and_bytes_over_the_chains() {
-        let push = |id: &str, n: usize, origin: &str| Effect::Push {
-            id: id.into(),
-            body: vec![0; n],
-            hop: 0,
-            by: ModRef {
-                local: LocalName::parse("m").unwrap(),
-                identity: "i".into(),
-            },
-            origin: origin.into(),
-        };
-        let one = pending_of(&[push("a", 3, "o"), push("a", 5, "o"), push("b", 7, "p")]);
-        let two = pending_of(&[push("a", 11, "o")]);
-        let (by_origin, all, by_stream) = sum_pending(vec![one, two]);
-        assert_eq!(
-            by_origin,
-            std::collections::HashMap::from([("o".into(), 19), ("p".into(), 7)])
-        );
-        assert_eq!(all, 26);
-        assert_eq!(
-            by_stream,
-            std::collections::HashMap::from([("a".into(), (3, 19)), ("b".into(), (1, 7))])
-        );
     }
 }

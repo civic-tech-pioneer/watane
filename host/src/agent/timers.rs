@@ -474,7 +474,7 @@ mod tests {
     /// A queued firing rechecks its row when it starts (19.6).
     #[test]
     fn ac3_a_timer_cancelled_or_replaced_while_its_firing_waits_does_not_run() {
-        use super::{Arc, Duration, TimerOp, unix_ms};
+        use super::{Duration, TimerOp, unix_ms};
         use std::time::Instant;
 
         let dir = tempfile::tempdir().unwrap();

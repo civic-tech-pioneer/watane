@@ -619,8 +619,6 @@ impl Host {
     /// a manager that lost `Manage` loses its pending request, and every
     /// manager's pages are told to re-read.
     pub(crate) fn catalog_written(&self) {
-        // A mod stream depends on the consumer's `Call` grant of its link (19.2, Ends).
-        self.end_lost_streams();
         // Account requests retain both the origin client's authority and the sending mod's Http grant.
         self.v2_accounts
             .end_lost(&self.catalog.lock().expect("catalog lock poisoned"));

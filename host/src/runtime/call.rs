@@ -938,7 +938,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
 #[cfg(test)]
 fn test_chain_with_publish(host: &Host, effects: Vec<Effect>, publish: bool) -> Arc<Chain> {
     let chain = Arc::new(Chain {
-        host: host.weak.clone(),
+        host: std::sync::Weak::clone(&host.weak),
         snapshot: Arc::new(
             host.catalog
                 .lock()
@@ -4305,6 +4305,50 @@ mod tests {
         catalog.bump_install(&origin);
         assert_ne!(catalog.install_of(&origin), origin_gen);
         assert_eq!(committed_origin(&catalog), "local/counter");
+    }
+
+    /// 6.6 step 6: withdrawing a `Call` grant through `Host::revoke` stops the 0.2.0 pipes that
+    /// run through that link, and no other. This is the path that took over from the 0.1.0
+    /// `end_lost_streams`: it fails if `set_grant` stops fencing.
+    #[test]
+    fn s574_revoking_a_call_grant_fences_its_live_async_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
+            .unwrap();
+        let recs = LocalName::parse("recs").unwrap();
+        let shelf = LocalName::parse("shelf").unwrap();
+        let grant = host
+            .get(&recs)
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|g| g.granted && matches!(g.grant, Grant::Call { .. }))
+            .expect("recs holds its Call grant on shelf")
+            .grant;
+        let Grant::Call { interface, .. } = &grant else {
+            unreachable!("matched above");
+        };
+        assert_eq!(interface.to_string(), "mods:shelf/items@0.1.0");
+        let other: InterfaceName = "mods:shelf/other@0.1.0".parse().unwrap();
+        let through = Arc::new(crate::CallInterrupt::new());
+        let other_link = Arc::new(crate::CallInterrupt::new());
+        let other_owner = Arc::new(crate::CallInterrupt::new());
+        host.register_async_pipe(recs.clone(), interface.clone(), &through);
+        host.register_async_pipe(recs.clone(), other, &other_link);
+        host.register_async_pipe(shelf, interface.clone(), &other_owner);
+        host.revoke(&recs, &grant).unwrap();
+        assert!(
+            through.load(),
+            "a pipe through the withdrawn link kept running"
+        );
+        assert!(!other_link.load(), "a pipe through another link was fenced");
+        assert!(!other_owner.load(), "another mod's pipe was fenced");
     }
 
     #[test]

@@ -476,11 +476,9 @@ async fn s574_removed_provider_unbinds_async_call_and_denies_its_use() {
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
     let recs = LocalName::parse("recs").unwrap();
     let shelf = LocalName::parse("shelf").unwrap();
-    assert!(
-        call(&host, "recs", "api.who-of-shelf", serde_json::Value::Null)
-            .await
-            .is_ok()
-    );
+    call(&host, "recs", "api.who-of-shelf", serde_json::Value::Null)
+        .await
+        .expect("the provider answers before its removal");
 
     host.remove(&shelf, true).unwrap();
     let links = host.get(&recs).unwrap().links;
