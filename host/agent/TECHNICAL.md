@@ -356,21 +356,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   Otherwise the tool does not run: a job's item is `{"err":{"code":"unknown-tool",..}}`
   (when the handle, its opener or the origin client is gone, no item: the job's stream ends `gone`, as a live job's does at a withdrawal, 19.7) and `tools/call` answers
   `-32602`.
-- **Borrowed authority**. A tool that runs on the handle's
-  origin client's authority (a job or a `tools/call` on `/mcp/agent`, and every call nested in
-  it) may only do work that ends with that call. So in such a chain the host refuses, at the
-  call, each request that would outlive it: `agent-tools.open` fails `not-granted`; and
-  `agent-tools.call`, `streams.open`, `claude-code.start`, `claude-code-shell.start`,
-  `accounts.send` and `timers.after` fail the call `not_granted`, so the tool's call ends as any failed call does (a job's item `{"err":{"code":
-  "not_granted",..}}`, `tools/call` an error result). Most of these have no such case in their
-  WIT. `agent-tools.call` has `not-granted`, but the host still fails the whole call, on
-  purpose: a returned case would let the tool go on and commit what it did before, while a
-  failed call rolls all of it back. A handle, a stream or a timer therefore
-  never carries borrowed authority past the call, and a withdrawn toolset consent leaves none
-  behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
-  `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
-  such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > For a 0.2.0 mod: A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; the same rollback rule holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)).
+- **Borrowed authority.** A task using a toolset's origin-client authority ends that authority at `task.return`. The host refuses `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send, `timers.after`, and `state.commit` under 6.7 rule 1 before that return. The task's call fails `not_granted` and its writes roll back; a nested callee's writes committed at its own return remain committed. After `task.return`, the task's writes and value stand, and later host imports return cancellation while a nested `mods:*` call remains pending under 6.6 rule 2.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's
