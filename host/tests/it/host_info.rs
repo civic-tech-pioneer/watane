@@ -8,8 +8,14 @@ use watane_pkg::Grant;
 
 #[tokio::test]
 async fn regress_s198_harness_ask_without_a_fake_says_no_fake() {
-    let harness = Harness::open(&fixture("s448-agent"), Default::default()).unwrap();
-    let message = match harness.call_async("api.ask-manage", Value::Null).await {
+    let harness = Harness::open(&fixture("s574-host-info"), Default::default()).unwrap();
+    let message = match harness
+        .call_async(
+            "api.start",
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        )
+        .await
+    {
         Ok(outcome) => panic!("expected a trap, got {outcome}"),
         Err(error) => error.message,
     };
