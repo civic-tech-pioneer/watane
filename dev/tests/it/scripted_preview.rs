@@ -36,6 +36,13 @@ impl Preview {
         copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
         fs::create_dir_all(&tests).unwrap();
+        if fixture_name == "accounts-v2" {
+            fs::write(
+                tests.join("initial-state.json"),
+                br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
+            )
+            .unwrap();
+        }
         Self(temp)
     }
 
