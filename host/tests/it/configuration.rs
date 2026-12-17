@@ -144,7 +144,7 @@ fn ac1_fresh_home_installs_exact_grants_without_confirm_install() {
     assert!(rig.fake.installs.lock().unwrap().is_empty());
     assert_eq!(*rig.fake.initials.lock().unwrap(), vec![digest]);
     let state = granted(&rig.host, &local);
-    assert!(state.len() >= 3);
+    assert_eq!(state.len(), 2, "accounts-v2 declares two HTTP grants");
     for (grant, on) in state {
         assert_eq!(on, grant != http("api.openai.com"), "{grant:?}");
     }
