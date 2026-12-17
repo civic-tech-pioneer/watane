@@ -26,7 +26,11 @@ impl Stream {
     async fn frame(&mut self) -> String {
         loop {
             if let Some(end) = self.buffered.windows(2).position(|w| w == b"\n\n") {
-                return String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
+                let frame = String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
+                if !frame.starts_with(':') {
+                    return frame;
+                }
+                continue;
             }
             self.buffered
                 .extend(self.response.chunk().await.unwrap().expect("stream ended"));
@@ -357,7 +361,7 @@ async fn ac8_program_emits_counter_events() {
     let mut preview =
         Preview::start_with(home.path(), &["--install".as_ref(), counter.as_os_str()]);
     let origin = format!("http://counter.localhost:{}", preview.ready.port);
-    let client = preview.client("counter.localhost", "127.0.0.1");
+    let client = preview.stream_client("counter.localhost", "127.0.0.1");
     let mut stream = Stream::open(&client, &origin).await;
     assert_eq!(
         call(&client, &origin, "api.add")
