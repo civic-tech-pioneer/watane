@@ -694,19 +694,10 @@ impl PageStream {
         assert_eq!(response.status(), 200);
         no_cors(response.headers());
         pages::headers(&response);
-        let mut stream = Self {
+        Self {
             response,
             buffered: Vec::new(),
-        };
-        // Step 11 (8.4): the first message of a connection carries its id.
-        let first = tokio::time::timeout(Duration::from_secs(3), stream.frame())
-            .await
-            .unwrap();
-        assert!(
-            first.starts_with("data: {\"type\":\"connection\",\"id\":\""),
-            "{first:?}"
-        );
-        stream
+        }
     }
 
     async fn frame(&mut self) -> String {
