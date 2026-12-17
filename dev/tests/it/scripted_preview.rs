@@ -967,7 +967,13 @@ hosts = ["judge.test", "second.test"]
             json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":unsafe_score},"off_task":{"type":"noul","noul":if unsafe_score == 0.0 {0.0} else {0.1}}},"usage":{}})
         );
     }
-    assert_eq!(exchange(&reused)["status"], 307);
+    assert!(
+        send(&reused, url, "POST")
+            .as_str()
+            .unwrap()
+            .contains("HTTP request denied"),
+        "account-bound requests must not follow scripted redirects"
+    );
     assert!(calls.join("judge/3.json").exists());
     assert!(!calls.join("judge/4.json").exists());
     assert!(!calls.join("responses/1.json").exists());
