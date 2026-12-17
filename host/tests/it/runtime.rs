@@ -497,6 +497,28 @@ fn ac2_links_require_a_provider_on_preview_install() {
         0
     );
 }
+
+#[tokio::test]
+async fn s574_removed_provider_unbinds_async_call_and_denies_its_use() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
+    let recs = LocalName::parse("recs").unwrap();
+    let shelf = LocalName::parse("shelf").unwrap();
+    assert!(
+        call(&host, "recs", "api.who-of-shelf", serde_json::Value::Null)
+            .await
+            .is_ok()
+    );
+
+    host.remove(&shelf, true).unwrap();
+    let links = host.get(&recs).unwrap().links;
+    assert!(links.iter().all(|link| link.provider.is_none()));
+    assert!(links.iter().all(|link| link.provider_interface.is_none()));
+    let error = call(&host, "recs", "api.who-of-shelf", serde_json::Value::Null)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, watane_host::CallCode::NotGranted, "{error:?}");
+}
 #[test]
 fn ac11_fixtures_are_components_available_without_a_wasm_toolchain() {
     for name in [
