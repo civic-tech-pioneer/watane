@@ -297,16 +297,39 @@ impl Claude {
         result["ok"].clone()
     }
     fn start(&self, folder: &str) -> String {
+        self.app.eval("mod-claude", r#"
+            if (!window.__claudeStreams) {
+                window.__claudeStreams = {};
+                watane.on(message => {
+                    if (message.type !== 'stream' && message.type !== 'stream-end') return;
+                    const stream = window.__claudeStreams[message.stream] ||= {items: [], end: null};
+                    if (message.type === 'stream-end') return;
+                    const line = new TextDecoder().decode(Uint8Array.from(message.value));
+                    if (line.startsWith('end:')) stream.end = line.slice(4);
+                    else stream.items.push(line);
+                });
+            }
+            null
+        "#);
         let launch = json!({"version": 1, "workspace": folder, "profile": "coder"}).to_string();
         let s = self.page("api.start", json!({"launch": launch}));
-        assert_eq!(s.as_str().unwrap().len(), 32, "no stream id: {s}");
-        s.as_str().unwrap().to_owned()
+        let id = s["stream"].as_str().expect("no stream id");
+        assert_eq!(id.len(), 32, "no stream id: {s}");
+        id.to_owned()
     }
     fn items(&self, s: &str) -> Vec<String> {
-        serde_json::from_value(self.page("api.items", json!({"s": s}))).unwrap()
+        serde_json::from_value(self.app.eval(
+            "mod-claude",
+            &format!("window.__claudeStreams[{}]?.items || []", json!(s)),
+        ))
+        .unwrap()
     }
     fn ended(&self) -> Vec<String> {
-        serde_json::from_value(self.page("api.ended", Value::Null)).unwrap()
+        serde_json::from_value(self.app.eval(
+            "mod-claude",
+            "Object.entries(window.__claudeStreams || {}).filter(([, v]) => v.end).map(([id, v]) => id + ' ' + v.end)",
+        ))
+        .unwrap()
     }
     fn until_items(&self, s: &str, what: &str, test: impl Fn(&[String]) -> bool) {
         let end = Instant::now() + TIMEOUT;
@@ -375,8 +398,7 @@ fn new_folder() -> (tempfile::TempDir, String) {
     (dir, path)
 }
 fn pending(folder: &str) -> String {
-    json!({"type": "consent-pending", "what": format!("workspace:local/claude:{folder}")})
-        .to_string()
+    format!("consent-pending:workspace:local/claude:{folder}")
 }
 fn question(folder: &str) -> String {
     format!("Let claude (local) have agents work in {folder} (coder, through claude (local))?")

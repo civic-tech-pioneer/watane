@@ -1,0 +1,10 @@
+package mods:claude-front@0.1.0;
+
+interface api {
+  run: async func() -> bool;
+}
+
+world claude-front {
+  import mods:claude/api@0.1.0;
+  export api;
+}

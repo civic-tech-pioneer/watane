@@ -6,6 +6,30 @@ use serde_json::{Value, json};
 use watane_host::{CallCode, Caller, Harness, Host, Limits, Mode};
 use watane_pkg::Grant;
 
+#[test]
+fn s574_claude_page_and_front_fixtures_install_with_02_grants_and_link() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("claude"), fixture("claude-front")], 0)
+        .unwrap();
+    let claude = host.get(&local("claude")).unwrap();
+    assert!(
+        claude
+            .grants
+            .iter()
+            .any(|g| g.grant == Grant::ClaudeCode && g.granted)
+    );
+    assert!(
+        claude
+            .grants
+            .iter()
+            .any(|g| g.grant == Grant::ClaudeCodeShell && g.granted)
+    );
+    let front = host.get(&local("claude-front")).unwrap();
+    assert_eq!(front.links.len(), 1);
+    assert_eq!(front.links[0].provider, Some(local("claude")));
+}
+
 #[tokio::test]
 async fn s574_harness_start_without_a_claude_binary_reports_no_binary() {
     let harness = Harness::open(&fixture("s574-host-info"), Default::default()).unwrap();

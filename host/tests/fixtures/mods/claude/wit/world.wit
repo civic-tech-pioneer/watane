@@ -1,0 +1,12 @@
+package mods:claude@0.1.0;
+
+interface api {
+  start: async func(launch: string) -> stream<list<u8>>;
+}
+
+world claude {
+  import watane:host/claude-code@0.2.0;
+  import watane:host/claude-code-shell@0.2.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

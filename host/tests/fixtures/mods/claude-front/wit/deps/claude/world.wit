@@ -1,0 +1,9 @@
+package mods:claude@0.1.0;
+
+interface api {
+  start: async func(launch: string) -> stream<list<u8>>;
+}
+
+world claude {
+  export api;
+}
