@@ -291,8 +291,8 @@ fn ac1_home_and_port_default_and_port_is_validated_app_f_1() {
 
 #[test]
 fn ac7_specs_and_notes_record_s44_behavior() {
-    let technical = include_str!("../../TECHNICAL.md");
-    let functional = include_str!("../../FUNCTIONAL.md");
+    let technical = crate::support::app_spec("TECHNICAL.md");
+    let functional = crate::support::app_spec("FUNCTIONAL.md");
     for text in [
         "you",
         "No mods found",
@@ -310,7 +310,7 @@ fn ac7_specs_and_notes_record_s44_behavior() {
 
 #[test]
 fn ac8_specs_record_toolset_removal_and_readable_causes() {
-    let technical = read("TECHNICAL.md");
+    let technical = crate::support::app_spec("TECHNICAL.md");
     assert!(technical.contains("| `toolset_remove` | main | `name` | `null` |"));
     assert!(technical.contains("tools: [string]"));
     for message in [
@@ -325,12 +325,14 @@ fn ac8_specs_record_toolset_removal_and_readable_causes() {
     ] {
         assert!(technical.contains(message), "TECHNICAL missing {message}");
     }
-    assert!(read("FUNCTIONAL.md").contains("remove a saved toolset"));
-    assert!(
-        !std::fs::read_to_string(root().join("../host/TECHNICAL.md"))
-            .unwrap()
-            .contains("`remove_toolset`, `toolsets`, and `tokens` wait")
-    );
+    assert!(crate::support::app_spec("FUNCTIONAL.md").contains("remove a saved toolset"));
+    for doc in ["../host/TECHNICAL.md", "../host/edge/TECHNICAL.md"] {
+        assert!(
+            !std::fs::read_to_string(root().join(doc))
+                .unwrap()
+                .contains("`remove_toolset`, `toolsets`, and `tokens` wait")
+        );
+    }
     assert!(read("NOTES.md").contains("S58"));
 }
 

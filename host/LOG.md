@@ -2,6 +2,22 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-15: scenario ids carry their unit
+
+Scenario ids renamed to `HOST-S-<n>` in this unit's contracts (spec README rule 7), so they never read as slice ids. Records (`NOTES.md`, this log) keep the old ids.
+
+## 2026-12-14: split into capabilities (catalog, runtime, edge, agent, claude)
+
+The human (Merlijn, in the project thread): "we need to recognize that at some point a functional specification becomes large enough that we need to split it up in capabilities, each of which gets their own functional document and technical document." And: "every time that we update the specifications of a module, that we should look into whether there is an appropriate split ... If there is no such natural split, we shouldn't force it. If there is one, we should probably take it."
+
+Form only: every requirement, scenario and section moved whole, with its id and its number.
+
+- split: host into catalog (2.4, 3, 4, 5, 6.10), runtime (2.5, 2.6, 6, 7, 9), edge (8, 9.3, 10, 11, 12), agent (19), claude (19.3); the index keeps 1, 2, 13, 14, 16, 17 and adds 20 (the map).
+- split check: cohesion, each capability has one line of responsibility (FUNCTIONAL section 0); coupling, each reaches the others through the offers named there; code, each matches modules (`src/agent/claude/`, `src/agent/`, `src/runtime/` with `state.rs`, `catalog.rs` with `home.rs` and `manage.rs`; edge is `server.rs`, `pages.rs`, `tools.rs`, `api.rs`, `confirm.rs` and `bin/`, which can move to one folder); complexity, each is large enough to build a slice from its own two documents and the index.
+- split check, not taken: tools (10) and the program (12) alone are too small to warrant a capability; runtime's host interfaces (6.11 to 6.15) share the linker of 6.4.
+- records moved to NOTES.md: section 15 (build plan) and section 18 (questions for spec/).
+- areas renamed from build steps ("Step 1: Make") to what each capability does, each with `serves`; "shall" written as "must"; probe names `V8`, `V27` to `V30` in backticks; `Realises:` lines added (inferred from section titles, for review).
+
 ## 2026-12-09: review round 4 nested byte-list cut
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a nested call releases its argument charge at task return; a lifted value past the hostcall fuel budget traps; a parked refusal can keep lifted arguments on the host until the person disables the mod.

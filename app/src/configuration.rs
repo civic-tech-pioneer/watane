@@ -96,6 +96,7 @@ fn save_entry(m: &InstalledMod, mods: &[InstalledMod], parties: &Parties) -> Pla
         release: Some(release.to_string()),
         publisher: Some(words::party(&release.publisher.to_string(), parties)),
         becomes_main: false,
+        object_methods_without_gone: Vec::new(),
         replaces: None,
         grants: m
             .grants

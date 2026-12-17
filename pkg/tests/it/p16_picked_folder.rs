@@ -72,12 +72,12 @@ fn import_derives_grant_without_a_path_field() {
     put(
         dir.path(),
         "wit/world.wit",
-        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/picked-folder@0.1.0; export api; }",
+        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/picked-folder@0.2.0; export api; }",
     );
     put(
         dir.path(),
         "wit/deps/watane-host/host.wit",
-        "package watane:host@0.1.0; interface picked-folder { read: func(path: string) -> list<u8>; }",
+        "package watane:host@0.2.0; interface picked-folder { read: func(path: string) -> list<u8>; }",
     );
     assert_eq!(
         Mod::read(dir.path()).unwrap().grants(),

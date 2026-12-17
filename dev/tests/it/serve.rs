@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 struct Mod {
@@ -74,29 +74,28 @@ impl Drop for Mod {
         }
     }
 }
-fn legacy(dir: &std::path::Path) {
+fn import_provider_get(dir: &Path) {
     let world = dir.join("wit/world.wit");
     let text = fs::read_to_string(&world).unwrap();
+    assert!(text.contains("world hello {"), "template world changed");
     fs::write(
         world,
-        text.replace("state@0.2.0", "state@0.1.0")
-            .replace("add: async func", "add: func")
-            .replace("get: async func", "get: func"),
-    )
-    .unwrap();
-    fs::write(
-        dir.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+        text.replace(
+            "world hello {",
+            "world hello {\n  import mods:provider/api@0.1.0;",
+        ),
     )
     .unwrap();
     let logic = dir.join("logic/src/lib.rs");
     let text = fs::read_to_string(&logic).unwrap();
+    let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+    assert!(text.contains(original), "template get body changed");
     fs::write(
         logic,
-        text.replace("async fn add()", "fn add()")
-            .replace("async fn get()", "fn get()")
-            .replace(".expect(\"state get\")", "")
-            .replace(".expect(\"state put\")", ""),
+        text.replace(
+            original,
+            "async fn get() -> u32 { let _ = mods::provider::api::get().await; decode(state::get(\"count\").expect(\"state get\").as_deref()) }",
+        ),
     )
     .unwrap();
 }
@@ -595,21 +594,11 @@ fn ac3_failed_contract_reports_test_next() {
 #[ignore = "slow: failed serve keeps a provider's uncovered warning"]
 fn regress_s419_failed_serve_keeps_provider_uncovered_warning() {
     let mut m = Mod::new(false);
-    legacy(&m.dir);
     m.cache = support::cache().to_path_buf();
     let provider = m.temp.path().join("provider");
     watane_dev::template::new_mod(&provider, "provider").unwrap();
-    legacy(&provider);
     watane_dev::deps::add_local(&m.dir, &provider).unwrap();
-    let world = m.dir.join("wit/world.wit");
-    fs::write(
-        &world,
-        fs::read_to_string(&world).unwrap().replace(
-            "world hello {",
-            "world hello {\n  import mods:provider/api@0.1.0;",
-        ),
-    )
-    .unwrap();
+    import_provider_get(&m.dir);
     fs::write(
         provider.join("tests/counter.json"),
         r#"{"steps":[{"call":"api.get","returns":0}]}"#,
@@ -861,7 +850,6 @@ fn regress_s11_provider_failure_next_reproduces_it_dev_f_25() {
     // DEV-F-25 (part): checks that `serve` tests a local provider and refuses on its failure;
     // not a started preview or its report.
     let mut m = Mod::new(false);
-    legacy(&m.dir);
     m.cache = support::cache().to_path_buf();
     let out = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
         .current_dir(m.temp.path())
@@ -869,15 +857,13 @@ fn regress_s11_provider_failure_next_reproduces_it_dev_f_25() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    legacy(&m.temp.path().join("provider"));
     let (code, v) = m.run(&["add", "../provider", "--json"]);
     assert_eq!(code, 0, "{v}");
-    let world = m.dir.join("wit/world.wit");
-    let text = fs::read_to_string(&world).unwrap().replace(
-        "world hello {",
-        "world hello {\n  import mods:provider/api@0.1.0;",
-    );
-    fs::write(world, text).unwrap();
+    import_provider_get(&m.dir);
+    let contract = m.dir.join("tests/counter.json");
+    let mut test: Value = serde_json::from_slice(&fs::read(&contract).unwrap()).unwrap();
+    test["fakes"] = serde_json::json!({"mods:provider/api": {"get": 0}});
+    fs::write(contract, test.to_string()).unwrap();
     let (code, v) = m.run(&["test", "--json"]);
     assert_eq!(code, 0, "the consumer alone passes: {v}");
     fs::write(

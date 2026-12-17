@@ -815,7 +815,7 @@ fn rename_ratings(dir: &Path, slug: &str) {
     let wasm = dir.join("logic.wasm");
     let mut bytes = fs::read(&wasm).unwrap();
     // Component export section: count, external name, instance index, no type.
-    let old = b"\x0b\x1c\x01\x00\x16mods:ratings/api@0.1.0\x05\x0f\x00";
+    let old = b"\x0b\x1c\x01\x00\x16mods:ratings/api@0.1.0\x05\x10\x00";
     let offsets: Vec<_> = bytes
         .windows(old.len())
         .enumerate()
@@ -829,7 +829,7 @@ fn rename_ratings(dir: &Path, slug: &str) {
     );
     let mut export = vec![11, (name.len() + 6) as u8, 1, 0, name.len() as u8];
     export.extend_from_slice(name.as_bytes());
-    export.extend_from_slice(&[5, 15, 0]);
+    export.extend_from_slice(&[5, 16, 0]);
     bytes.splice(offsets[0]..offsets[0] + old.len(), export);
     fs::write(wasm, bytes).unwrap();
 }

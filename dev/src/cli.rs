@@ -862,17 +862,18 @@ fn run_in_dir(
                         return Ok(());
                     }
                     let order = deps::local_order(&root)?;
-                    for provider in order.iter().filter(|provider| *provider != &root) {
-                        if !provider.join("logic.wasm").is_file() {
-                            let built = test(provider);
-                            if !built.ok {
-                                return Err(built.errors.into_iter().next().unwrap_or_else(||
-                                    Problem::new(crate::outcome::Code::HostRefused, "local provider did not build")
-                                ));
-                            }
+                    // A present logic.wasm can predate an edit to the provider.
+                    match test_local_providers(&root, &order, false) {
+                        Ok(warnings) => tested.warnings.extend(warnings),
+                        Err(failed) => {
+                            let mut failed = *failed;
+                            tested.warnings.append(&mut failed.warnings);
+                            return Err(failed.errors.into_iter().next().unwrap_or_else(||
+                                Problem::new(crate::outcome::Code::HostRefused, "local provider did not build")
+                            ));
                         }
                     }
-                    check_local_links(&root, &order)
+                    check_local_links(&root, &order, Some(&format!("watane-dev test --json{args}")))
                 })();
                 if let Err(problem) = links {
                     tested.next = problem.fix.clone();
@@ -945,7 +946,7 @@ fn run_in_dir(
                     let script = script.map(|path| cwd.join(path));
                     let script = preview::read_script(&dir, script.as_deref())
                         .map_err(|error| vec![error])?;
-                    let mut tested = test_local(&dir);
+                    let mut tested = test_local_with_rerun(&dir, Some(&format!("watane-dev serve --json{args}")));
                     if !tested.ok {
                         outcome.warnings.append(&mut tested.warnings);
                         outcome.next = if tested.dir.as_deref() == Some(dir.as_path()) {
@@ -1182,53 +1183,74 @@ fn serve_next(result: &serde_json::Value, json: bool, args: &str) -> Option<Stri
 }
 
 fn test_local(dir: &Path) -> Outcome {
+    test_local_with_rerun(dir, None)
+}
+
+fn test_local_with_rerun(dir: &Path, rerun: Option<&str>) -> Outcome {
     let order = match deps::local_order(dir) {
         Ok(order) => order,
         Err(e) => return Outcome::new("test", Some(dir.to_path_buf())).fail(vec![e]),
     };
-    let mut warnings = Vec::new();
-    for provider in order.iter().cloned() {
-        if provider != dir && is_cached_provider(&provider) {
-            continue;
-        }
-        let mut tested = test(&provider);
-        // Warnings of every mod tested so far stay, the failed one's too (#426 F1.1).
-        for mut warning in std::mem::take(&mut tested.warnings) {
-            if provider != dir {
-                warning.message = format!("{}: {}", deps::label(&provider), warning.message);
-            }
-            warnings.push(warning);
-        }
-        if !tested.ok {
-            tested.warnings = warnings;
-            if provider != dir {
-                let slug = deps::label(&provider);
-                let path = quote(&provider);
-                let next = format!("watane-dev test --json --dir {path}");
-                tested.next = Some(next.clone());
-                for problem in &mut tested.errors {
-                    problem.message = format!("{slug}: {}", problem.message);
-                    problem.fix = Some(next.clone());
-                    let file = problem
-                        .file
-                        .as_deref()
-                        .map_or(provider.clone(), |f| provider.join(f));
-                    problem.file = Some(file.to_string_lossy().into_owned());
-                }
-            }
-            return tested;
-        }
+    let mut warnings = match test_local_providers(dir, &order, true) {
+        Ok(warnings) => warnings,
+        Err(tested) => return *tested,
+    };
+    let mut tested = test(dir);
+    warnings.append(&mut tested.warnings);
+    if !tested.ok {
+        tested.warnings = warnings;
+        return tested;
     }
     let mut outcome = Outcome::new("test", Some(dir.to_path_buf()));
     outcome.warnings = warnings;
-    if let Err(problem) = check_local_links(dir, &order) {
+    if let Err(problem) = check_local_links(dir, &order, rerun) {
         outcome.next = problem.fix.clone();
         return outcome.fail(vec![problem]);
     }
     outcome
 }
 
-fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
+fn test_local_providers(
+    dir: &Path,
+    order: &[PathBuf],
+    include_prebuilt: bool,
+) -> Result<Vec<Problem>, Box<Outcome>> {
+    let mut warnings = Vec::new();
+    for provider in order.iter().filter(|provider| {
+        *provider != dir
+            && !is_cached_provider(provider)
+            && (include_prebuilt
+                || provider.join("logic/Cargo.toml").is_file()
+                || !provider.join("logic.wasm").is_file())
+    }) {
+        let mut tested = test(provider);
+        // Warnings of every mod tested so far stay, the failed one's too (#426 F1.1).
+        for mut warning in std::mem::take(&mut tested.warnings) {
+            warning.message = format!("{}: {}", deps::label(provider), warning.message);
+            warnings.push(warning);
+        }
+        if !tested.ok {
+            tested.warnings = warnings;
+            let slug = deps::label(provider);
+            let path = quote(provider);
+            let next = format!("watane-dev test --json --dir {path}");
+            tested.next = Some(next.clone());
+            for problem in &mut tested.errors {
+                problem.message = format!("{slug}: {}", problem.message);
+                problem.fix = Some(next.clone());
+                let file = problem
+                    .file
+                    .as_deref()
+                    .map_or(provider.clone(), |f| provider.join(f));
+                problem.file = Some(file.to_string_lossy().into_owned());
+            }
+            return Err(Box::new(tested));
+        }
+    }
+    Ok(warnings)
+}
+
+fn check_local_links(dir: &Path, order: &[PathBuf], rerun: Option<&str>) -> Result<(), Problem> {
     if order.len() > 1 {
         static NEXT_HOME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         struct LinkHome(std::path::PathBuf);
@@ -1253,39 +1275,159 @@ fn check_local_links(dir: &Path, order: &[PathBuf]) -> Result<(), Problem> {
             watane_host::Limits::default(),
         )
         .map_err(Problem::internal)?;
-        host.plan(order.iter().cloned().map(watane_host::Source::Folder).collect())
-                .map_err(|error| {
-                    let message = error.to_string();
-                    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "))
-                        || matches!(&error, watane_host::HostError::NoFunction(text) if text.starts_with("linked async caller "));
-                    let provider = order.iter().filter(|path| *path != dir).find(|path| {
-                        let label = deps::label(path);
-                        // The host's local name begins with at most 21 bytes
-                        // of the slug (and may carry a collision suffix).
-                        let local = &label[..label.len().min(21)];
-                        message.contains(&format!("outlet of {local}"))
-                            || message.contains(&format!("from {local}"))
-                    });
-                    if mismatch {
-                        let add = provider.map_or_else(
-                            || order.iter().filter(|path| *path != dir)
-                                .map(|path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)))
-                                .collect::<Vec<_>>().join("; "),
-                            |path| format!("watane-dev add {} --dir {}", quote(path), quote(dir)),
-                        );
-                        Problem::new(
-                            crate::outcome::Code::ModInvalid,
-                            format!("subscriber does not match local provider: {message}"),
-                        ).fix(format!(
-                            "Re-add the local provider with: {add}; then run: watane-dev test --json --dir {}",
-                            quote(dir)
-                        ))
-                    } else {
-                        Problem::internal(error)
-                    }
-                })?;
+        host.plan(
+            order
+                .iter()
+                .cloned()
+                .map(watane_host::Source::Folder)
+                .collect(),
+        )
+        .map_err(|error| local_link_problem(error, dir, order, rerun))?;
     }
     Ok(())
+}
+
+fn local_link_problem(
+    error: watane_host::HostError,
+    dir: &Path,
+    order: &[PathBuf],
+    rerun: Option<&str>,
+) -> Problem {
+    let message = error.to_string();
+    let mismatch = matches!(&error, watane_host::HostError::Refused(text) if text.starts_with("subscription "))
+        || matches!(&error, watane_host::HostError::NoFunction(text) if text.starts_with("linked async caller "));
+    let locals = local_folders(order);
+    let folder = |local: &str| {
+        locals
+            .iter()
+            .find(|(name, _)| name == local)
+            .map(|(_, path)| *path)
+    };
+    let duplicate = matches!(&error, watane_host::HostError::PlanConflict { .. })
+        || matches!(&error, watane_host::HostError::InvalidMod { reason, .. } if reason == "twice in one plan");
+    if duplicate {
+        let mut by_slug: std::collections::BTreeMap<String, Vec<&Path>> =
+            std::collections::BTreeMap::new();
+        for path in order {
+            by_slug.entry(deps::label(path)).or_default().push(path);
+        }
+        if let Some((slug, paths)) = by_slug.into_iter().find(|(_, paths)| paths.len() > 1) {
+            let folders = paths
+                .iter()
+                .map(|path| quote(path))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let rerun = rerun
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("watane-dev test --json --dir {}", quote(dir)));
+            return Problem::new(crate::outcome::Code::ModInvalid,
+                format!("local provider {slug} has more than one folder ({folders}): {message}"))
+                .fix(format!("Keep one local provider for {slug} from these folders: {folders}; remove the other from the local dependency graph, then run: {rerun}"));
+        }
+    }
+    if let watane_host::HostError::AmbiguousProvider { consumer, .. } = &error {
+        let consumer = folder(consumer.as_ref()).unwrap_or(dir);
+        return Problem::new(crate::outcome::Code::ModInvalid, message)
+                            .fix(format!("Pick one local provider for {}, then update its dependency in {} and run: watane-dev test --json --dir {}", deps::label(consumer), quote(consumer), quote(consumer)));
+    }
+    if mismatch {
+        let (consumer_name, provider_name) = link_names(&message);
+        let consumer = consumer_name.and_then(folder).unwrap_or(dir);
+        let provider = provider_name.and_then(folder);
+        let rerun = if consumer == dir {
+            rerun
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("watane-dev test --json --dir {}", quote(consumer)))
+        } else {
+            format!("watane-dev test --json --dir {}", quote(consumer))
+        };
+        let add = provider.map_or_else(
+            || {
+                order
+                    .iter()
+                    .filter(|path| *path != consumer)
+                    .map(|path| format!("watane-dev add {} --dir {}", quote(path), quote(consumer)))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            },
+            |path| format!("watane-dev add {} --dir {}", quote(path), quote(consumer)),
+        );
+        if message.contains("caller import ") && message.contains(" is not an interface") {
+            let provider_test = provider.map_or_else(
+                || "watane-dev test --json --dir <provider folder>".to_owned(),
+                |path| format!("watane-dev test --json --dir {}", quote(path)),
+            );
+            return Problem::new(
+                crate::outcome::Code::ModInvalid,
+                format!("the local provider declares an outlet but never calls it: {message}"),
+            )
+            .fix(format!(
+                "Call the outlet from the provider's code, then run: {provider_test}"
+            ));
+        }
+        if message.contains("subscription has no matching outlet function") {
+            let provider_test = provider.map_or_else(
+                || "watane-dev test --json --dir <provider folder>".to_owned(),
+                |path| format!("watane-dev test --json --dir {}", quote(path)),
+            );
+            return Problem::new(crate::outcome::Code::ModInvalid,
+                format!("the local provider and subscriber disagree on an outlet function: {message}"))
+                .fix(format!("If the provider declares the outlet function, call it in the provider's code and run: {provider_test}; if the outlet function was removed or renamed in the provider's WIT, re-add with: {add}; then update your code to the provider's interface; then run: {rerun}"));
+        }
+        Problem::new(
+                            crate::outcome::Code::ModInvalid,
+                            format!("subscriber {} does not match local provider: {message}", deps::label(consumer)),
+                        ).fix(format!(
+                            "Re-add the local provider with: {add}; then update your code to the provider's interface; then run: {rerun}",
+                        ))
+    } else {
+        Problem::internal(error)
+    }
+}
+
+/// Mirror the host's local-name allocation for folders in the same plan order.
+fn local_folders(order: &[PathBuf]) -> Vec<(String, &Path)> {
+    let mut names = std::collections::BTreeSet::new();
+    order
+        .iter()
+        .map(|path| {
+            let label = deps::label(path);
+            let base = label.get(..21).unwrap_or(&label).trim_end_matches('-');
+            let mut local = base.to_owned();
+            for n in 2.. {
+                if !names.contains(&local) {
+                    break;
+                }
+                let suffix = format!("-{n}");
+                let shortened = base
+                    .get(..(24 - suffix.len()).min(base.len()))
+                    .unwrap_or(base)
+                    .trim_end_matches('-');
+                local = format!("{shortened}{suffix}");
+            }
+            names.insert(local.clone());
+            (local, path.as_path())
+        })
+        .collect()
+}
+
+fn link_names(message: &str) -> (Option<&str>, Option<&str>) {
+    if let Some(rest) = message.strip_prefix("subscription ") {
+        let consumer = rest
+            .split_once(" of ")
+            .and_then(|(_, tail)| tail.split_once(" differs from ").map(|(name, _)| name));
+        let provider = rest
+            .split_once(" outlet of ")
+            .and_then(|(_, tail)| tail.split_once(':').map(|(name, _)| name));
+        (consumer, provider)
+    } else if let Some(rest) = message.strip_prefix("linked async caller ") {
+        (
+            rest.split_once(" has ").map(|(name, _)| name),
+            rest.rsplit_once(" from ").map(|(_, name)| name),
+        )
+    } else {
+        (None, None)
+    }
 }
 
 /// ` --dir <mod>` (when the command was given `--dir`) and ` --home <home>`
@@ -2931,15 +3073,15 @@ mod tests {
     fn ac5_owner_documentation_and_ac6_cached_timing_contract() {
         let guide = include_str!("../template/AGENTS.md");
         assert!(guide.contains("--owner <org>"));
-        let functional = include_str!("../FUNCTIONAL.md");
+        let functional = include_str!("../share/FUNCTIONAL.md");
         assert!(functional.contains("--owner <account>"));
-        let technical = include_str!("../TECHNICAL.md");
-        let publishing = technical.split("#### 10.4.1").nth(1).unwrap();
+        let share = include_str!("../share/TECHNICAL.md");
+        let publishing = share.split("### 10.4.1").nth(1).unwrap();
         assert!(publishing.contains("--owner <account>"));
         assert!(publishing.contains("usage.args"));
-        let fork = technical.split("#### 10.4.2").nth(1).unwrap();
+        let fork = share.split("### 10.4.2").nth(1).unwrap();
         assert!(fork.contains("organization=<owner>"));
-        let row = technical
+        let row = include_str!("../TECHNICAL.md")
             .lines()
             .find(|line| line.starts_with("| DEV-S-16 |"))
             .unwrap();
@@ -2980,6 +3122,182 @@ mod tests {
             failed_test_next(&[error], "serve", ""),
             "Fix tests/watane-dev test --json.json step 1 (api.get), then run: watane-dev serve --json"
         );
+    }
+
+    #[test]
+    fn s541_contract_recovery_keeps_dir_and_step() {
+        let error = Problem::new(crate::outcome::Code::TestContract, "step 2 failed")
+            .fix("Fix tests/c.json step 2 (api.get), then run: watane-dev test --json");
+        assert_eq!(
+            failed_test_next(std::slice::from_ref(&error), "test", " --dir /tmp/my-mod"),
+            "Fix tests/c.json step 2 (api.get), then run: watane-dev test --json --dir /tmp/my-mod"
+        );
+        assert_eq!(
+            rewritten_fix(&error, "serve", " --dir /tmp/my-mod").as_deref(),
+            Some(
+                "Fix tests/c.json step 2 (api.get), then run: watane-dev serve --json --dir /tmp/my-mod"
+            )
+        );
+    }
+
+    #[test]
+    fn s541_local_names_and_link_tokens_are_exact() {
+        let order = ["notes", "notes-sync", "notes"].map(PathBuf::from);
+        let locals = local_folders(&order);
+        assert_eq!(
+            locals
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["notes", "notes-sync", "notes-2"]
+        );
+        assert_eq!(
+            link_names(
+                "subscription changes of sub differs from changes outlet of notes-sync: mismatch"
+            ),
+            (Some("sub"), Some("notes-sync"))
+        );
+        assert_eq!(
+            link_names("linked async caller sub has mismatch from notes"),
+            (Some("sub"), Some("notes"))
+        );
+        let long_path = [PathBuf::from("household-shopping-list")];
+        let long = local_folders(&long_path);
+        assert_eq!(long[0].0, "household-shopping-li");
+        let trimmed_path = [PathBuf::from("abcdefghijklmnopqrst-extra")];
+        let trimmed = local_folders(&trimmed_path);
+        assert_eq!(trimmed[0].0, "abcdefghijklmnopqrst");
+    }
+
+    #[test]
+    fn s541_link_fix_names_only_the_matching_provider_and_consumer() {
+        let order = ["notes", "notes-sync", "sub"].map(PathBuf::from);
+        let error = watane_host::HostError::Refused(
+            "subscription changes of sub differs from changes outlet of notes: subscription/outlet function type mismatch".into(),
+        );
+        let problem = local_link_problem(
+            error,
+            Path::new("sub"),
+            &order,
+            Some("watane-dev test --json"),
+        );
+        let fix = problem.fix.unwrap();
+        assert!(fix.contains("watane-dev add notes --dir sub"), "{fix}");
+        assert!(!fix.contains("notes-sync"), "{fix}");
+        assert!(
+            fix.contains("then update your code to the provider's interface"),
+            "{fix}"
+        );
+        assert!(fix.ends_with("then run: watane-dev test --json"), "{fix}");
+
+        let order = ["b", "a", "sub"].map(PathBuf::from);
+        let error = watane_host::HostError::Refused(
+            "subscription changes of a differs from changes outlet of b: subscription/outlet function type mismatch".into(),
+        );
+        let problem = local_link_problem(
+            error,
+            Path::new("sub"),
+            &order,
+            Some("watane-dev test --json"),
+        );
+        assert!(problem.message.contains("subscriber a"), "{problem:?}");
+        assert!(problem.fix.unwrap().contains("watane-dev add b --dir a"));
+    }
+
+    #[test]
+    fn regress_s541_never_fired_outlet_gets_provider_fix() {
+        let order = ["quiet", "qsub"].map(PathBuf::from);
+        let error = watane_host::HostError::Refused(
+            "subscription mods:quiet/events@0.1.0 of qsub differs from mods:quiet/events@0.1.0 outlet of quiet: caller import mods:quiet/events@0.1.0 is not an interface".into(),
+        );
+        let problem = local_link_problem(error, Path::new("qsub"), &order, None);
+        let fix = problem.fix.unwrap();
+        assert!(!fix.contains("watane-dev add"), "{fix}");
+        assert!(fix.contains("provider's code"), "{fix}");
+        assert!(fix.contains("--dir quiet"), "{fix}");
+    }
+
+    #[test]
+    fn regress_s541_same_slug_local_folders_are_not_internal() {
+        let order = ["other/notes", "mid", "notes", "amb"].map(PathBuf::from);
+        for error in [
+            watane_host::HostError::PlanConflict {
+                consumer: watane_host::LocalName::parse("notes").unwrap(),
+                reason: "local/notes has two different packages in one plan".into(),
+            },
+            watane_host::HostError::InvalidMod {
+                input: "notes".into(),
+                reason: "twice in one plan".into(),
+            },
+        ] {
+            let problem = local_link_problem(error, Path::new("amb"), &order, None);
+            assert_eq!(
+                problem.code,
+                crate::outcome::Code::ModInvalid,
+                "{problem:?}"
+            );
+            let fix = problem.fix.unwrap();
+            assert!(
+                fix.contains("keep one local provider") || fix.contains("Keep one local provider"),
+                "{fix}"
+            );
+            assert!(fix.contains("other/notes"), "{fix}");
+            assert!(fix.contains("notes"), "{fix}");
+        }
+    }
+
+    #[test]
+    fn s541_missing_outlet_and_ambiguous_provider_have_maker_fixes() {
+        let order = ["provider", "sub"].map(PathBuf::from);
+        let error = watane_host::HostError::Refused(
+            "subscription changes of sub differs from changes outlet of provider: changes.proposed: subscription has no matching outlet function".into(),
+        );
+        let problem = local_link_problem(error, Path::new("sub"), &order, None);
+        assert_eq!(problem.code, crate::outcome::Code::ModInvalid);
+        let fix = problem.fix.unwrap();
+        assert!(fix.contains("provider's code"), "{fix}");
+        assert!(fix.contains("watane-dev add provider --dir sub"), "{fix}");
+        assert!(
+            fix.contains("removed or renamed in the provider's WIT"),
+            "{fix}"
+        );
+
+        let error = watane_host::HostError::Refused(
+            "subscription changes of sub differs from changes: subscription has no matching outlet function".into(),
+        );
+        let problem = local_link_problem(error, Path::new("sub"), &order, None);
+        assert!(
+            !problem.message.contains("local provider sub"),
+            "{problem:?}"
+        );
+
+        let error = watane_host::HostError::AmbiguousProvider {
+            consumer: watane_host::LocalName::parse("sub").unwrap(),
+            provider: watane_pkg::Provider {
+                slug: "provider".parse().unwrap(),
+                publisher: None,
+            },
+            candidates: vec![
+                watane_host::LocalName::parse("provider").unwrap(),
+                watane_host::LocalName::parse("provider-2").unwrap(),
+            ],
+        };
+        let problem = local_link_problem(error, Path::new("sub"), &order, None);
+        assert_eq!(problem.code, crate::outcome::Code::ModInvalid);
+        assert!(problem.fix.unwrap().contains("Pick one local provider"));
+    }
+
+    #[test]
+    fn s541_unknown_provider_fallback_lists_only_provider_folders() {
+        let order = ["a", "b", "sub"].map(PathBuf::from);
+        let error = watane_host::HostError::NoFunction(
+            "linked async caller sub has mismatch from zzz".into(),
+        );
+        let problem = local_link_problem(error, Path::new("sub"), &order, None);
+        let fix = problem.fix.unwrap();
+        assert!(fix.contains("watane-dev add a --dir sub"), "{fix}");
+        assert!(fix.contains("watane-dev add b --dir sub"), "{fix}");
+        assert!(!fix.contains("watane-dev add sub "), "{fix}");
     }
 
     #[test]

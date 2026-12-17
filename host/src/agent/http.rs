@@ -1,5 +1,6 @@
 //! Grant-bound WASI HTTP policy and transport (TECHNICAL 19.4).
 
+use crate::{Account, Host};
 use bytes::Bytes;
 use http::uri::Scheme;
 use http::{Request, Response, Uri, header};
@@ -13,12 +14,20 @@ use std::time::Duration;
 use wasmtime_wasi_http::{Error, ForbiddenHeaderFilter, RequestOptions, WasiBody, WasiHttpHooks};
 
 /// Bound both streamed directions, including bodies without a declared size.
-pub(crate) const MAX_BODY: usize = 1 << 20;
+pub(crate) const MAX_BODY: usize = 2 << 20;
 /// Internal markers, impossible as `HttpHost` values, carried over the existing runtime seam.
 pub(crate) const ANY_MARKER: &str = "*";
 pub(crate) const PREVIEW_ANY_MARKER: &str = "*preview";
 #[cfg(all(watane_dev_profile, debug_assertions))]
 const BROAD_TEST_SOCKET: &str = "*broad-test-socket";
+
+/// Test routes for checked HTTPS requests and their trusted TLS root (TECHNICAL 19.9).
+#[cfg(all(watane_dev_profile, debug_assertions))]
+#[derive(Debug, Clone)]
+pub struct TestNet {
+    pub routes: Vec<(String, std::net::SocketAddr)>,
+    pub root_pem: String,
+}
 
 #[derive(Default)]
 pub(crate) struct HttpHooks {
@@ -26,7 +35,7 @@ pub(crate) struct HttpHooks {
     pub(crate) harness: bool,
     pub(crate) fake: Option<serde_json::Value>,
     #[cfg(all(watane_dev_profile, debug_assertions))]
-    pub(crate) net: Option<super::https_stream::TestNet>,
+    pub(crate) net: Option<TestNet>,
 }
 
 fn destination_key(uri: &Uri) -> Result<String, Error> {
@@ -137,6 +146,15 @@ impl<B> BoundedBody<B> {
             response,
         }
     }
+}
+
+/// Apply the receiving store's byte bound before a moved HTTP body enters its table.
+pub(crate) fn bound_moved_request(request: Request<WasiBody>) -> Request<WasiBody> {
+    request.map(|body| BoundedBody::new(body, false).boxed_unsync())
+}
+
+pub(crate) fn bound_moved_response(response: Response<WasiBody>) -> Response<WasiBody> {
+    response.map(|body| BoundedBody::new(body, true).boxed_unsync())
 }
 impl<B> Body for BoundedBody<B>
 where
@@ -315,7 +333,7 @@ impl WasiHttpHooks for HttpHooks {
 /// Resolve once, reject every local answer, and dial only the checked socket set.
 async fn broad_addresses(
     uri: &Uri,
-    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<&super::https_stream::TestNet>,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<&TestNet>,
 ) -> Result<(String, Vec<SocketAddr>), Error> {
     let url = url::Url::parse(&uri.to_string()).map_err(|_| Error::HttpRequestDenied)?;
     let name = match url.host().ok_or(Error::HttpRequestDenied)? {
@@ -380,7 +398,7 @@ async fn broad_addresses(
 async fn send_broad(
     mut request: Request<WasiBody>,
     options: Option<RequestOptions>,
-    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<super::https_stream::TestNet>,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<TestNet>,
 ) -> Result<
     (
         Response<WasiBody>,
@@ -549,7 +567,7 @@ pub(crate) async fn send_account(
 #[cfg(all(watane_dev_profile, debug_assertions))]
 pub(crate) async fn send_account_test(
     request: Request<WasiBody>,
-    net: super::https_stream::TestNet,
+    net: TestNet,
     mut stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Response<WasiBody>, Error> {
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
@@ -622,7 +640,7 @@ pub(crate) async fn send_account_preview(
 #[cfg(all(watane_dev_profile, debug_assertions))]
 async fn send_test(
     mut request: Request<WasiBody>,
-    net: super::https_stream::TestNet,
+    net: TestNet,
 ) -> Result<
     (
         Response<WasiBody>,
@@ -697,6 +715,64 @@ struct AbortDriver(tokio::task::JoinHandle<Result<(), Error>>);
 impl Drop for AbortDriver {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+impl Host {
+    /// The mod's live named hosts and its separate broad HTTP marker for the WASI hook.
+    pub(crate) fn http_grants(&self, local: &crate::LocalName) -> Vec<String> {
+        let mut grants = self.named_http_grants(local);
+        if self
+            .catalog
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+            .mods
+            .iter()
+            .filter(|m| &m.local == local)
+            .flat_map(|m| m.grants.iter())
+            .any(|g| g.granted && g.grant == watane_pkg::Grant::HttpAny)
+        {
+            grants.push(
+                if self.is_preview() {
+                    super::http::PREVIEW_ANY_MARKER
+                } else {
+                    super::http::ANY_MARKER
+                }
+                .to_owned(),
+            );
+        }
+        grants
+    }
+
+    /// Named-host grants only, used by accounts.
+    pub(crate) fn named_http_grants(&self, local: &crate::LocalName) -> Vec<String> {
+        self.catalog
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+            .mods
+            .iter()
+            .filter(|m| &m.local == local)
+            .flat_map(|m| m.grants.iter())
+            .filter(|g| g.granted)
+            .filter_map(|g| match &g.grant {
+                watane_pkg::Grant::Http { host } => Some(host.as_str().to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// An account entry changed (19.4, Lifetime): stop live requests that used it.
+    pub fn account_changed(&self, account: &Account) {
+        self.v2_accounts.stop_account(account);
+    }
+
+    /// Tests only (19.9): names that checked HTTPS requests connect to and a trusted root.
+    #[cfg(all(watane_dev_profile, debug_assertions))]
+    pub fn set_test_net(&self, net: TestNet) {
+        *self
+            .test_net
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it") = Some(net);
     }
 }
 
@@ -786,7 +862,7 @@ mod tests {
         let uri: Uri = "https://api.example/x".parse().unwrap();
         let public: SocketAddr = "1.1.1.1:443".parse().unwrap();
         let local: SocketAddr = "127.0.0.1:443".parse().unwrap();
-        let mut net = super::super::https_stream::TestNet {
+        let mut net = super::TestNet {
             routes: vec![("api.example".into(), public); 17],
             root_pem: String::new(),
         };

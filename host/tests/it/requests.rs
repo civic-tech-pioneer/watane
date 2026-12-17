@@ -1,13 +1,13 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 //! Stage A1 requests and timers (TECHNICAL 19.6, 7; FUNCTIONAL S53 to S56).
 
-use super::streams::{Env, call_as, fixture, lines, local, relay, settle, test_stream, wait};
+use super::streams::{Env, call_as, fixture, lines, local, relay, settle, wait};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, Mode, RequestRecord};
+use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, Mode};
 
 fn id_of(identity: &str) -> String {
     blake3::hash(identity.as_bytes()).to_hex()[..32].to_owned()
@@ -49,16 +49,6 @@ fn timer_rows(home: &Path) -> BTreeMap<String, Value> {
         })
         .collect()
 }
-fn state_value(home: &Path, identity: &str, key: &str) -> Option<Vec<u8>> {
-    use redb::ReadableDatabase;
-    let db = open_db(home);
-    let txn = db.begin_read().unwrap();
-    let name = format!("s/{}", id_of(identity));
-    let table = txn
-        .open_table(redb::TableDefinition::<&str, &[u8]>::new(&name))
-        .ok()?;
-    table.get(key).unwrap().map(|v| v.value().to_vec())
-}
 fn after(env: &Env, id: &str, ms: u64) -> Value {
     relay(&env.host, "api.after", json!({"id": id, "ms": ms}))
 }
@@ -67,7 +57,7 @@ fn fired(env: &Env) -> Vec<String> {
 }
 
 #[test]
-// HOST-F-63 (part): checks a call that fails, and a nested `relay.after` of a failing front mod, leave no timer row and no firing; not pushes, stream opens, `claude` starts, defer or the durable commit (siblings check pushes, defer and `claude` starts).
+// HOST-F-63 (part): a failed 0.2 guest call rolls back its staged timer.
 fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
     let env = Env::relay();
     let err = call_as(
@@ -79,20 +69,29 @@ fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
     )
     .unwrap_err();
     assert_eq!(err.code, CallCode::Trap);
-    // `relay-front` calls `relay.after`, which succeeds, and then fails itself.
-    let err = call_as(
-        &env.host,
-        Caller::Page,
-        "relay-front",
-        "api.after-then-fail",
-        json!({"id":"t","ms":10}),
-    )
-    .unwrap_err();
-    assert_eq!(err.code, CallCode::Trap);
     settle();
     assert_eq!(fired(&env), Vec::<String>::new());
     let home = close(env);
     assert_eq!(timer_rows(home.path()), BTreeMap::new());
+}
+
+#[test]
+fn s574_nested_async_timer_commit_keeps_its_origin_after_outer_trap() {
+    let env = Env::relay();
+    let error = call_as(
+        &env.host,
+        Caller::Page,
+        "relay-front",
+        "api.after-then-fail",
+        json!({"id":"nested","ms":60_000}),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, CallCode::Trap);
+    let home = close(env);
+    let rows = timer_rows(home.path());
+    let key = format!("{}/nested", id_of("local/relay"));
+    assert_eq!(rows.keys().collect::<Vec<_>>(), [&key]);
+    assert_eq!(rows[&key]["origin"], "local/relay-front");
 }
 
 #[test]
@@ -114,58 +113,11 @@ fn ac6_s53_a_succeeded_call_writes_its_timer_with_the_origin_client_host_f_64() 
 }
 
 #[test]
-#[ignore = "slow: S457 full host timer lifecycle"]
-fn ac6_s53_the_harness_records_requests_of_a_succeeded_call_only() {
+fn ac11_the_harness_calls_timers_and_identity() {
     let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
-    let out = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
-    assert_eq!(
-        out.requests,
-        vec![RequestRecord {
-            function: "timers.after".into(),
-            args: json!({"id":"t","delay-ms":10}),
-        }]
-    );
-    h.call("api.after-then-fail", json!({"id":"t","ms":10}))
-        .unwrap_err();
-    let out = h.call("api.cancel-timer", json!({"id":"t"})).unwrap();
-    assert_eq!(
-        out.requests,
-        vec![RequestRecord {
-            function: "timers.cancel".into(),
-            args: json!({"id":"t"}),
-        }]
-    );
-}
-
-#[test]
-fn ac11_the_harness_fakes_streams_timers_and_identity() {
-    let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
-    let first = h.call("api.open", json!(null)).unwrap();
-    assert_eq!(first.value, json!({"ok":"s1"}));
-    assert_eq!(first.requests[0].function, "streams.open");
-    assert_eq!(first.requests[0].args, json!({}));
-    assert_eq!(
-        h.call("api.open", json!(null)).unwrap().value,
-        json!({"ok":"s2"})
-    );
-    assert_eq!(
-        h.call("api.push", json!({"s":"s1","text":"x"}))
-            .unwrap()
-            .value,
-        json!({"ok":null})
-    );
+    let first = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
+    assert_eq!(first.value, json!({"ok":null}));
     assert_eq!(h.call("api.who", json!(null)).unwrap().value, json!("page"));
-    // A `Fakes` entry overrides a result.
-    let mut fakes = Fakes::new();
-    fakes.insert(
-        "watane:host/streams".into(),
-        [("open".to_owned(), json!({"err":"full"}))].into(),
-    );
-    let h = Harness::open(&fixture("relay"), fakes).unwrap();
-    assert_eq!(
-        h.call("api.open", json!(null)).unwrap().value,
-        json!({"err":"full"})
-    );
 }
 
 #[test]
@@ -176,7 +128,7 @@ fn firing_origin_is_a_pure_read_in_the_harness() {
         if !expected.is_null() {
             fakes.insert(
                 "watane:host/timers".into(),
-                [("firing-origin".into(), expected.clone())].into(),
+                [("firing-origin".into(), json!({"ok": expected.clone()}))].into(),
             );
         }
         let harness = Harness::open(&fixture("relay"), fakes).unwrap();
@@ -426,7 +378,7 @@ fn ac8_s55_a_chain_counts_the_timers_it_has_queued_host_f_64() {
 }
 
 #[test]
-// HOST-F-65 (part): checks the identity a mod is told is `page`, `local/<slug>`, `agent:h1` and `host` (an item call of a host stream) by the transport; not the `<publisher>/<slug>` form or the refusal of a request field `caller` (siblings, the second in streams.rs).
+// HOST-F-65 (part): checks page, local and agent caller identities through the transport.
 fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
     let env = Env::relay();
     assert_eq!(relay(&env.host, "api.who", json!(null)), json!("page"));
@@ -456,45 +408,6 @@ fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
         )
         .unwrap(),
         json!("agent:h1")
-    );
-    // An item call of a host stream: `host`, read from the state after the host closed.
-    let s = test_stream(&env.host);
-    s.push(b"x").unwrap();
-    wait("the item", Duration::from_secs(5), || {
-        lines(&env.host, "api.received") == ["x"]
-    });
-    let id = s.id().to_owned();
-    drop(s);
-    let home = close(env);
-    assert_eq!(
-        state_value(home.path(), "local/relay", &format!("who/{id}")),
-        Some(b"host".to_vec())
-    );
-}
-
-#[test]
-// HOST-F-65 (part): checks an item call of a mod's stream tells the consumer the producer's identity `local/relay`; not the page, agent, `host` or published forms (siblings).
-fn ac10_a_mod_stream_item_call_has_the_producer_as_caller_host_f_65() {
-    let env = Env::relay();
-    let s = call_as(
-        &env.host,
-        Caller::Mod(local("relay")),
-        "relay",
-        "api.open",
-        json!(null),
-    )
-    .unwrap()["ok"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    relay(&env.host, "api.push", json!({"s": s, "text": "x"}));
-    wait("the item", Duration::from_secs(5), || {
-        lines(&env.host, "api.received") == ["x"]
-    });
-    let home = close(env);
-    assert_eq!(
-        state_value(home.path(), "local/relay", &format!("who/{s}")),
-        Some(b"local/relay".to_vec())
     );
 }
 

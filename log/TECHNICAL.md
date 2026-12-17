@@ -658,7 +658,7 @@ it compromised like any other.
 - `head(author)`: the entry with the highest seq, or None.
 - `status(author)`: validate all stored entries of the author, then return
   `Compromised` with the checked fork row, or `Ok`. A corrupt stored entry
-  must not appear as a healthy channel (S26).
+  must not appear as a healthy channel (LOG-S-26).
 - Each read applies the read check (section 4.8).
 
 `log` keeps every stored entry, also of a channel that `dist` no longer
@@ -841,27 +841,27 @@ The oracle never calls `watane_log` to compute an expected value.
 - `blake3`: the `blake3` crate is the hash primitive, not code under test.
 - The entry and backup golden vectors of 4.4 and 4.9 were made with Node.js; the 4.4 configuration signature vector was made with Python `cryptography` Ed25519.
 - `model::Chain`: an in-memory model of section 5.2 written in the test
-  (a `BTreeMap<seq, id>`, a head, an optional fork pair), for S28.
+  (a `BTreeMap<seq, id>`, a head, an optional fork pair), for LOG-S-28.
 - The RFC 8032 test 1 key pair.
 
 ### 8.2 Tests
 
 | File | Scenarios | Checks | Oracle |
 |---|---|---|---|
-| `key_text.rs` | S5, S6 | text form, parse refusals, small-order and non-canonical keys (`0100…00`; `eeff…ff7f`, which is y = p + 1) | RFC 8032 key; `zbase32()`; hand-made bytes |
-| `identity_file.rs` | S1–S4 | modes 0700/0600, length 32, reopen, refusals leave the file unchanged | `std::fs::metadata`; RFC 8032 seed written by the test |
+| `key_text.rs` | LOG-S-5, LOG-S-6 | text form, parse refusals, small-order and non-canonical keys (`0100…00`; `eeff…ff7f`, which is y = p + 1) | RFC 8032 key; `zbase32()`; hand-made bytes |
+| `identity_file.rs` | LOG-S-1–LOG-S-4 | modes 0700/0600, length 32, reopen, refusals leave the file unchanged | `std::fs::metadata`; RFC 8032 seed written by the test |
 | `identity_windows.rs` | 4.7, 6 | private identity and reopen, exposed files and directories, hard links and reparse points | DACL from `icacls /save`; current SID from `whoami /user`; owner from .NET |
-| `entry_codec.rs` | S16, S17 | golden vectors decode with the right fields and id; each refusal of section 4.6 gives its error: 65 729 bytes; 6 and 8 items; a map; trailing byte; seq as `18 05`; indefinite body; uppercase kind; kind of 33 bytes; body of 65 537 bytes (built under the size limit with a short kind); seq 2^53; seq 0 with prev; seq 1 without prev; a flipped signature bit | golden vectors; `cbor::`; `sign()` |
-| `strict_verify.rs` | S18 | S + L refused; A = `0100…00`, R = `0100…00`, S = 0 refused (a cofactorless check alone accepts it); non-canonical A refused; a valid `sign()` entry accepted | hand-made bytes; little-endian addition of L in the test |
-| `append.rs` | S15, S19 | seq 0..2, prev = BLAKE3 of the previous bytes, signature valid under `ed25519_compact::PublicKey::verify` over `cbor::signed`; refusals leave the head unchanged | `cbor::`, `ed25519-compact`, `blake3` |
-| `ingest.rs` | S20–S25 | shuffled order, gap, duplicates, both fork forms, no store after a fork, reopen keeps the proof, append refused | entries signed with `sign()` from a known seed; expected heads written in the test |
-| `corrupt.rs` | S26 | the test drops the update trigger with its own `rusqlite::Connection`, flips one byte of `raw`, and expects `CorruptStore` on `head`, `entries` and `status` | the test's own SQL |
-| `backup.rs` | S7–S13 | golden vector restores to the RFC 8032 key; export then restore gives the same key; the export decrypts with `argon2` + `chacha20poly1305` called directly in the test; NFC; bounds refused fast (< 50 ms); `IdentityInUse` | golden vector; direct crate calls |
-| `restore_head.rs` | S14 | `OwnHeadUnconfirmed`, ingest of the own entries, confirm, next append at seq 3 with prev = id of entry 2 | entries made by a first `Log` in another directory |
-| `configuration_sign.rs` | S34, S35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
-| `keyless.rs` (L6) | S29–S33 | no key file after `open_keyless`; `HasIdentity` leaves the key file byte-equal; each signing path `NoIdentity`; ingest and reads as on a keyed `Log`; `drop_identity` removes the file and refuses with an entry; `channels` | entries built by hand and signed with `ed25519-compact`; `std::fs` |
-| `concurrency.rs` | S27 | two `Log`s on one directory, two threads, 50 appends each; then seq 0..99 and every prev link | `cbor::` re-check of each prev with `blake3` |
-| `model.rs` | S28 | proptest: random batches of valid, duplicate, gapped and forked entries of 2 authors | `model::Chain` |
+| `entry_codec.rs` | LOG-S-16, LOG-S-17 | golden vectors decode with the right fields and id; each refusal of section 4.6 gives its error: 65 729 bytes; 6 and 8 items; a map; trailing byte; seq as `18 05`; indefinite body; uppercase kind; kind of 33 bytes; body of 65 537 bytes (built under the size limit with a short kind); seq 2^53; seq 0 with prev; seq 1 without prev; a flipped signature bit | golden vectors; `cbor::`; `sign()` |
+| `strict_verify.rs` | LOG-S-18 | S + L refused; A = `0100…00`, R = `0100…00`, S = 0 refused (a cofactorless check alone accepts it); non-canonical A refused; a valid `sign()` entry accepted | hand-made bytes; little-endian addition of L in the test |
+| `append.rs` | LOG-S-15, LOG-S-19 | seq 0..2, prev = BLAKE3 of the previous bytes, signature valid under `ed25519_compact::PublicKey::verify` over `cbor::signed`; refusals leave the head unchanged | `cbor::`, `ed25519-compact`, `blake3` |
+| `ingest.rs` | LOG-S-20–LOG-S-25 | shuffled order, gap, duplicates, both fork forms, no store after a fork, reopen keeps the proof, append refused | entries signed with `sign()` from a known seed; expected heads written in the test |
+| `corrupt.rs` | LOG-S-26 | the test drops the update trigger with its own `rusqlite::Connection`, flips one byte of `raw`, and expects `CorruptStore` on `head`, `entries` and `status` | the test's own SQL |
+| `backup.rs` | LOG-S-7–LOG-S-13 | golden vector restores to the RFC 8032 key; export then restore gives the same key; the export decrypts with `argon2` + `chacha20poly1305` called directly in the test; NFC; bounds refused fast (< 50 ms); `IdentityInUse` | golden vector; direct crate calls |
+| `restore_head.rs` | LOG-S-14 | `OwnHeadUnconfirmed`, ingest of the own entries, confirm, next append at seq 3 with prev = id of entry 2 | entries made by a first `Log` in another directory |
+| `configuration_sign.rs` | LOG-S-34, LOG-S-35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
+| `keyless.rs` (L6) | LOG-S-29–LOG-S-33 | no key file after `open_keyless`; `HasIdentity` leaves the key file byte-equal; each signing path `NoIdentity`; ingest and reads as on a keyed `Log`; `drop_identity` removes the file and refuses with an entry; `channels` | entries built by hand and signed with `ed25519-compact`; `std::fs` |
+| `concurrency.rs` | LOG-S-27 | two `Log`s on one directory, two threads, 50 appends each; then seq 0..99 and every prev link | `cbor::` re-check of each prev with `blake3` |
+| `model.rs` | LOG-S-28 | proptest: random batches of valid, duplicate, gapped and forked entries of 2 authors | `model::Chain` |
 
 ## 10. Provides to other subsystems
 

@@ -9,13 +9,10 @@ wit_bindgen::generate!({
 struct Mod;
 
 impl exports::mods::judge_provider::api::Guest for Mod {
-    fn claude(launch: String) -> bool {
+    async fn claude(launch: String) -> bool {
         watane::host::claude_code::start(&launch).is_ok()
     }
 
-    fn judge(request: String) -> bool {
-        watane::host::https_stream::start(&request).is_ok()
-    }
 }
 
 export!(Mod);

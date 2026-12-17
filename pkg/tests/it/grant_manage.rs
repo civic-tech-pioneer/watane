@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use watane_pkg::*;
 
-const HOST: &str = "package watane:host@0.1.0;
+const HOST: &str = "package watane:host@0.2.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
 interface manage { names: func() -> list<string>; }";
 
@@ -28,7 +28,7 @@ fn a30() -> tempfile::TempDir {
     put(
         dir.path(),
         "wit/world.wit",
-        "package mods:hello@0.1.0;\ninterface api { count: func() -> u32; }\nworld hello { import watane:host/state@0.1.0; import watane:host/manage@0.1.0; export api; }",
+        "package mods:hello@0.1.0;\ninterface api { count: func() -> u32; }\nworld hello { import watane:host/state@0.2.0; import watane:host/manage@0.2.0; export api; }",
     );
     put(dir.path(), "wit/deps/watane-host/host.wit", HOST);
     dir

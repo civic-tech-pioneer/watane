@@ -8,7 +8,7 @@ impl exports::mods::tool::api::Guest for Guest {
         n * 2
     }
     fn who() -> String {
-        watane::host::caller::identity()
+        watane::host::caller::identity().expect("caller identity")
     }
     fn slow(ms: u32) -> String {
         std::thread::sleep(std::time::Duration::from_millis(u64::from(ms)));

@@ -1,7 +1,8 @@
 package mods:ssrc@0.1.1;
 interface changes {
-  counted: func(n: u32);
-  reset: func();
+  use watane:host/refusal@0.2.0.{code};
+  counted: func(n: u32) -> result<_, code>;
+  reset: func() -> result<_, code>;
 }
 interface api { add: func() -> u32; }
-world ssrc { import watane:host/state@0.1.0; import changes; export api; }
+world ssrc { import watane:host/state@0.2.0; import changes; export api; }

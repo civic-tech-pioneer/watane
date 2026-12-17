@@ -64,7 +64,6 @@ mod s452;
 mod s460;
 mod s466;
 mod scripted;
-mod scripted_host;
 #[cfg(all(unix, debug_assertions, feature = "fake-claude"))]
 mod scripted_preview;
 mod search;

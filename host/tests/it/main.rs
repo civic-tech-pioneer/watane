@@ -7,19 +7,16 @@ mod adv_s443_r2;
 mod adv_s448;
 #[cfg(unix)]
 mod adv_s449;
+mod adv_s568;
+mod adv_s574_sync_nap;
 mod adv_s96;
-mod agent_load;
 #[cfg(unix)] // Its homes launch the fake Claude, a Unix script made executable by mode bits.
 mod agent_tools;
 mod binds;
 #[cfg(unix)] // Uses the Unix Claude process-group fixtures.
 mod claude;
-#[cfg(unix)] // Uses the Unix Claude process-group fixtures.
-mod claude_launch;
 mod collect;
 mod configuration;
-#[cfg(unix)] // Uses the Unix Claude rig, Unix symlinks and the fake Claude script.
-mod consent;
 mod env;
 mod follow;
 mod followed_keys;
@@ -36,7 +33,6 @@ mod mcp;
 mod p17;
 mod preview_enable;
 mod program;
-mod r7;
 mod regress_s443;
 mod regress_s443_page;
 mod regress_s443_r2;
@@ -44,6 +40,7 @@ mod regress_s443_r3;
 mod regress_s450;
 mod regress_s464;
 mod regress_s466;
+mod regress_s568;
 mod requests;
 mod runtime;
 mod s443_bad_refusal_admission;
@@ -53,6 +50,12 @@ mod s443_sync_provider_link;
 mod s448_session;
 mod s452;
 mod s466;
+mod s524;
+mod s524_mismatch;
+mod s524_r2_drop;
+mod s524_r2_spin;
+mod s524_review_fence;
+mod s524_review_lifetime;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

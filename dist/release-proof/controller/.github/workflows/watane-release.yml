@@ -62,7 +62,7 @@ jobs:
       - name: Fetch digest-pinned release tools
         working-directory: controller
         run: python3 download_tools.py dev fetch inspect
-      - run: rustup target add wasm32-wasip2
+      - run: rustup target add wasm32-wasip2 wasm32-wasip3
       - name: Prepare and test keylessly
         env:
           MOD_PATH: ${{ inputs.mod_path }}

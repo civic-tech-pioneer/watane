@@ -993,7 +993,7 @@ mod tests {
 
     #[test]
     fn ac4_specs_describe_release_discovery_and_duplicate_code() {
-        let app = include_str!("../TECHNICAL.md");
+        let app = include_str!("../channels/TECHNICAL.md");
         let dev = include_str!("../../dev/TECHNICAL.md")
             .split("## 14.")
             .nth(1)

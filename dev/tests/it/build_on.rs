@@ -89,33 +89,9 @@ fn page(dir: &Path, slug: &str, source: bool) -> watane_pkg::Package {
     watane_pkg::pack(dir, source).unwrap()
 }
 
-/// These release-provider checks exercise the existing 0.1.0 workflow.
-fn legacy_template(dir: &Path, slug: &str) {
+/// These release-provider checks use the current 0.2.0 host template.
+fn current_template(dir: &Path, slug: &str) {
     watane_dev::template::new_mod(dir, slug).unwrap();
-    let world = dir.join("wit/world.wit");
-    let text = fs::read_to_string(&world).unwrap();
-    fs::write(
-        world,
-        text.replace("state@0.2.0", "state@0.1.0")
-            .replace("add: async func", "add: func")
-            .replace("get: async func", "get: func"),
-    )
-    .unwrap();
-    fs::write(
-        dir.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
-    )
-    .unwrap();
-    let logic = dir.join("logic/src/lib.rs");
-    let text = fs::read_to_string(&logic).unwrap();
-    fs::write(
-        logic,
-        text.replace("async fn add()", "fn add()")
-            .replace("async fn get()", "fn get()")
-            .replace(".expect(\"state get\")", "")
-            .replace(".expect(\"state put\")", ""),
-    )
-    .unwrap();
 }
 struct Fixture {
     _guard: std::sync::MutexGuard<'static, ()>,
@@ -320,7 +296,7 @@ fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() 
     f.config("ratings", &p);
     let _h = start(&f.home);
     let dir = f.root.path().join("stats");
-    legacy_template(&dir, "stats");
+    current_template(&dir, "stats");
     for target in [link("ratings"), release("ratings")] {
         let (code, v) = f.run(&["add", "--release", &target, "--dir", dir.to_str().unwrap()]);
         assert_eq!(code, 0, "{v}");
@@ -566,7 +542,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     f.config("ratings", &package);
     let _host = start(&f.home);
     let dir = f.root.path().join("stats");
-    legacy_template(&dir, "stats");
+    current_template(&dir, "stats");
     let (code, v) = f.run(&[
         "add",
         "--release",
@@ -587,11 +563,13 @@ fn consumer(f: &Fixture) -> PathBuf {
     .unwrap();
     let path = dir.join("logic/src/lib.rs");
     let text = fs::read_to_string(&path).unwrap();
+    let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+    assert!(text.contains(original), "template get body changed");
     fs::write(
         path,
         text.replace(
-            "fn get() -> u32 {\n        decode(state::get(\"count\").as_deref())\n    }",
-            "fn get() -> u32 { mods::ratings::api::get() }",
+            original,
+            "async fn get() -> u32 { mods::ratings::api::get().await }",
         ),
     )
     .unwrap();
@@ -724,7 +702,7 @@ fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     fs::write(f.home.join("fake.json"),json!({"fetch":{link("stats"):{"release":release("stats"),"package":outer},release("ratings"):{"release":release("ratings"),"package":inner}}}).to_string()).unwrap();
     let _h = start(&f.home);
     let dir = f.root.path().join("dashboard");
-    legacy_template(&dir, "dashboard");
+    current_template(&dir, "dashboard");
     let (code, v) = f.run(&[
         "add",
         "--release",
@@ -763,7 +741,6 @@ fn ac12_stage9_scenarios_layout_and_public_interface_are_documented() {
         "pub fn fetch(",
         "pub fn new_from(",
         "pub fn add_release(",
-        "| 9 (step 5) |",
     ] {
         assert!(spec.contains(text), "missing {text}");
     }

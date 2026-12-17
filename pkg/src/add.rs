@@ -216,15 +216,8 @@ pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
     Some(format!("{}:{}", package.namespace, package.name))
 }
 
-/// A local provider built against the sync host may sit beside an async preview.
-fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
-    !provider.component_contract().async_model
-        && consumer.component_contract().async_model
-        && !consumer.component_contract().nested_calls
-}
-
-/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
-/// Returns true when it recorded a sidecar instead of copying provider WIT.
+/// Copy a linked provider's WIT into the consumer's dependencies.
+/// Returns false; the former legacy preview sidecar is no longer admitted.
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
@@ -237,12 +230,7 @@ pub fn add_provider(
     let main = files(source_root, "wit")?;
     let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
-    // An async preview may install a legacy provider beside the consumer. Its
-    // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
-    // one guest with both versions of watane:host in its dependency graph.
-    let sidecar = publisher.is_none()
-        && Mod::read(dir).is_ok_and(|consumer| is_local_preview_sidecar(&consumer, provider));
-    if !sidecar && let Some(handle) = directory(source_root, "wit/deps")? {
+    if let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
             open::entries(&handle).map_err(|e| listing(source_root, "wit/deps", e))?
         {
@@ -298,14 +286,12 @@ pub fn add_provider(
     // Finish all conflict and input checks before the first write.
     #[cfg(all(test, unix))]
     hook::run();
-    if !sidecar {
-        write_files(dir, &handle, &relative, target, &main)?;
-    }
+    write_files(dir, &handle, &relative, target, &main)?;
     for (name, files) in copies {
         write_slot(dir, &handle, &name, &files)?;
     }
     deps.write(dir)?;
-    Ok(sidecar)
+    Ok(false)
 }
 
 #[cfg(all(test, unix))]

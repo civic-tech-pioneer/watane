@@ -178,80 +178,80 @@ Each scenario is one test. "Alice" and "Bob" are two homes on one device.
 
 ### Publish, follow and fetch
 
-- **A1 Identity offline.** Given an empty home and no network, when dist
+- **DIST-S-1 Identity offline.** Given an empty home and no network, when dist
   opens it, then an identity exists and a second open gives the same key.
   (DIST-F-1, DIST-F-36)
-- **A2 Refused publish.** Given an app that refuses, when Alice publishes a
+- **DIST-S-2 Refused publish.** Given an app that refuses, when Alice publishes a
   package, then the publish fails as refused, the own channel has no new
   statement, and the site folder is unchanged. (DIST-F-5, DIST-F-6)
-- **A3 What is shown is what is signed.** Given an app that records each
+- **DIST-S-3 What is shown is what is signed.** Given an app that records each
   request and approves, when Alice publishes, then the release in the
   request equals the release decoded from the new statement, and the
   request names Alice's key, the size and the source flag. (DIST-F-7,
   DIST-F-11)
-- **A4 Same version twice.** Given Alice published `reading-list` 1.0.0,
+- **DIST-S-4 Same version twice.** Given Alice published `reading-list` 1.0.0,
   when she publishes another package with the same slug and version, then
   the publish fails as "version exists" before any confirmation.
   (DIST-F-12)
-- **A5 Unreleased provider.** Given a package whose provider has no release,
+- **DIST-S-5 Unreleased provider.** Given a package whose provider has no release,
   when Alice publishes it, then the publish fails and names the provider.
   (DIST-F-13)
-- **A6 Site folder.** Given Alice published two releases and withdrew one,
+- **DIST-S-6 Site folder.** Given Alice published two releases and withdrew one,
   when dist writes the site folder, then the folder holds exactly `head`,
   `entries/0` to `entries/2`, and the one package that is not withdrawn,
   and each file has the expected bytes. (DIST-F-17, DIST-F-19)
-- **A7 Export keeps foreign files.** Given a folder with `index.html` and
+- **DIST-S-7 Export keeps foreign files.** Given a folder with `index.html` and
   `CNAME`, when Alice exports into it, then both files are unchanged.
   (DIST-F-18)
-- **A8 Export conflict.** Given a folder that holds Carol's channel, when
+- **DIST-S-8 Export conflict.** Given a folder that holds Carol's channel, when
   Alice exports into it, then the export fails and names `head`.
   (DIST-F-20)
-- **A9 Link round trip.** Given Alice set the site URL, when she asks for a
+- **DIST-S-9 Link round trip.** Given Alice set the site URL, when she asks for a
   link of `reading-list`, then the link text parses back to her key, the
   URL and the slug. (DIST-F-21)
-- **A10 Follow and fetch from a link (J3, dist half).** Given the host
+- **DIST-S-10 Follow and fetch from a link (J3, dist half).** Given the host
   serves Alice's site folder, when Bob opens Alice's link of
   `reading-list`, then Bob follows Alice, and he gets the package whose
   bytes equal Alice's package, with the release statement that Alice's
   channel holds. (DIST-F-22, DIST-F-31, DIST-F-33)
-- **A11 Changed package.** Given Bob follows Alice and one byte of the
+- **DIST-S-11 Changed package.** Given Bob follows Alice and one byte of the
   package file on the host changed, when Bob fetches the release, then the
   fetch fails as a hash mismatch that names the URL, and Bob's package
   folder holds no file for it. (DIST-F-32)
-- **A12 Changed statement.** Given one byte of `entries/1` on the host
+- **DIST-S-12 Changed statement.** Given one byte of `entries/1` on the host
   changed, when Bob follows the link, then the follow fails with an
   invalid signature at `entries/1`, and Bob holds no entry above seq 0.
   (DIST-F-24)
-- **A13 Another key.** Given the host serves Carol's channel at Alice's
+- **DIST-S-13 Another key.** Given the host serves Carol's channel at Alice's
   URL, when Bob follows Alice's link, then the follow fails as "wrong
   channel" and Bob follows nothing. (DIST-F-24, DIST-F-23)
-- **A14 Refresh reports.** Given Bob follows Alice, when Alice publishes
+- **DIST-S-14 Refresh reports.** Given Bob follows Alice, when Alice publishes
   1.1.0, withdraws 1.0.0 and copies her folder to the host, and Bob
   refreshes, then the report for Alice holds one new release (1.1.0) and
   one withdrawal (1.0.0, with Alice's reason), in this order.
   (DIST-F-25)
-- **A15 Fork (J4 step).** Given Bob follows Alice at seq 2, when the host
+- **DIST-S-15 Fork (J4 step).** Given Bob follows Alice at seq 2, when the host
   serves a channel with Alice's key and another statement at seq 1, and Bob
   refreshes, then Alice's channel is compromised, the report says so, a
   later fetch of any of Alice's releases fails as compromised, and a
   further refresh makes no request to the host. (DIST-F-26)
-- **A16 Behind.** Given Bob holds Alice's channel at seq 2, when the host
+- **DIST-S-16 Behind.** Given Bob holds Alice's channel at seq 2, when the host
   serves the state at seq 1, then the refresh reports "behind" and Bob
   still holds seq 2. (DIST-F-27)
-- **A17 Limits.** Given the host sends a package one byte above the limit,
+- **DIST-S-17 Limits.** Given the host sends a package one byte above the limit,
   or stops sending for longer than the timeout, when Bob fetches, then the
   fetch fails as "too large" or "timeout" and names the URL. (DIST-F-35)
-- **A18 Offline refetch.** Given Bob fetched a release once, when the host
+- **DIST-S-18 Offline refetch.** Given Bob fetched a release once, when the host
   stops, then a second fetch of that release succeeds. (DIST-F-34,
   DIST-F-36)
-- **A19 Restore.** Given Alice's backup and her link, when a new home
+- **DIST-S-19 Restore.** Given Alice's backup and her link, when a new home
   restores the backup, then a publish fails as "own head unconfirmed"
   before the app is asked. When the home confirms the own channel with
   the link and Alice publishes there, then the new statement has the next
   seq of her published channel, and Bob's refresh stores it with no fork.
   A link of another key leaves the channel unconfirmed. (DIST-F-3,
   DIST-F-4, DIST-F-26)
-- **A20 Bad name.** Given the name `"Al\u{202E}ice"`, when Alice sets it,
+- **DIST-S-20 Bad name.** Given the name `"Al\u{202E}ice"`, when Alice sets it,
   then dist refuses it before the app is asked. (DIST-F-9)
 
 ### Indexes and search
@@ -259,60 +259,60 @@ Each scenario is one test. "Alice" and "Bob" are two homes on one device.
 "Ivy" owns an index, "Carol" searches. Each home's site folder is served by
 its own local host.
 
-- **A21 Choose an index.** Given Ivy lists Alice's `reading-list`, when
+- **DIST-S-21 Choose an index.** Given Ivy lists Alice's `reading-list`, when
   Carol chooses Ivy's link, then Carol holds Ivy's and Alice's verified
   channels, `follows.json` marks Ivy as an index and Alice as listed (not
   followed). (DIST-F-40)
-- **A22 Search finds a verified mod.** Given A21, when Carol searches
+- **DIST-S-22 Search finds a verified mod.** Given DIST-S-21, when Carol searches
   `reading`, then one hit is Alice's `reading-list` at its newest version,
   with Alice's profile name and `Via::Index` of Ivy with Ivy's note.
   (DIST-F-41)
-- **A23 A listing cannot vouch.** Given Ivy lists Alice's key with a base
+- **DIST-S-23 A listing cannot vouch.** Given Ivy lists Alice's key with a base
   that serves Mallory's channel, when Carol chooses Ivy, then the read of
   that base fails as "wrong channel" and no search gives a hit of it.
   (DIST-F-41, DIST-F-48)
-- **A24 Withdrawn versions are hidden.** Given A21 and Alice withdraws her
+- **DIST-S-24 Withdrawn versions are hidden.** Given DIST-S-21 and Alice withdraws her
   newest version, when Carol refreshes and searches, then the hit is the
   version before it; when Alice withdraws every version, there is no hit.
   (DIST-F-42)
-- **A25 Freshness mark.** Given A21 and Alice's host stops, when Carol
+- **DIST-S-25 Freshness mark.** Given DIST-S-21 and Alice's host stops, when Carol
   refreshes and searches, then the hit is still there, with
   `unchecked_since` equal to the time of the last read that succeeded.
   (DIST-F-42)
-- **A26 One level of includes.** Given Ivy includes Jay, Jay lists Ken's
+- **DIST-S-26 One level of includes.** Given Ivy includes Jay, Jay lists Ken's
   mod and includes Lou, when Carol chooses Ivy, then the search gives Jay's
   mods and Ken's mod, nothing of Lou, and Lou's host gets no request.
   (DIST-F-43)
-- **A27 Unlist.** Given A21 and Ivy unlists Alice's mod, when Carol
+- **DIST-S-27 Unlist.** Given DIST-S-21 and Ivy unlists Alice's mod, when Carol
   refreshes, then no hit of Alice remains and her listed record is gone; a
   followed Alice stays. (DIST-F-40, DIST-F-46)
-- **A28 A compromised index lists nothing.** Given A21, when Ivy's channel
+- **DIST-S-28 A compromised index lists nothing.** Given DIST-S-21, when Ivy's channel
   forks, then Carol's search gives no hit through Ivy's listings and Alice
   is no longer read. (DIST-F-26, DIST-F-40)
-- **A29 Filters.** Given hits that offer, call and subscribe to
+- **DIST-S-29 Filters.** Given hits that offer, call and subscribe to
   `mods:reading-list/books@0.1.0`, when Carol searches by that interface
   with and without the version, and by Alice's key, then exactly the
   matching hits come back. (DIST-F-41)
-- **A30 Own listings.** Given an app that refuses, when Ivy lists a mod,
+- **DIST-S-30 Own listings.** Given an app that refuses, when Ivy lists a mod,
   then nothing is signed. A list of her own channel, of a slug with no
   release, or of a mod already listed fails before the app is asked.
   (DIST-F-46, DIST-F-47)
-- **A31 Cap.** Given Ivy lists 513 channels and `max_listed` is 512, when
+- **DIST-S-31 Cap.** Given Ivy lists 513 channels and `max_listed` is 512, when
   Carol chooses Ivy, then 512 channels are read and `skipped` is 1.
   (DIST-F-44)
-- **A32 Offline search.** Given A21, when every host stops, then the
+- **DIST-S-32 Offline search.** Given DIST-S-21, when every host stops, then the
   search gives the same hits. (DIST-F-45)
-- **A33 J4, dist half.** Alice publishes; Ivy lists it; Carol chooses Ivy,
+- **DIST-S-33 J4, dist half.** Alice publishes; Ivy lists it; Carol chooses Ivy,
   searches, follows the hit's link and fetches the release; Alice
   publishes 0.2.0 and Carol's refresh reports it; Alice withdraws 0.2.0
   and the refresh reports the withdrawal; a second statement at a used
   position marks Alice compromised and the hit carries that status.
   (DIST-F-40 to DIST-F-42, DIST-F-25, DIST-F-26)
-- **A34 A stale mirror.** Given Ivy lists Alice with a base that serves
+- **DIST-S-34 A stale mirror.** Given Ivy lists Alice with a base that serves
   Alice's channel before her withdrawal, and Jay lists Alice with her real
   base, when Carol chooses Ivy and Jay, then the hit is the version that is
   not withdrawn and has no freshness mark. (DIST-F-49, DIST-F-42)
-- **A35 No local reads.** Given Ivy lists a mod at `http://127.0.0.1:<p>/`
+- **DIST-S-35 No local reads.** Given Ivy lists a mod at `http://127.0.0.1:<p>/`
   and `listed_local` is false, when Carol chooses Ivy, then that server
   gets no request and `skipped` is 1. (DIST-F-49)
   The same holds for `http://localhost./`, and when a listed base answers
@@ -330,14 +330,14 @@ its own local host.
 
 ### Provider bases
 
-- **A36 Provider from a listing.** Given Dave lists Carol's `ratings` in
+- **DIST-S-36 Provider from a listing.** Given Dave lists Carol's `ratings` in
   his channel, and Eve follows Dave only, when Eve fetches
   `<Carol>/ratings@0.1.0`, then dist reads Carol's channel from the listed
   base, gives the verified package and `link` with that base, and
   `follows.json` has no record for Carol. When the listed base serves a
   channel of another key, the fetch fails with `WrongChannel` and no
   package is kept. (DIST-F-50, DIST-F-52)
-- **A37 No hint.** Given Eve follows no channel that names Carol, when she
+- **DIST-S-37 No hint.** Given Eve follows no channel that names Carol, when she
   fetches that release, then the fetch fails with `NotFollowed` and makes
   no request. A listed base on `127.0.0.1` with `listed_local` false gets
   no request either. Given Eve has a listed record for Carol whose base is
@@ -348,60 +348,60 @@ its own local host.
   base or of a `read_link` read gets the same address check as the base; a
   refused redirect fails that base, and a provider fetch tries the next
   eligible base. (DIST-F-51)
-- **A38 Derived.** Given Carol's `ratings` names
+- **DIST-S-38 Derived.** Given Carol's `ratings` names
   `<Alice>/reading-list@0.1.0` as its origin, and Alice's own channel
   holds `reading-list` 0.2.0, when Eve searches with `origin` (Alice,
   `reading-list`), then the one hit is Carol's `ratings`. (DIST-F-53)
-- **A39 Trust order and two levels.** Given Eve follows Dave and chooses
+- **DIST-S-39 Trust order and two levels.** Given Eve follows Dave and chooses
   an index of Zed, whose key sorts first, and Zed lists Carol with four
   dead bases, and Dave lists Carol, and Carol lists her provider Gil's
   `tags`, when Eve calls `fetch_for(<Carol>/ratings, Some(Dave))` and then
   `fetch_for(<Gil>/tags, Some(Carol))`, then both succeed, `Fetched.link`
   of `ratings` has Dave's base for Carol, and no dead base is read before
   it. (DIST-F-50)
-- **A40 Read a link.** When Eve calls `read_link` on Carol's link, then
+- **DIST-S-40 Read a link.** When Eve calls `read_link` on Carol's link, then
   she gets the verified package and no record of Carol in `follows.json`.
   The read confers no permission to use the base. No consent is asked. A link on
   `127.0.0.1` with `listed_local` false is `BadUrl`, with no request.
   (DIST-F-54)
-- **A41 Offline provider.** Given A36 done once, when every host stops,
+- **DIST-S-41 Offline provider.** Given DIST-S-36 done once, when every host stops,
   then the same `fetch_for` gives the cached package. (DIST-F-50)
 
 ### Own machines
 
-- **A42 Keyless home.** Given an empty home, when dist opens it with no
+- **DIST-S-42 Keyless home.** Given an empty home, when dist opens it with no
   identity, then `<home>/log/` has no key file, `identity()` is `None`,
   and publish, set_name, list, backup and confirm_own each give
   `NoIdentity` and ask nothing; Bob's follow and fetch of Alice's mod work
-  as in A10 and A11. (DIST-F-55)
-- **A43 Drop an unused identity.** Given a home whose identity signed
+  as in DIST-S-10 and DIST-S-11. (DIST-F-55)
+- **DIST-S-43 Drop an unused identity.** Given a home whose identity signed
   nothing, when dist drops it, then the key file is gone and publish gives
   `NoIdentity`. Given one statement, the drop fails with `IdentityInUse`
   and the key file is unchanged. On Windows, dropping an unused identity
   also refuses and leaves the key file intact because a durable directory
   flush is unavailable. (DIST-F-60)
-- **A44 Holder answers and ingest.** Given Bob's home holding Alice's
+- **DIST-S-44 Holder answers and ingest.** Given Bob's home holding Alice's
   channel, then `heads`, `entries` and `fork` give the stored bytes. When a
   keyless home ingests those entries as `Kept`, then it stores them and
   its `follows.json` has a record with only `kept`; a refresh and an
   unfollow keep it; an entry with one changed byte is not stored.
   (DIST-F-56, DIST-F-57)
-- **A45 Bounded keep.** Given `max_kept` 2 and two kept channels, when a
+- **DIST-S-45 Bounded keep.** Given `max_kept` 2 and two kept channels, when a
   third is ingested as `Kept`, then it gives `NotWanted` and stores
   nothing; as `Asked`, it is stored with no record and not in `heads(None)`.
   (DIST-F-57)
-- **A46 Package from a machine.** Given a keyless home that holds Alice's
+- **DIST-S-46 Package from a machine.** Given a keyless home that holds Alice's
   release entry, when it stores the package file from another home, then
   `fetch` gives it with no request; a file with one changed byte gives
   `HashMismatch` and no package file. (DIST-F-57)
-- **A47 No wait.** Given a refresh that waits on a host that answers after
+- **DIST-S-47 No wait.** Given a refresh that waits on a host that answers after
   20 s, when another thread calls `heads(None)`, `entries` and `ingest`,
   then each returns within 1 s. (DIST-F-58)
-- **A48 Own head from own machines.** Given a restored identity whose own
+- **DIST-S-48 Own head from own machines.** Given a restored identity whose own
   entries 0 to 2 were ingested, when the caller confirms seq 2 with the id
   of entry 2, then the next statement has seq 3; with another id or seq 1
   it gives `HeadNotStored` and a statement stays `OwnHeadUnconfirmed`.
   (DIST-F-59)
 
-- **A49 Pinned fresh-home fetch.** Given a signed configuration and an unfollowed new home, when `fetch_pinned` reads the signed base, it returns the exact verified release and package, or a named missing, withdrawn, unavailable or mismatched difference (a base that serves an older head than this home holds is missing); a newer release is never substituted, and no follow record is added. (DIST-F-63)
-- **A50 Signed body.** Given an approved grant subset, when dist signs and reopens the configuration, its exact pins, approved grants and bindings survive; a changed file or foreign signer is refused, and a reserved local entry kind is named. (DIST-F-63)
+- **DIST-S-49 Pinned fresh-home fetch.** Given a signed configuration and an unfollowed new home, when `fetch_pinned` reads the signed base, it returns the exact verified release and package, or a named missing, withdrawn, unavailable or mismatched difference (a base that serves an older head than this home holds is missing); a newer release is never substituted, and no follow record is added. (DIST-F-63)
+- **DIST-S-50 Signed body.** Given an approved grant subset, when dist signs and reopens the configuration, its exact pins, approved grants and bindings survive; a changed file or foreign signer is refused, and a reserved local entry kind is named. (DIST-F-63)

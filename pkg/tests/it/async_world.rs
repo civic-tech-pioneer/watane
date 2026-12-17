@@ -55,6 +55,166 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
 }
 
 #[test]
+fn s574_legacy_host_import_and_export_name_the_move() {
+    let host = "package watane:host@0.1.0; interface state { get: func(); }";
+    for (direction, rule) in [("import", Rule::Import), ("export", Rule::Export)] {
+        let world = format!(
+            "package mods:asyncmod@0.1.0; world asyncmod {{ {direction} watane:host/state@0.1.0; }}"
+        );
+        let Err(ModError::Invalid(violations)) = read_with_host(&world, Some(host), None) else {
+            panic!("legacy host interface must be refused")
+        };
+        assert!(
+            violations.iter().any(|v| {
+                v.rule == rule
+                    && v.message
+                        == "watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"
+            }),
+            "{violations:?}"
+        );
+    }
+}
+
+#[test]
+fn s574_unused_legacy_host_package_is_refused() {
+    let main = "package mods:asyncmod@0.1.0; interface api { run: async func(); } world asyncmod { export api; }";
+    let host = "package watane:host@0.1.0; interface state { get: func(); }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("unused legacy host WIT must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Wit
+            && v.message == "watane:host@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn regress_s574_mixed_legacy_host_export_names_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host")).unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host-old")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'Mixed'\nsummary = 'A mod.'\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(dir.path().join("wit/deps/watane-host/host.wit"), HOST).unwrap();
+    fs::write(
+        dir.path().join("wit/deps/watane-host-old/host.wit"),
+        "package watane:host@0.1.0; interface timer-sink { fired: func(id: string); }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("wit/world.wit"),
+        "package mods:mixed@0.1.0; interface api { run: async func(); } world mixed { import watane:host/state@0.2.0; export api; export watane:host/timer-sink@0.1.0; }",
+    ).unwrap();
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("mixed host versions must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
+fn read_http(main: &str) -> Result<Mod, ModError> {
+    read_http_with_provider(main, None)
+}
+
+fn read_http_with_provider(main: &str, provider: Option<&str>) -> Result<Mod, ModError> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/wasi-http")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'HTTP relay'\nsummary = 'Moves requests.'\n[http]\nhosts = ['upstream.test']\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(dir.path().join("wit/world.wit"), main).unwrap();
+    fs::write(
+        dir.path().join("wit/deps/wasi-http/http.wit"),
+        "package wasi:http@0.3.0; interface types { resource request; resource response; resource fields; }",
+    )
+    .unwrap();
+    if let Some(provider) = provider {
+        fs::create_dir_all(dir.path().join("wit/deps/provider")).unwrap();
+        fs::write(dir.path().join("wit/deps/provider/world.wit"), provider).unwrap();
+        fs::write(dir.path().join("deps.json"), "{\"mods:provider\":null}").unwrap();
+    }
+    Mod::read(dir.path())
+}
+
+#[test]
+fn s525_owned_http_resources_cross_links_but_borrowed_handles_do_not() {
+    let world = |parameter: &str| {
+        format!(
+            "package mods:asyncmod@0.1.0;
+interface api {{ use wasi:http/types@0.3.0.{{request, response}};
+  forward: async func(req: {parameter}) -> result<response, string>; }}
+world asyncmod {{ import wasi:http/types@0.3.0; export api; }}"
+        )
+    };
+    read_http(&world("request")).unwrap();
+    read_http(&world("option<request>")).unwrap();
+    read_http(&world("list<request>")).unwrap();
+    let alongside_stream = "package mods:asyncmod@0.1.0;
+interface api { use wasi:http/types@0.3.0.{request, response};
+  forward: async func(req: request, body: stream<u8>) -> result<response, string>; }
+world asyncmod { import wasi:http/types@0.3.0; export api; }";
+    let Err(ModError::Invalid(violations)) = read_http(alongside_stream) else {
+        panic!("an HTTP request next to a stream must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message == "api.forward: a resource link holds no future or stream"
+    }));
+    let Err(ModError::Invalid(violations)) = read_http(&world("borrow<request>")) else {
+        panic!("a borrowed request must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message == "api.forward: a borrowed HTTP resource cannot cross a link"
+    }));
+    let imported = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import wasi:http/types@0.3.0; import mods:provider/api@0.1.0; export api; }";
+    let provider = "package mods:provider@0.1.0;
+interface api { use wasi:http/types@0.3.0.{response};
+  forward: async func(reply: borrow<response>); }
+world provider { export api; }";
+    let Err(ModError::Invalid(violations)) = read_http_with_provider(imported, Some(provider))
+    else {
+        panic!("an imported borrowed response must be refused")
+    };
+    assert!(
+        violations.iter().any(|violation| {
+            violation.rule == Rule::Import
+                && violation.message == "api.forward: a borrowed HTTP resource cannot cross a link"
+        }),
+        "{violations:?}"
+    );
+
+    let other = "package mods:asyncmod@0.1.0;
+interface api { use wasi:http/types@0.3.0.{fields};
+  forward: async func(headers: fields); }
+world asyncmod { import wasi:http/types@0.3.0; export api; }";
+    let Err(ModError::Invalid(violations)) = read_http(other) else {
+        panic!("a non-request HTTP resource must be refused")
+    };
+    assert!(violations.iter().any(|violation| {
+        violation.rule == Rule::Export
+            && violation.message
+                == "api.forward: host resource may cross a link only as a provider result<session,E>"
+    }));
+}
+
+#[test]
 fn s466_async_outlet_and_subscription_payloads_refuse_pipes() {
     let main = "package mods:asyncmod@0.1.0;
 interface events { use watane:host/refusal@0.2.0.{code};
@@ -258,7 +418,7 @@ world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
             "0.1.0",
             Rule::Import,
             "wit/world.wit",
-            "remove the unsupported interface watane:host/reader-stream@0.1.0",
+            "watane:host/reader-stream@0.1.0 is not accepted; move to watane:host@0.2.0",
         ),
         (
             "0.3.0",
@@ -282,7 +442,7 @@ world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
 }
 
 #[test]
-fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
+fn s574_legacy_agent_imports_are_refused_in_every_world() {
     for (name, body) in [
         ("streams", "open: func() -> u32;"),
         ("claude-session", "say: func(text: string);"),
@@ -297,24 +457,27 @@ fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
         let legacy = format!(
             "package mods:asyncmod@0.1.0; interface api {{ run: func(); }} world asyncmod {{ import watane:host/{name}@0.1.0; export api; }}"
         );
-        // The 0.1.0 world remains valid until release R.
-        let legacy_read = read_with_host(&legacy, Some(&host), None);
-        assert!(legacy_read.is_ok(), "{name}: {legacy_read:?}");
-        let mixed = legacy.replace("run: func()", "run: async func()");
-        let Err(ModError::Invalid(v)) = read_with_host(&mixed, Some(&host), None) else {
-            panic!("expected a refusal for {name}")
-        };
-        assert!(
-            v.iter().any(|v| v.rule == Rule::Import
-                && v.file == "wit/world.wit"
-                && v.message == format!("watane:host/{name}@0.1.0: a 0.1.0 agent import cannot be used in the async model")),
-            "{name}: {v:?}"
-        );
+        for world in [
+            legacy.clone(),
+            legacy.replace("run: func()", "run: async func()"),
+        ] {
+            let Err(ModError::Invalid(v)) = read_with_host(&world, Some(&host), None) else {
+                panic!("expected a refusal for {name}")
+            };
+            assert!(
+                v.iter().any(|v| v.rule == Rule::Import
+                    && v.message
+                        == format!(
+                            "watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                        )),
+                "{name}: {v:?}"
+            );
+        }
     }
 }
 
 #[test]
-fn s449_async_model_refuses_legacy_host_sink_exports() {
+fn s574_legacy_host_sink_exports_are_refused() {
     for sink in ["stream-sink", "stream-producer", "timer-sink"] {
         let host = format!("package watane:host@0.1.0; interface {sink} {{ f: func(); }}");
         let main = format!(
@@ -323,21 +486,35 @@ fn s449_async_model_refuses_legacy_host_sink_exports() {
         let Err(ModError::Invalid(v)) = read_with_host(&main, Some(&host), None) else {
             panic!("expected a refusal for {sink}")
         };
-        assert!(v.iter().any(|v| v.rule == Rule::Export
-            && v.message == format!("watane:host/{sink}@0.1.0: a 0.1.0 sink export cannot be used in the async model")), "{sink}: {v:?}");
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Export
+                && v.message
+                    == format!(
+                        "watane:host/{sink}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                    )),
+            "{sink}: {v:?}"
+        );
     }
 }
 
 #[test]
-fn s449_async_model_keeps_non_agent_legacy_host_imports() {
+fn s574_non_agent_legacy_host_imports_are_refused() {
     let host = "package watane:host@0.1.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
 interface caller { identity: func() -> string; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: async func(); }
 world asyncmod { import watane:host/state@0.1.0; import watane:host/caller@0.1.0; export api; }";
-    let m = read_with_host(main, Some(host), None).unwrap();
-    assert!(m.world().storage);
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("expected legacy host imports to be refused")
+    };
+    for name in ["state", "caller"] {
+        assert!(
+            v.iter().any(|v| v.message
+                == format!("watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0")),
+            "{v:?}"
+        );
+    }
 }
 
 #[test]
@@ -745,12 +922,12 @@ world asyncmod {{ export api; }}"
             "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
         );
     }
-    let old = "package watane:host@0.1.0;
+    let host = "package watane:host@0.2.0;
 interface state { type blob = list<u8>; }";
     let main = "package mods:asyncmod@0.1.0;
-interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
+interface api { use watane:host/state@0.2.0.{blob}; send: async func() -> stream<blob>; }
 world asyncmod { export api; }";
-    let Err(ModError::Invalid(v)) = read_with_host(main, Some(old), None) else {
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
         panic!("expected refusal")
     };
     assert!(
@@ -1062,15 +1239,79 @@ world provider { export api; }";
 }
 
 #[test]
-fn s443_guest_resource_cannot_cross_link() {
+fn s524_guest_resource_crosses_link_and_lists_plain_methods() {
     let main = "package mods:asyncmod@0.1.0;
-interface api { resource private; give: func() -> private; }
+interface api {
+  enum gone-error { gone, other }
+  resource private {
+    plain: func() -> u32;
+    checked: func() -> result<u32, gone-error>;
+  }
+  give: func() -> option<list<private>>;
+}
+world asyncmod { export api; }";
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &["mods:asyncmod/api@0.1.0.private.plain".to_owned()]
+    );
+}
+
+#[test]
+fn s524_gone_with_payload_still_warns() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  variant failure { gone(string), other }
+  resource private { checked: func() -> result<u32, failure>; }
+  give: func() -> private;
+}
+world asyncmod { export api; }";
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &["mods:asyncmod/api@0.1.0.private.checked".to_owned()]
+    );
+}
+
+#[test]
+fn s524_object_shapes_and_sorted_gone_list() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  enum gone-error { gone, other }
+  type alias-error = gone-error;
+  resource private {
+    z-last: func() -> u32;
+    a-checked: func() -> result<u32, alias-error>;
+    b-first: func() -> u32;
+  }
+  record bundle { item: private }
+  variant choice { item(bundle), empty }
+  pass: func(item: borrow<private>) -> option<list<choice>>;
+}
+world asyncmod { export api; }";
+    let m = read(main, false, None).unwrap();
+    assert_eq!(
+        m.object_methods_without_gone(),
+        &[
+            "mods:asyncmod/api@0.1.0.private.b-first".to_owned(),
+            "mods:asyncmod/api@0.1.0.private.z-last".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn s524_object_signature_refuses_stream_even_when_top_level() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api {
+  resource private { get: func() -> u32; }
+  pipe: func(item: private) -> stream<u8>;
+}
 world asyncmod { export api; }";
     refused(
         main,
         false,
         None,
         Rule::Export,
-        "api.give: a mod-defined resource never crosses a link",
+        "api.pipe: a resource link holds no future or stream",
     );
 }

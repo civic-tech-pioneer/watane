@@ -96,39 +96,7 @@ fn ac3_conflict_writes_nothing() {
     assert_eq!(snapshot(c.path()), before);
     assert!(!c.path().join("deps.json").exists());
 }
-#[test]
-fn s446_legacy_provider_coexists_with_async_host_wit() {
-    let (_p, c, m) = setup();
-    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
-    fs::write(
-        c.path().join("wit/deps/watane-host/host.wit"),
-        include_str!("../../../host/wit/v0.2.0/host.wit"),
-    )
-    .unwrap();
-    fs::write(
-        c.path().join("wit/world.wit"),
-        "package mods:hello@0.1.0;\ninterface api { get: async func() -> u32; }\nworld hello { import watane:host/state@0.2.0; export api; }\n",
-    )
-    .unwrap();
-    fs::create_dir_all(c.path().join("logic")).unwrap();
-    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
-    add_provider(c.path(), &m, None).unwrap();
-    assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        BTreeMap::from([(
-            PathBuf::from("host.wit"),
-            include_bytes!("../../../host/wit/v0.2.0/host.wit").to_vec()
-        )])
-    );
-    assert!(!c.path().join("wit/deps/watane-host-v0-1").exists());
-    assert!(!c.path().join("wit/deps/reading-list").exists());
-    assert_eq!(
-        fs::read_to_string(c.path().join("deps.json")).unwrap(),
-        "{\n  \"mods:reading-list\": null\n}\n"
-    );
-    let consumer = Mod::read(c.path()).unwrap();
-    assert!(consumer.world().calls.is_empty());
-}
+
 #[test]
 fn regress_s446_p1_2_release_is_not_a_preview_sidecar() {
     let (_p, c, m) = setup();
@@ -152,35 +120,6 @@ fn regress_s446_p1_2_release_is_not_a_preview_sidecar() {
         (Rule::Provider, "wit/deps/watane-host")
     );
     assert!(!c.path().join("deps.json").exists());
-}
-
-#[test]
-fn regress_s446_legacy_provider_at_0_3_0_is_a_preview_sidecar() {
-    let (p, c, _) = setup();
-    let world = p.path().join("wit/world.wit");
-    let text = fs::read_to_string(&world).unwrap();
-    fs::write(
-        &world,
-        text.replace("mods:reading-list@0.1.0", "mods:reading-list@0.3.0"),
-    )
-    .unwrap();
-    let m = Mod::read(p.path()).unwrap();
-    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
-    fs::write(
-        c.path().join("wit/deps/watane-host/host.wit"),
-        include_str!("../../../host/wit/v0.2.0/host.wit"),
-    )
-    .unwrap();
-    fs::write(c.path().join("wit/world.wit"),
-        "package mods:hello@0.1.0;\ninterface api { get: async func() -> u32; }\nworld hello { import watane:host/state@0.2.0; export api; }\n").unwrap();
-    fs::create_dir_all(c.path().join("logic")).unwrap();
-    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
-    assert!(add_provider(c.path(), &m, None).unwrap());
-    assert!(!c.path().join("wit/deps/reading-list").exists());
-    assert_eq!(
-        fs::read_to_string(c.path().join("deps.json")).unwrap(),
-        "{\n  \"mods:reading-list\": null\n}\n"
-    );
 }
 
 #[test]

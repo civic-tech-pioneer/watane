@@ -2,6 +2,10 @@
 
 Newest entries first; records explain changes, while TECHNICAL holds the contract.
 
+## 2026-12-15: scenario ids carry their unit
+
+Scenario ids renamed to `PKG-S-<n>` in this unit's contracts (spec README rule 7), so they never read as slice ids. Records (`NOTES.md`, this log) keep the old ids.
+
 ## 2026-12-14: pkg VISION in charter form (proposal)
 
 Proposed for Merlijn's approval with the rollout PR.

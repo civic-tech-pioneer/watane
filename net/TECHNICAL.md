@@ -1,13 +1,12 @@
 # net: technical specification
 
-How `net` does what `FUNCTIONAL.md` says, for stage D1 of `spec/PEERS.md`
-(step 8, own machines). Requirements are cited as `NET-F-<n>`, the
-architecture as PEERS sections. Section 13 lists the decisions made here;
-section 12 the questions left for the step 8 design slice.
-
-Stage N1 (section 9) created the crate and added it to the workspace.
+How `net` does what `FUNCTIONAL.md` says, for the participant's own
+machines (`spec/PEERS.md`). Requirements are cited as `NET-F-<n>`, the
+architecture as PEERS sections. Section 13 lists the decisions made here.
 
 ## 1. Crate
+
+Realises: – (the crate that holds net)
 
 | Item | Value |
 |---|---|
@@ -26,7 +25,7 @@ net/
     error.rs      NetError, the wire error codes (4.2)
     key.rs        NodeKey, the node key file (4.5)
     ticket.rs     Ticket, PairCode: parse and format (4.1)
-    wire.rs       requests, answers, limits, the codecs of 4.2 (N1: hello, heads, entries, fork)
+    wire.rs       requests, answers, limits, the codecs of 4.2
     cbor.rs       the strict CBOR reader and the writer helpers that wire.rs and devices.rs share
     client.rs     the caller of watane/1: send, read within the byte limit and deadline, check the answer (5.2, NET-F-23)
     devices.rs    DeviceList: encode, sign, verify (4.3); pairing (5.5)
@@ -45,9 +44,10 @@ Inner modules are private. Only `lib.rs` exports.
 
 ## 2. Dependencies
 
-Versions as on crates.io on 2026-11-14. Stage N1 pinned the three iroh
-crates to the exact releases that resolve together (2026-11-15). The
-versions of the others are the minimum; `Cargo.lock` holds the rest.
+Realises: – (what net builds on, each with its reason)
+
+The three iroh crates are pinned to exact releases that resolve together.
+The versions of the others are the minimum; `Cargo.lock` holds the rest.
 
 ```toml
 [dependencies]
@@ -85,16 +85,18 @@ Ed25519 key, so another transport can take it over without a new key.
 
 ## 3. Public API
 
+Realises: – (the facade node calls; the behaviour is in 5)
+
 ```rust
 /// The Ed25519 key of a node. Text form: 52 characters of z-base-32,
 /// the same rules as log's PublicKey (log TECHNICAL 4.1). Short form: 8.
 pub struct NodeKey(/* 32 bytes */);
 pub struct BlobId(pub [u8; 32]);            // a BLAKE3 hash
 
-pub enum Class { Unknown, Trusted }          // D2 adds Friendly, D4 Public
+pub enum Class { Unknown, Trusted }          // Friendly and Public are later (FUNCTIONAL 4)
 pub enum Role { Light, Full }
 
-#[derive(Clone, Debug, Default)]      // node Q4; Limits derives the same, its Default is 4.2's
+#[derive(Clone, Debug, Default)]      // Limits derives the same, its Default is 4.2's
 pub struct Options {
     pub on: bool,                     // false: no socket at all (NET-F-3)
     pub relays: Vec<url::Url>,        // chosen by the participant; empty by default
@@ -118,7 +120,7 @@ impl Net {
     pub fn addrs(&self) -> Vec<std::net::SocketAddr>;                        // bound local addresses; empty while off
     pub fn add_addrs(&self, node: &NodeKey, addrs: &[std::net::SocketAddr]); // where to dial a node, after the stored ones (4.5)
 
-    // the callers of `watane/1` (N1): each checks the answer before it returns it (4.2, NET-F-23)
+    // the callers of `watane/1`: each checks the answer before it returns it (4.2, NET-F-23)
     pub fn hello(&self, node: &NodeKey) -> Result<Hello, NetError>;
     pub fn heads_of(&self, node: &NodeKey, channels: &[PublicKey]) -> Result<Vec<(PublicKey, Option<HeadInfo>)>, NetError>;
     pub fn entries_of(&self, node: &NodeKey, channel: &PublicKey, from: u64, limit: u64) -> Result<Vec<Entry>, NetError>;
@@ -220,11 +222,13 @@ parse as a code. A `Corrupt`
 
 ## 4. Formats
 
+Realises: NET-F-2, NET-F-6, NET-F-9, NET-F-11, NET-F-14, NET-F-15, NET-F-16
+
 ### 4.1 Text forms
 
 ```abnf
 pair    = "watane-pair:" key ":" secret *( ";" hint )
-ticket  = "watane-node:" key *( ";" hint )          ; D2 and later
+ticket  = "watane-node:" key *( ";" hint )          ; later stages (FUNCTIONAL 4)
 hint    = "relay=" https-url / "addr=" socket-address
 key     = 52zbase32            ; a node key, as log 4.1
 secret  = 26zbase32            ; 16 random bytes
@@ -261,7 +265,7 @@ answer is one item `[hits]` of at most `min(limit, hits per answer)` hits, from
 `holdings.search` only, within the request deadline; its answer limit is
 32 KiB. The caller refuses more hits than it asked for, or a hit whose
 channel or id is not 32 bytes (`BadObject`). `hello` lists the ops this node
-answers, `query` included since N4; no caller reads the list to choose an op.
+answers, `query` included; no caller reads the list to choose an op.
 
 The other two ALPNs are iroh-blobs' and iroh-gossip's own. `serve.rs`
 accepts a connection on them only from a trusted node (5.4).
@@ -280,8 +284,8 @@ nothing else. A caller of `heads` with a non-empty list expects exactly
 those channels back, each once.
 
 The role of a joiner is the role its code was made for, kept on the anchor;
-the joiner does not name one (decided in N2: the code text of 4.1 holds no
-role, so the joiner cannot know it). `devices` with a `seq` higher than the
+the joiner does not name one: the code text of 4.1 holds no role, so the
+joiner cannot know it. `devices` with a `seq` higher than the
 callee's own tells the callee that the caller holds a newer list: the callee
 answers, then asks the caller `devices` itself (5.5), so a list still moves
 by pull only.
@@ -320,9 +324,9 @@ holder's work too (`busy`).
 
 **Allowances.** Every peer has an allowance: which protocols and ops it may
 use, and its budget in bytes, connections and streams. An allowance of zero
-for a protocol means the peer may not use it at all. The allowance comes
-from the peer's class now, and from a grant from D2 on (a friend gets the
-granted channels, their packages, and a byte quota). There is no separate
+for a protocol means the peer is refused that protocol entirely. The allowance comes
+from the peer's class. Later stages add grants (a friend gets the granted
+channels, their packages, and a byte quota; FUNCTIONAL 4). There is no separate
 class check: a class only chooses an allowance.
 
 | Peer | `watane/1` | iroh-blobs | iroh-gossip | Budget |
@@ -342,10 +346,6 @@ stream budget or the byte budget is answered `over_budget`. Bytes are the
 connection's UDP payload bytes in and out from `Connection::stats()`,
 polled while the connection lives (5.4).
 
-Known test limit (2026-11-25, S124): the byte-budget test can miss the
-exhausted state if its bucket refills before each of five probes. A test
-clock would remove that timing race.
-
 ### 4.3 Signed objects
 
 Signed with the node key: Ed25519 of RFC 8032 5.1.6 (pure), verified with
@@ -363,16 +363,16 @@ QUIC handshake and, when the DHT is on, the pkarr record of its addresses.
 
 `devices` is sorted by node key, with no duplicate, and holds the anchor.
 `role` is 0 (light) or 1 (full). `expires` is in days, 0 for never. Times
-are milliseconds since the Unix epoch. Later stages add the heads file
-(`watane/heads/1`, D4) as a second form, and no other.
+are milliseconds since the Unix epoch. A later stage adds the heads file
+(`watane/heads/1`, FUNCTIONAL 4) as a second form, and no other.
 
-Stage N1 added golden vectors made with `ed25519-compact` from the seed of
+Golden vectors are made with `ed25519-compact` from the seed of
 RFC 8032 test 1, as `log` 4.4 does: `tests/it/vectors.rs` holds the bytes of a
 list of the anchor (full) and a second key (light), seq 1, time
 1767225600000, expires 0, built by hand, and its signature from the oracle.
 The signed bytes are the prefix (with its zero byte), then the CBOR array of
 the five unsigned items (`85 ...`), as `log` does for entries; the object
-is the array of six (`86 ...`). In N1 the code has no list behaviour:
+is the array of six (`86 ...`). The code that signs and verifies a list is
 `DeviceList::sign(&seed)` (the anchor's seed, refusing a list that is not
 sorted or lacks the anchor) and `DeviceList::verify(bytes)` (strict
 decode, the same checks, `verify_strict`); neither signs anything else.
@@ -434,6 +434,8 @@ DACL.
 
 ## 5. Behaviour
 
+Realises: F-OWN-2, F-OWN-4, F-OWN-5, F-OWN-6, F-OWN-8, NET-F-1, NET-F-3, NET-F-4, NET-F-5, NET-F-6, NET-F-7, NET-F-8, NET-F-9, NET-F-10, NET-F-11, NET-F-12, NET-F-13, NET-F-14, NET-F-16, NET-F-17, NET-F-18, NET-F-19, NET-F-20, NET-F-21, NET-F-22, NET-F-23, NET-F-24, NET-F-25, NET-F-26, NET-F-27, NET-F-28, NET-F-29, NET-F-30, NET-F-31, NET-F-32
+
 ### 5.1 Open
 
 Create `<home>/net/` and the node key if missing (NET-F-1). Read the
@@ -448,7 +450,7 @@ relays chosen (`RelayMode::Custom`, else `Disabled`: no default relay); the
 DHT lookup (publish and resolve) exactly when `dht`. No port mapping, no
 probes, no n0 DNS or pkarr relay, and no proxy from the environment.
 
-Which switches win at open (node Q1): `Options.on` false keeps the
+Which switches win at open: `Options.on` false keeps the
 endpoint off for that open, whatever `book.json` says. With `Options.on`
 true, `book.json` decides `on`, the relays and the DHT; a new home's
 `book.json` has all of them off, so a fresh home opened with `on: true` stays
@@ -471,12 +473,6 @@ instead of returning with the old UDP address still held. That error leaves
 net off although `book.json` says on; a later `set_options` can recover. Only
 the local caller can start a rebuild, so a remote party cannot trigger this
 timeout.
-
-Known test limit (2026-11-25, S117): the 200 ms `STORE_WAIT` applies to all
-net unit tests. A slow Windows runner can leave the store open long enough
-for `no_default_services` or `ac2_the_book_decides_the_switches` to report
-`Database already open`. Limit the short wait to the forced test if this
-recurs.
 
 ### 5.2 Connect and hello
 
@@ -506,8 +502,8 @@ sees the connection; it counts the connection's bytes (polled from
 `Connection::stats()` about every 100 ms while the inner handler runs)
 against the peer's byte budget, and closes the connection when the budget
 is spent on a protocol that cannot answer `over_budget` (iroh-blobs,
-iroh-gossip). N2 builds `Gate` around `watane/1`; N3 puts the iroh-blobs
-and iroh-gossip handlers in it. The Gate tracks accepted connections even
+iroh-gossip). `Gate` wraps the `watane/1`, iroh-blobs and iroh-gossip
+handlers. The Gate tracks accepted connections even
 when an inner handler returns after handing work to another task. Storing a
 new verified list closes the connections of peers removed from the preceding
 list in that transition; a list change that retains a peer keeps its
@@ -528,7 +524,7 @@ iroh-gossip handlers, so a connection whose allowance for that protocol is
 zero is closed before they see it, and their bytes count against the
 budget. The budget of a protocol that iroh-blobs or iroh-gossip serves cannot be
 counted in the handler: the wrapper polls `Connection::stats()` while the
-inner handler runs (N2 builds it) and closes the connection when its bytes
+inner handler runs and closes the connection when its bytes
 exceed the peer's budget. Reads answer only what the holder holds; `net` never fetches for a
 caller and never forwards (NET-F-17). The `watane/1` server re-checks
 `class_of` as it decodes and handles each request, so a connection admitted
@@ -568,7 +564,7 @@ it, it verifies, and its seq is higher (NET-F-11). Each time this machine
 reaches the anchor, it writes `anchor_seen`: a call to the anchor that got
 an answer, or a connection from the anchor (its key comes from the
 handshake, NET-F-4), so the anchor can always reach an expired machine and
-renew it. N2 writes `anchor_seen` into `book.json` and keeps any other field
+renew it. `anchor_seen` is written into `book.json` and keeps any other field
 there as it found it; a new `book.json` has the defaults of 4.5. A list or
 `anchor` file that does not verify at open is `Corrupt`.
 
@@ -577,7 +573,7 @@ node key, it stores no `anchor` file, and its list never expires for it.
 A replica rates the anchor like any other machine of its list.
 
 `events()` gives a new receiver on each call; every receiver gets every
-later event (node Q2). A receiver that was dropped is forgotten. With `expires` > 0, other
+later event. A receiver that was dropped is forgotten. With `expires` > 0, other
 machines stop being trusted when now is later than
 `max(list.time, anchor_seen) + expires days` (NET-F-12); the anchor itself
 never expires for itself.
@@ -593,7 +589,7 @@ For each own machine that is online, on connect, on a hint (5.7), and every
 
 1. Ask `heads`: a full replica asks with an empty list (all); a light
    machine, and the anchor of the list (or a holder with `is_anchor`), ask
-   for the channels `holdings.heads(None)` lists (NET-F-21, node Q5).
+   for the channels `holdings.heads(None)` lists (NET-F-21).
 2. For each channel where the other's seq is higher: `entries` from the
    own seq + 1, in pages, until the other's seq. Check each entry
    (NET-F-23), then `holdings.ingest(channel, entries, Kept)` (a full
@@ -622,16 +618,14 @@ Every own machine joins the current list's iroh-gossip topic:
 bootstrapped from the reachable machines of the device list. On a list
 transition the old topic is retired before further hints are sent. A removed
 machine cannot receive hints on the new topic: the endpoint closes its
-gossip connections to removed peers, including its own dials. A machine
-running a build before S233 shares no topic with a newer build; connect sync
-and the timer still deliver. `told(channel, seq, id)` broadcasts
+gossip connections to removed peers, including its own dials. `told(channel, seq, id)` broadcasts
 `[channel, seq, id]` (CBOR, 72 bytes). The holder's caller (`node`) calls
 `told` after an own append and after an ingest that raised a head. A
 received message is a hint when it decodes exactly (a message of any other
 shape is dropped), comes from a
 trusted machine, and its seq is above the holder's head for that channel,
 run step 2 of 5.6 for that channel with the machine that delivered it, else
-drop it (NET-F-20). The rule by role (answers node Q3): a full machine acts
+drop it (NET-F-20). The rule by role: a full machine acts
 on a hint for any channel; a light machine and the anchor only for a channel in
 `holdings.heads(None)`, so a hint never makes it hold a channel it does
 not. Acting asks the sender for the channel's head first: when the head's
@@ -663,7 +657,7 @@ cannot join it.
 Known test gap: the guard against installing a topic after a concurrent list
 change has no deterministic race test; it needs a hook in `subscribe`.
 Removal reaches each machine when it stores the newer list, so a machine still
-on the old list can continue sending hints on the old topic until then. After
+on the old list can continue sending hints on the old topic until it stores the newer list. After
 its list expires, it may still send hints to the removed machine over a gossip
 link it dialed while it trusted it, until that link closes (section 6).
 
@@ -699,7 +693,7 @@ a full machine.
   (5.6) and any with neither a kept connection nor a known address. In
   order: full replicas (not the list's anchor) with a kept connection, the
   other full replicas (dialed), then the anchor. `need`, `need_blob` and
-  `query` use the first that answers (node Q5). With no list, or none
+  `query` use the first that answers. With no list, or none
   reachable, `need` and `need_blob` give `NoFullMachine`; `query` returns the
   own hits only. A full machine that answers `not_allowed` (this machine
   was removed from the list) gives `Refused { node, code: NotAllowed }` from
@@ -716,7 +710,7 @@ a full machine.
   most `QUERY_PULLS` = 32 distinct channels are pulled per `QUERY_WINDOW` =
   5 s, across all `query` calls of one `Net` (a counter and the time of the
   first pull of the window), so the three calls of one participant query pull
-  at most 32 (node Q6). A hit beyond the cap is returned and not pulled; a
+  at most 32. A hit beyond the cap is returned and not pulled; a
   hit is returned whether or not its pull worked, and the holder verifies it
   (node 5.4). `limit` above 200 is cut to 200.
 - `need(channel)`: ask the chosen machine `heads` for the channel, then
@@ -734,7 +728,7 @@ a full machine.
   5.6): a second caller waits for the first to end, inside its own deadline.
   Each, before it downloads, asks `holdings.blob(id)`; a package the holder
   holds is `Ok` with no transfer. So a duplicate download can never hand in
-  bytes after the holder's copy changed or went (#105, S167).
+  bytes after the holder's copy changed or went.
 - `need_blob(id, size)`: fetch as 5.8 (a package over `limits.blob` is
   `TooLarge` with no transfer; a hash mismatch is `BadObject`) and call
   `holdings.store_blob`. A machine that is not reached, or that does not
@@ -755,7 +749,7 @@ a full machine.
   A full machine whose own file no longer matches the hash never sends it:
   iroh-blobs checks the file before sending and resets the stream, so the
   light machine sees "not served" (this event), or, when the reset reaches it
-  as a cut stream, `BadObject` and `Refused`; which one is timing (S87).
+  as a cut stream, `BadObject` and `Refused`; which one is timing.
   A local failure (this machine's temp file, or the holder not keeping the
   package) is `Io`, returned as it is: it names no machine, emits no event,
   marks none, and ends the tries; its path is `<home>/net`, never the temp
@@ -787,7 +781,7 @@ machines that know no address of each other meet at the relay. A machine that
 runs `relay_server` and chose no relay says "choose a relay" truly: its own
 `relay_url()` in its `relays` is the fix, as on the others.
 
-Known gap (#380): an address stored of a machine may belong to another node
+Known gap: an address stored of a machine may belong to another node
 now. iroh 1.4.1 keeps every address given for a machine and sends the first
 packet of a connection to all of them, with no way to drop one, so the other
 node's answer can come first and the handshake then fails on its identity. It
@@ -832,6 +826,8 @@ head only after the participant does (F-APP-6, NET-F-30).
 
 ## 6. Security properties
 
+Realises: – (the properties net holds; V5)
+
 | Property | Enforced by |
 |---|---|
 | The caller's identity comes from the transport | QUIC handshake; no request field names the caller |
@@ -850,14 +846,16 @@ Not protected: a compromised own machine within its trust (it can withhold
 and lie about completeness to its own participant), traffic analysis by a
 chosen relay, and another program of the user that reads `node.key`.
 Removal reaches each machine when it stores the newer list; a machine still
-on the old list may send gossip hints to one it still trusts until then. After
+on the old list may send gossip hints to one it still trusts until it stores the newer list. After
 its list expires, it may still send hints to the removed machine over a gossip
 link it dialed while it trusted it, until that link closes.
 
 ## 7. Test plan
 
+Realises: – (how each scenario is tested)
+
 - No test reaches the internet. Nodes bind to loopback, with mDNS off and
-  addresses given directly. S11 starts iroh-relay in the test. The DHT
+  addresses given directly. NET-S-11 starts iroh-relay in the test. The DHT
   switch is tested only as "off sends nothing"; a test of the DHT itself is
   `#[ignore]`.
 - `tests/support::MemHoldings` is a holder in memory, filled with entries
@@ -872,204 +870,19 @@ link it dialed while it trusted it, until that link closes.
 
 ## 8. Integration
 
+Realises: – (how node joins net and dist)
+
 The crate `node` (spec TECHNICAL 2) joins `dist` and `net`; neither knows
 the other. It implements `Holdings` over a `Dist` handle, opens `Net` with
 it, calls `told` after an own append and a raised head, and calls `need`
 and `need_blob` on a light machine before a `dist` read. It owns the
 program `watane-node`: a keyless home (spec W33) that runs as a full or
 light machine and, with a flag, as a relay. `app` opens `node` in the
-participant's home. The step 8 design slice writes `node`'s own documents.
-
-## 9. Build plan
-
-| Stage | Build | Done when |
-|---|---|---|
-| N1 | crate, node key, pairing code text, wire codecs and limits, `hello`, `heads`, `entries`, `fork` between two local nodes, the 4.3 vectors; pin iroh, iroh-blobs and iroh-gossip | S1, and `heads` and `entries` between two trusted test nodes |
-| N2 | device list, pairing, classes, allowances and budgets | S2, S3, S4, S9 (budget part), S10 |
-| N3 | sync, gossip hints, blobs | S5, S6, S7, S9 |
-| N4 | light machines, restore, reach (mDNS, addresses, relay, the DHT switch) | S8, S11, S12 |
-
-N1 notes (built):
-
-- N1 builds the endpoint with `presets::Minimal`, `RelayMode::Disabled`,
-  `clear_address_lookup`, `PortmapperConfig::Disabled`,
-  `NetReportConfig::minimal()` (no HTTPS or captive-portal probes) and one
-  IP socket at `Options::bind`. A node dials the addresses of `add_addrs`
-  and nothing else. `Options::relays`, `dht` and `relay_server` exist and N1
-  ignores them until N4 (wired in part 2, below). iroh-gossip adds its own in-memory address lookup
-  to an endpoint at spawn (N3); that is no network service.
-- `Net::open` makes no runtime and no socket while `on` is false; the
-  runtime is made on the first turn-on. `set_options` with `on` false
-  shuts the router and the endpoint down.
-- A trusted node is one of `Options::trusted` (and the own node). N2
-  replaces it with the device list.
-- The pairing code text (4.1) is built and parsed (`PairCode`, `Hint`);
-  nothing uses it before N2. `Ticket` is D2.
-- Tests: `node.rs` (S1), `code.rs`, `vectors.rs`, `serve.rs` (hello, heads,
-  entries, fork, unknown caller, ops of later stages, limits), `faults.rs`
-  (the caller's checks, deadlines), `keyfile.rs`, `q1.rs`, and
-  `no_default_services` in `lib.rs`.
-
-N2 notes (built):
-
-- `allow.rs`: `Gate<P>` wraps `Serve` for `watane/1`. It renews `anchor_seen`
-  when the peer is the anchor (ND-17), rates the peer, closes a connection
-  whose class has no allowance for its ALPN or that is over a connection
-  budget, and polls `Connection::stats()` every 100 ms for an unknown peer.
-  Streams of an unknown peer are counted in `Serve`, which polls the
-  connection's bytes first, so a stream over the stream or byte budget gets
-  `over_budget`. The byte bucket may run into debt of one second's worth, so a
-  burst keeps an unknown peer out for a while; bytes of the handshake (before
-  the Gate counts the connection) are not charged. A request of 16 KiB on a
-  4 KiB/s bucket may itself be refused, because most of it has arrived by the
-  time its stream is accepted.
-- `pairing.rs`: the stored list (`devices`, `anchor`, `anchor_seen` in
-  `book.json`, every write temp, fsync, rename, 0600), codes, `sign_next`
-  (one function signs every new list), `accept_list` (forward only, the
-  stored anchor's only), `join`'s `install`. The code lives as long as
-  `pair_deadline` of the anchor at the time it was made; the same limit is
-  the wait for `answer_join`. `pair` has its own stream deadline,
-  `pair_deadline` plus a second.
-- `devices(seq)` answers the list only when the callee's seq is higher; a
-  higher seq in the request makes the callee pull from the caller. A new list
-  is pushed this way to every other machine whose address is known
-  (`add_addrs`, and the hints of a code for the anchor); N2 learns no address
-  from a connection. `hello` sends no list, but a caller that sees a higher
-  `devices_seq` of a trusted node asks that node for it and stores it under
-  5.5 (a failed pull changes nothing and does not fail `hello`); N3 still syncs
-  a machine that was offline on connect.
-- Tests: `pair.rs` (S2, S3, S4, S10), `budget.rs` (S9), unit tests in
-  `allow.rs` and `pairing.rs` (AC7, AC9, storage). Raw or fake callers are
-  made trusted with `support::node_trusting`, which signs a list with the
-  node's own key before it opens. A raw client that does not close its
-  connection holds one of the two connections of its key until the idle
-  timeout, so a test uses a new key for each call.
-
-N3 notes (built):
-
-- Kept connections (5.2): `sync.rs` runs a keeper task while on, ticking every
-  250 ms. For each trusted machine of the list it redials when no connection is
-  kept and an address is known (the machine of the larger key waits 1 s after it
-  first knows the address, so that two dials rarely cross), and asks for a
-  sync when the last full one is older than `Limits::sync_interval` (default
-  10 min; a field `hello` does not send, so a test can shorten it). A connection
-  that a trusted machine opened is kept the same way (`Serve::accept` hands it
-  over) and its address is learned (first in line). Before it is kept a
-  connection answers `hello`; `PeerUp` follows, then the sync; `PeerDown`
-  when it ends. The machine that dialed also serves the streams the other
-  opens on it.
-- Gossip (5.7): `gossip.rs` joins the topic when the list names an anchor and
-  rejoins when the list's seq changes, with the machines whose address is
-  known as bootstrap, and joins machines that become reachable later. An
-  in-memory address lookup (`MemoryLookup`) feeds `add_addrs` and learned
-  addresses to gossip; with iroh-gossip's own it makes two in-memory
-  services on the endpoint, still no network service (`no_default_services`).
-  `told` waits up to 20 s for a neighbor on the topic and then broadcasts the
-  hint; a hint lost before that is covered by the sync on connect and the timer.
-  The CBOR of a hint is 70 to 72 bytes by the size of the seq.
-- Blobs (5.8): the iroh-blobs store is opened in `<home>/net/blobs/` (0700)
-  when net turns on. The ids net may serve are learned on request: the
-  provider events of iroh-blobs are intercepted for `get` and `get_many`; for
-  each hash `holdings.blob` must give a path, which is added by reference
-  (`ImportMode::TryReference`) under the tag `package-<hex>`; the hash of
-  that file must be the one asked. A hash the holder does not give (any more)
-  is refused and its tag deleted (the store's garbage collector is not public
-  in iroh-blobs 0.105, so the tree data of a withdrawn package stays until the
-  store is rebuilt; nothing is served from it). Push and observe requests
-  are off. A fetch asks the verified size first (a lie about the size fails
-  the proof), then the blob; it holds at most `size` (at most 64 MiB) bytes in
-  memory before the temp file.
-- Tests: `sync.rs` (S5, S6, S7, S9, the timer, light and fork rules, the gate
-  around blobs and gossip, junk on the topic), unit tests in `gossip.rs` (hint
-  bytes, topic id, hint rule) and `allow.rs` (the allowances by ALPN).
-  `MemHoldings` keeps its chains and packages behind locks; `pair_into` now
-  waits for `PeerUp` on both machines and for the holders to go quiet.
-- S9 split: unasked entries and the answer from the holder only are here;
-  "a light machine's query reaches the server and no third node" waits for
-  `query` in N4.
-- `n0-future` (already in the lock file through iroh) is a dependency of this
-  crate only to read the gossip receiver, which is a `Stream`; iroh-gossip
-  re-exports nothing to name that trait.
-
-N4 part 1 notes (built, S67):
-
-- A fetch that fails gives a cause in watane's words (NET-F-32), never iroh's
-  text: a request the serving machine cut or refused reads "not served: it
-  does not have it, or its copy failed its check" (`NotServed`); any other
-  transport failure reads "could not be read: the connection failed"
-  (`failed()` in `blobs.rs`, `Unreachable`; `need_blob` puts "package <hex8>
-  was not fetched: " before it), and the error names the machine (S80). A connection the machine closed
-  as "not allowed" is `Refused { code: NotAllowed }`.
-
-- Light machines (5.9): `light.rs` holds the choice of a full machine (`order`,
-  a pure function over the list, this node and the set of connected machines),
-  `need`, `need_blob`, `query`, `own_heads` and the window counter (`Window`,
-  `QUERY_PULLS` 32, `QUERY_WINDOW` 5 s, in `Core`, tested with an injected
-  clock). A machine with neither a kept connection nor a known address is not
-  a candidate: reach by mDNS, `book.json` addresses, relay, the DHT and S11 is
-  S68, so a test gives the light machine the server's address with
-  `add_addrs`.
-- The `query` op (4.2): `Request::Query`, codec unit tests in `wire.rs`; a
-  trusted caller only; an unknown caller gets `not_allowed` before the holder.
-- The anchor (5.6, 5.7): a machine whose list names it as anchor, or whose
-  holder says `is_anchor`, syncs as a light machine: `heads(None)` of its
-  holder only, `Asked`, hints for held channels only, `wanted_blobs(Light)`.
-  Only a full replica asks for all and ingests `Kept`.
-- `own_heads` hints only; it calls no `ingest` and emits no `Pulled`.
-- Follow-ups (NET-F-32): a wanted package over `limits.blob` in a sync is
-  skipped with no transfer and `Event::Unreachable` ("package <hex8> is <n>
-  bytes, over this machine's limit of <m>"; hex8 is the first four bytes of
-  the hash); a hash mismatch says "package <hex8> from <short key> does not
-  match its hash"; every `Refused` cause contains the node's short key (the
-  event adds "node <short>: " when the cause lacks it).
-- No `Limits` field is new; `hello`'s ops now name `query`.
-- Tests: `tests/it/light.rs` (S8, S9 query part, S12, the anchor, the causes),
-  unit tests in `light.rs` and `wire.rs`.
-- Turning net off (`set_options` with `on` false, `close`) ends every kept
-  connection with an application close code, then waits at most `CLOSE_WAIT`
-  (500 ms, `lib.rs`) for the router and endpoint to finish closing; the keeper
-  and the blobs hook are aborted first, and router shutdown continues on the
-  runtime after the wait while this `Net` remains alive. `close(self)` can drop
-  the last `Net` and its runtime after that wait. Then `Store::shutdown` gets
-  its own wait to close the database before a reopen; a rebuild waits for
-  router shutdown to finish within `ENDPOINT_WAIT` (5 s, including unit tests)
-  before starting its new endpoint (5.1).
-
-N4 part 2 notes (built, S68):
-
-- Services by configuration (5.1): `reach::services` is a pure function,
-  unit tested for each case; the endpoint builder applies it. mDNS is off on
-  a loopback bind, so no test builds an endpoint with mDNS or the DHT on:
-  they are tested by configuration only. The DHT lookup publishes unfiltered
-  (the participant chose it, and a machine with no relay is found only by its
-  addresses); the lookup's default would publish a relay address only.
-- The book rules (4.5, 5.1): `open` takes `on`, relays and DHT from
-  `book.json` when `Options.on` is true; `set_options` writes them and
-  `close` does not. `book.json` is written through `reach::update_book`
-  (one lock, the other fields kept), also for `anchor_seen`. Test helpers
-  open a home and then call `set_options`.
-- The relay server (5.10) admits own machines only (W32, NET-F-29); S11 pairs the
-  server, and a stranger on the same relay is refused.
-- The relay server (5.10) is HTTP; `relay_url` is `http://<addr>/`. node's
-  text says `https://<addr>/` (a question for node).
-- The cause (5.10, `reach::no_path_cause`), the deadline: a dial gives up at
-  `min(connect_timeout, deadline)`; a call whose deadline ends while it is
-  connecting is `Unreachable`, not `Timeout`.
-- Stored addresses are written when a connection to a machine of the list is
-  made or accepted, with the address of the selected IP path (none for a
-  relay path), and only when they change.
-- `devices` answers carry addresses (4.2); `pairing::take_answer` checks and
-  adds them. They are asked for when the list changes (a push, a pull), not
-  at every connect.
-- Tests: `tests/it/reach.rs` (S11 with an in-process relay on 127.0.0.1, the
-  redial from the book, the addresses of a `devices` answer), unit tests in
-  `reach.rs` (services, cause, book), `lib.rs` (the switch rules,
-  `no_default_services`) and `wire.rs` (the codec).
-
-S13 runs from N1 on. `node` and the `app` views follow N4 in step 8; J8
-closes the step.
+participant's home. `node` TECHNICAL holds the rest.
 
 ## 10. Provides to other subsystems
+
+Realises: – (what net offers node and the app)
 
 | To | What |
 |---|---|
@@ -1078,26 +891,19 @@ closes the step.
 
 ## 11. Needs from other subsystems
 
+Realises: – (what net needs from the other subsystems)
+
 | From | What |
 |---|---|
-| `log` | `PublicKey` (and its text form), `Entry::decode`, `Entry` accessors, `EntryId`, `MAX_ENTRY`. No `Log`. A keyless open for replicas (`log` 12, item 13), used by `dist`. |
-| `dist` | through `node`: the holder methods of 3.1, a record reason `kept`, a keyless open (`dist` Q13), reads that do not hold the store lock across network calls |
+| `log` | `PublicKey` (and its text form), `Entry::decode`, `Entry` accessors, `EntryId`, `MAX_ENTRY`. No `Log`. A keyless open for replicas (`log` 5.5), used by `dist`. |
+| `dist` | through `node`: the holder methods of 3.1, a record reason `kept`, a keyless open (`dist` 5.12), reads that do not hold the store lock across network calls |
 | `node` | the `Holdings` implementation; `told`, `need`, `need_blob` calls; `watane-node` |
 | `app` | the views and confirmations: turn on, the join question with the short key, devices and roles, expiry, relays, the DHT switch with its consent text, restore hints |
-| `host` | reserve `<home>/net/` beside `log/`, `dist/` and `app/` (done) |
-
-## 12. Questions for the step 8 design slice
-
-| # | Question | Proposal |
-|---|---|---|
-| Q1 | 5.4 and 5.8 rest on two library features: adding a file to the iroh-blobs store by reference, and wrapping a protocol handler in iroh's router. | Answered by N1 against iroh 1.4.1, iroh-blobs 0.105.0 and iroh-gossip 0.102.0: both are present. `ImportMode::TryReference` (`api::blobs::AddPathOptions`) leaves a 1 MiB file out of the store (`q1a_blobs_by_reference_keep_no_second_copy`; the store's redb file is preallocated at about 1 MiB whatever it holds, so the test measures growth and the `data/` directory, and a `Copy` import as the control). A wrapper `Gate<P: ProtocolHandler>` that checks `Connection::remote_id()` before it calls the inner `accept`, and forwards `shutdown`, works around `BlobsProtocol` and around `Gossip`, both in one `Router`; a refused node's download fails and the inner handler is not called (`q1b_a_wrapper_admits_a_connection_by_its_remote_key`). |
-| Q2 | What does a light machine keep after a search pulled a channel? | **Decided (S59).** `Asked` channels stay in the store with no record, like a channel read for a provider today (`dist` 5.11): not held, so not in `heads(None)`, not synced and not refreshed (`dist` 5.12, DD-38). A search shows one only when `node` verified the remote hit against it (`node` 5.4). An install from such a hit gives the channel a `kept` record on the replica, so it stays current through the full machines (`node` 5.3, NO-6). `Log::forget` cleans up at D5. |
-| Q4 | (node Q4) Do `Options` and `Limits` derive `Clone`, `Debug` and `Default`? | **Answered (S62).** Yes, both, since N1; `Default` is `on` false, no relays, `dht` false, no relay server, no bind, and the limits and budgets of 4.2 (section 3). |
-| Q5 | (node Q5, the N2 part) The anchor is `full` in the device list, but keeps only what the participant's acts there chose (node NO-8). Which machine is a full machine for NET-F-21 and for a light machine's `query` and `need`? | **Answered for N2 (S62).** The list keeps the anchor as `full` (4.3 unchanged; it is the role a lost anchor's restore needs). NET-F-21's "keep everything" binds full replicas only, not the anchor. A light machine asks a full replica first and the anchor only when no full replica is reachable; built in 5.9 (S67). |
-| Q3 | How does the app show own machines and their freshness? | **Decided (S59), `app/TECHNICAL.md` 9.8 (stage G).** A machines view with each machine's short key, role, this machine and anchor marks, online or last seen (`PeerUp`, `PeerDown`), and the last pull from it (`Pulled`), kept in memory from `events()`; refusals and unreachable machines with their causes. No heads count: it needs no new op, and the last pull says how current a machine keeps this one. The join question, the relay and the DHT switch go through the app's consent view with the texts of `node` 7. |
-| Q6 | (node Q3) Does a hint make a light machine pull any channel any machine tells? | **Answered (N3).** No: a full machine acts for any channel; a light machine only for a channel in `holdings.heads(None)` (5.7). |
+| `host` | reserve `<home>/net/` beside `log/`, `dist/` and `app/` |
 
 ## 13. Decisions of this subsystem
+
+Realises: – (the decisions in force, with their reasons)
 
 | # | Decision | Reason |
 |---|---|---|
@@ -1107,16 +913,20 @@ closes the step.
 | ND-4 | The device list is signed by the anchor's node key; pairing is a code with the anchor's key, hints and a 128-bit secret, and the participant confirms the joiner's short key. | No new form for the participant key; QUIC proves the anchor, so a long secret needs no PAKE; the confirmation stops a stolen code. |
 | ND-5 | Full and light machines; no shards. | A personal keep set fits on one always-on machine (PEERS A8). |
 | ND-6 | Pull only, no forwarding. | Nobody can fill another's store, and no request can be amplified. |
-| ND-7 | iroh-blobs for packages, iroh-gossip for hints, from D1. | Decided by the human (proposal Q8): verified streaming and gossip as shipped, not written here. |
-| ND-8 | Head vectors, no set reconciliation yet. | A thousand channels is about 75 KiB. Undo: a new op at D5. |
+| ND-7 | iroh-blobs for packages, iroh-gossip for hints. | Decided by the human (proposal Q8): verified streaming and gossip as shipped, not written here. |
+| ND-8 | Head vectors, no set reconciliation yet. | A thousand channels is about 75 KiB. Undo: a new op (FUNCTIONAL 4, scale). |
 | ND-9 | Nothing reachable by default: no relay, no DHT. | V4, W32; decided by the human (proposal Q2). |
 | ND-10 | Device list expiry is a setting; 0, the default, never expires. | Decided by the human (proposal Q14). |
 | ND-11 | Limits in bytes and connections; one shared pool for unknown callers. | Keys are free; a count of requests says nothing about cost. |
-| ND-12 | `Options::bind` chooses the bind address (default `0.0.0.0:0`). N1's `Options::trusted` stand-in is gone since N2: the device list alone decides the class. | Tests bind to loopback only. |
-| ND-15 | `pair` takes the secret only; the role is the code's, kept on the anchor (N2). | The code text holds no role; a role the joiner names could only be checked against the code's. Undo: a new op. |
-| ND-16 | Budgets in `Limits`, not on the wire; byte budgets polled from `Connection::stats()` in `Gate`, around every protocol (N2). | One place enforces every protocol's allowance, including the ones `net` does not parse (net Q1). |
+| ND-12 | `Options::bind` chooses the bind address (default `0.0.0.0:0`). The device list alone decides the class. | Tests bind to loopback only. |
+| ND-15 | `pair` takes the secret only; the role is the code's, kept on the anchor. | The code text holds no role; a role the joiner names could only be checked against the code's. Undo: a new op. |
+| ND-16 | Budgets in `Limits`, not on the wire; byte budgets polled from `Connection::stats()` in `Gate`, around every protocol. | One place enforces every protocol's allowance, including the ones `net` does not parse. |
 | ND-17 | Expiry is reset by any authenticated contact with the anchor, either way. | Otherwise an expired machine would refuse the anchor that comes to renew it. |
-| ND-18 | The relay server speaks HTTP, and `relay_url` is `http://<addr>/`; clients dial the relays of `relays` for any machine they dial. | A relay on an IP has no certificate a client would accept, and the relay sees only QUIC that is encrypted end to end. The participant adds one relay URL to all her machines, so it is the other side's relay too (S68). |
-| ND-19 | With the DHT on, a machine publishes its addresses unfiltered. | The participant chose the DHT; with no relay, an address filter that publishes relay addresses only would publish nothing (S68). |
-| ND-13 | One connection per call in N1 and N2. From N3 an own machine keeps one connection to each other own machine, calls `hello` on it and syncs; a call to a machine with no kept connection still opens a connection for itself. | Sync, hints and `PeerUp`/`PeerDown` need a standing connection (5.2). |
+| ND-18 | The relay server speaks HTTP, and `relay_url` is `http://<addr>/`; clients dial the relays of `relays` for any machine they dial. | A relay on an IP has no certificate a client would accept, and the relay sees only QUIC that is encrypted end to end. The participant adds one relay URL to all her machines, so it is the other side's relay too. |
+| ND-19 | With the DHT on, a machine publishes its addresses unfiltered. | The participant chose the DHT; with no relay, an address filter that publishes relay addresses only would publish nothing. |
+| ND-13 | An own machine keeps one connection to each other own machine, calls `hello` on it and syncs; a call to a machine with no kept connection still opens a connection for itself. | Sync, hints and `PeerUp`/`PeerDown` need a standing connection (5.2). |
 | ND-14 | A caller checks what it can without the holder: each entry decodes, is of the channel's author, starts at `from`, chains (`prev` is the id before) and is at most `limit` (at most 1000) in number; a `heads` answer holds each channel once and, when asked for some, exactly those; a `fork` pair is two entries of the channel at one seq with two ids. Anything else is `BadObject`. | NET-F-23, NET-F-24. The callee passes on what its holder returns, so a faulty holder shows at the caller. |
+
+## Not designed yet
+
+None: every requirement of FUNCTIONAL has a design above.

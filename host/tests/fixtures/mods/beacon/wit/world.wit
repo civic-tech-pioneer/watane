@@ -1,4 +1,4 @@
 package mods:beacon@0.1.0;
-interface api { ring: func(note: string); }
-interface events { rang: func(note: string); }
+interface api { ring: async func(note: string); }
+interface events { use watane:host/refusal@0.2.0.{code}; rang: async func(note: string) -> result<_, code>; }
 world beacon { import events; export api; }

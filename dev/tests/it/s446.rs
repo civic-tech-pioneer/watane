@@ -151,6 +151,33 @@ fn dev_f_25_s446_paired_preview_reports_both_pages() {
     .unwrap();
     run(&counter, &["test", "--json"]);
     run(&counter, &["add", "../ratings", "--json"]);
+    let world = counter.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    assert!(text.contains("  export api;"), "template world changed");
+    fs::write(
+        world,
+        text.replace(
+            "  export api;",
+            "  import mods:ratings/api@0.1.0;\n  export api;",
+        ),
+    )
+    .unwrap();
+    let logic = counter.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+    assert!(text.contains(original), "template get body changed");
+    fs::write(
+        logic,
+        text.replace(
+            original,
+            "async fn get() -> u32 { let _ = mods::ratings::api::get().await; decode(state::get(\"count\").expect(\"state get\").as_deref()) }",
+        ),
+    )
+    .unwrap();
+    let contract = counter.join("tests/counter.json");
+    let mut test: Value = serde_json::from_slice(&fs::read(&contract).unwrap()).unwrap();
+    test["fakes"] = json!({"mods:ratings/api": {"get": 0}});
+    fs::write(contract, test.to_string()).unwrap();
     let served = run(&counter, &["serve", "--json"]);
     let pages = served["result"]["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 2, "{served}");
@@ -242,7 +269,7 @@ fn regress_s450_workflow_export_only_world_gets_host_0_2_0() {
 }
 
 #[test]
-fn regress_s446_f1_3_comment_does_not_select_async_host() {
+fn s574_comment_does_not_hide_legacy_host_import() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("c");
     watane_dev::template::new_mod(&dir, "c").unwrap();
@@ -252,10 +279,14 @@ fn regress_s446_f1_3_comment_does_not_select_async_host() {
         "// watane:host/state@0.2.0\n  import watane:host/state@0.1.0;",
     );
     fs::write(&world, text).unwrap();
-    let _ = watane_dev::check::check(&dir);
+    let errors = watane_dev::check::check(&dir).unwrap_err();
+    assert!(errors.iter().any(|e| {
+        e.message
+            .contains("watane:host/state@0.1.0 is not accepted")
+    }));
     assert_eq!(
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
-        watane_host::HOST_WIT
+        watane_host::ASYNC_HOST_WIT
     );
 }
 
@@ -274,37 +305,6 @@ fn regress_s446_p2_1_use_selects_async_host_wit() {
     assert_eq!(
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
         watane_host::ASYNC_HOST_WIT
-    );
-}
-
-#[test]
-fn ac3_s535_sidecar_add_explains_no_import_or_wit_dir() {
-    let temp = tempfile::tempdir().unwrap();
-    let consumer = temp.path().join("consumer");
-    watane_dev::template::new_mod(&consumer, "consumer").unwrap();
-    let provider = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
-    let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
-        .current_dir(&consumer)
-        .args(["add", provider.to_str().unwrap(), "--json"])
-        .output()
-        .unwrap();
-    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(output.status.success(), "{result}");
-    assert_eq!(result["result"]["imports"], json!([]));
-    assert_eq!(result["result"]["subscriptions"], json!([]));
-    assert!(result["result"].get("wit_dir").is_none());
-    assert_eq!(result["warnings"][0]["code"], "mod.provider_preview_only");
-    assert!(
-        result["warnings"][0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("cannot be imported")
-    );
-    assert!(
-        result["next"]
-            .as_str()
-            .unwrap()
-            .contains("cannot be called from it")
     );
 }
 

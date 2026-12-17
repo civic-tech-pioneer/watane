@@ -6,7 +6,10 @@ window per mod page, and the consent view for every confirmation.
 ## Read in this order
 
 1. `../spec/VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`.
-2. This folder: `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`.
+2. This folder: `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md`. The
+   two last are indexes: section 20 of `TECHNICAL.md` names the capability
+   folder (`consent/`, `windows/`, `channels/`, `machines/`, `agents/`)
+   that holds each section number; read that folder's three documents.
 3. `../host/` and `../dist/` specs: the real signatures behind section 15.
 4. Reference only: `~/Documents/local-projects/colos/explore/{app-driver-macos,webview-origin-isolation}/`.
 
@@ -49,8 +52,8 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When a sibling is missing
 
-Follow TECHNICAL.md section 12: stage A needs no sibling (`src/fake.rs`,
-the driver's `ask`). If a sibling's API differs from section 15, adapt only
+The consent views are testable without a sibling through the driver's
+`ask` (TECHNICAL.md section 10). If a sibling's API differs from section 15, adapt only
 `src/core.rs` and `src/confirm.rs`. If an item is missing, stub it there
 with code `unavailable` and record it in `NOTES.md`; never build it here.
 

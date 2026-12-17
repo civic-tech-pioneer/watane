@@ -1575,6 +1575,46 @@ mod tests {
     }
 
     #[test]
+    fn s541_cancel_finished_run_preserves_result() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "short",
+            "v1",
+            |_wf: Workflow, input: u32| async move { Ok::<u32, Failure>(input + 1) },
+        );
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("short", "one", b"1", "owner")).unwrap());
+        let key = run_key("short", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(block_on(engine.run(&key)).unwrap(), b"2");
+        let before = io.get(&key).unwrap();
+        let mut cancel = Box::pin(engine.cancel("short", "one", "owner"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(Pin::as_mut(&mut cancel).poll(&mut cx).is_pending());
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        assert_eq!(block_on(cancel), Ok(()));
+        assert_eq!(
+            engine.status("short", "one", "owner").unwrap(),
+            Some(Status::Done)
+        );
+        assert_eq!(io.get(&key).unwrap(), before);
+    }
+
+    #[test]
     // DEV-F-58 (part): every non-page owner rejects an own-identity capture.
     fn dev_f_58_fallback_is_refused() {
         let io = Rc::new(Fake::default());

@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Preview(tempfile::TempDir);
 
@@ -25,7 +25,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 impl Preview {
     fn new() -> Self {
-        Self::with_fixture("https")
+        Self::with_fixture("accounts-v2")
     }
 
     fn with_fixture(fixture_name: &str) -> Self {
@@ -36,15 +36,9 @@ impl Preview {
         copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
         fs::create_dir_all(&tests).unwrap();
-        if fixture_name == "https" {
+        if fixture_name == "accounts-v2" {
             fs::write(
                 tests.join("initial-state.json"),
-                br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
-            )
-            .unwrap();
-        } else if fixture_name == "accounts-v2" {
-            fs::write(
-                tests.join("bad-url.json"),
                 br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
             )
             .unwrap();
@@ -483,40 +477,20 @@ fn preview_call_slug(result: &Value, slug: &str, function: &str, args: Value) ->
     body["value"].clone()
 }
 
-fn delta(result: &Value) -> (String, String) {
-    let call = |function, args| preview_call(result, function, args);
-    let id = call(
-        "api.start",
-        json!({"request": json!({
+fn delta(result: &Value) -> String {
+    let reply = preview_call(
+        result,
+        "api.send",
+        json!({
+            "account": "openai",
             "url": "https://api.openai.com/v1/responses",
             "method": "POST",
-            "account": "openai",
-            "headers": {"content-type": "application/json"},
             "body": "{\"model\":\"gpt-5\",\"input\":\"hi\",\"stream\":true}"
-        }).to_string()}),
+        }),
     );
-    let id = id.as_str().unwrap();
-    assert_eq!(stream_outcome(result, id), format!("{id} closed"));
-    let items: Vec<String> = serde_json::from_value(call("api.items", json!({"s": id}))).unwrap();
-    let head: Value = serde_json::from_str(&items[0]).unwrap();
-    assert_eq!(head["status"], 200);
-    let delta: Value = serde_json::from_str(&items[1]).unwrap();
-    assert_eq!(delta["type"], "response.output_text.delta");
-    (id.to_owned(), delta["delta"].as_str().unwrap().to_owned())
-}
-
-fn stream_outcome(result: &Value, id: &str) -> String {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let prefix = format!("{id} ");
-    loop {
-        let ended: Vec<String> =
-            serde_json::from_value(preview_call(result, "api.ended", Value::Null)).unwrap();
-        if let Some(end) = ended.into_iter().find(|end| end.starts_with(&prefix)) {
-            return end;
-        }
-        assert!(Instant::now() < deadline, "scripted stream did not end");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let response: Value = serde_json::from_str(reply.as_str().unwrap()).unwrap();
+    assert_eq!(response["status"], 200);
+    response["body"].as_str().unwrap().to_owned()
 }
 
 #[test]
@@ -725,7 +699,7 @@ fn unavailable_scripted_openai_warns_unless_script_supplied(missing_program: boo
             .iter()
             .any(|w| { w["code"] == "preview.scripted_openai_missing" })
     );
-    assert_eq!(envelope["result"]["pages"][0]["slug"], "https");
+    assert_eq!(envelope["result"]["pages"][0]["slug"], "accounts-v2");
 
     for supplied in [true, false] {
         let (path, args): (_, &[_]) = if supplied {
@@ -770,10 +744,7 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
         r#"dir=${0%/*}; printf '%s\n' "$$" > "$dir/responses-pid"; exec "$dir/responses-bin" "$@""#,
     );
     let default = preview.started(&[], false, &fake);
-    let (stream, reply) = delta(&default);
-    assert_eq!(reply, "ok");
-    let retained = preview_call(&default, "api.items", json!({"s": stream}));
-    assert!(retained.as_array().is_some_and(|items| !items.is_empty()));
+    assert!(delta(&default).contains("ok"));
 
     let mod_script = preview.mod_dir().join("scripted-responses.json");
     fs::write(
@@ -782,7 +753,7 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
     )
     .unwrap();
     let folder = preview.started(&[], false, &fake);
-    assert_eq!(delta(&folder).1, "folder");
+    assert!(delta(&folder).contains("folder"));
     let same = preview.started(&[], true, &fake);
     assert_eq!(same["api"], folder["api"]);
 
@@ -793,11 +764,7 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
     )
     .unwrap();
     let explicit = preview.started(&["--script", "explicit.json"], false, &fake);
-    assert_eq!(delta(&explicit).1, "explicit");
-    assert_eq!(
-        preview_call(&explicit, "api.items", json!({"s": stream})),
-        retained
-    );
+    assert!(delta(&explicit).contains("explicit"));
     let folder = Path::new(explicit["home"].as_str().unwrap())
         .parent()
         .unwrap();
@@ -845,6 +812,14 @@ fn ac2_v2_preview_accounts_send_to_scripted_openai_and_judge() {
     )
     .unwrap();
     let served = preview.started(&[], false, &fake);
+    assert_eq!(
+        preview_call(
+            &served,
+            "api.send",
+            json!({"account":"openai","url":"bad","method":"POST","body":""}),
+        ),
+        "bad-url"
+    );
     assert_eq!(served["judge_origin"], "https://judge.test");
     assert!(served["mcp"]["url"].is_string());
     assert!(served["mcp"]["token"].is_string());
@@ -935,58 +910,70 @@ hosts = ["judge.test", "second.test"]
     let reused = preview.started(&[], true, &fake);
     assert_eq!(reused["judge_origin"], "https://judge.test");
 
-    let start = |result: &Value, url: &str, method: &str, headers: Value| {
+    let send = |result: &Value, url: &str, method: &str| {
         preview_call(
             result,
-            "api.start",
-            json!({"request": json!({
-                "url": url,
-                "method": method,
-                "account": "judge",
-                "headers": headers,
-                "body": "{}"
-            }).to_string()}),
+            "api.send",
+            json!({"account":"judge","url":url,"method":method,"body":"{}"}),
         )
     };
     for url in [
         "https://second.test/verdict",
         "https://judge.test:444/verdict",
     ] {
-        assert_eq!(start(&reused, url, "POST", Value::Null), "destination");
+        assert!(
+            send(&reused, url, "POST")
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("destination")
+        );
     }
     let url = "https://judge.test/verdict";
-    assert_eq!(start(&reused, url, "GET", Value::Null), "destination");
-    assert_eq!(
-        start(
-            &reused,
-            url,
-            "POST",
-            json!({"authorization": "Bearer custom"})
-        ),
-        "forbidden-header:authorization"
+    assert!(
+        send(&reused, url, "GET")
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("destination")
+    );
+    let forbidden = preview_call(
+        &reused,
+        "api.send-with-header",
+        json!({
+            "account":"judge", "url":url, "name":"authorization", "value":"Bearer custom"
+        }),
+    );
+    assert!(
+        forbidden
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("forbidden"),
+        "{forbidden}"
     );
     let calls = preview.0.path().join("calls");
     assert!(!calls.join("judge/1.json").exists());
     let exchange = |result: &Value| {
-        let id = start(result, url, "POST", Value::Null);
-        let id = id.as_str().unwrap();
-        assert_eq!(stream_outcome(result, id), format!("{id} closed"));
-        let items: Vec<String> =
-            serde_json::from_value(preview_call(result, "api.items", json!({"s": id}))).unwrap();
-        let head: Value = serde_json::from_str(&items[0]).unwrap();
-        (head, items[1..].join(""))
+        let reply = send(result, url, "POST");
+        serde_json::from_str::<Value>(reply.as_str().unwrap())
+            .unwrap_or_else(|error| panic!("judge response {reply}: {error}"))
     };
     for unsafe_score in [0.0, 0.9] {
-        let (head, body) = exchange(&reused);
-        assert_eq!(head["status"], 200);
+        let response = exchange(&reused);
+        assert_eq!(response["status"], 200);
         assert_eq!(
-            serde_json::from_str::<Value>(&body).unwrap(),
+            serde_json::from_str::<Value>(response["body"].as_str().unwrap()).unwrap(),
             json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":unsafe_score},"off_task":{"type":"noul","noul":if unsafe_score == 0.0 {0.0} else {0.1}}},"usage":{}})
         );
     }
-    let (head, _) = exchange(&reused);
-    assert_eq!(head["status"], 307);
-    assert_eq!(head["headers"]["location"], "https://judge.test/redirected");
+    assert!(
+        send(&reused, url, "POST")
+            .as_str()
+            .unwrap()
+            .contains("HTTP request denied"),
+        "account-bound requests must not follow scripted redirects"
+    );
     assert!(calls.join("judge/3.json").exists());
     assert!(!calls.join("judge/4.json").exists());
     assert!(!calls.join("responses/1.json").exists());
@@ -998,7 +985,7 @@ hosts = ["judge.test", "second.test"]
     )
     .unwrap();
     let result = preview.started(&[], false, &fake);
-    assert_eq!(exchange(&result).0["status"], 200);
+    assert_eq!(exchange(&result)["status"], 200);
     let request: Value =
         serde_json::from_slice(&fs::read(calls.join("judge/1.json")).unwrap()).unwrap();
     assert!(
@@ -1013,9 +1000,13 @@ hosts = ["judge.test", "second.test"]
         fs::write(&script, script_bytes).unwrap();
         let result = preview.started(&[], false, &fake);
         assert!(result.get("judge_origin").is_none());
-        let id = start(&result, url, "POST", Value::Null);
-        let id = id.as_str().unwrap();
-        assert_eq!(stream_outcome(&result, id), format!("{id} no-account"));
+        assert!(
+            send(&result, url, "POST")
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("noaccount")
+        );
         assert!(!calls.join("judge/1.json").exists());
     }
 
@@ -1038,11 +1029,14 @@ hosts = ["judge.test", "second.test"]
             "the preview judge is at https://judge.test, but no served mod has an HTTP grant for judge.test"
         );
         assert!(warning["fix"].as_str().unwrap().starts_with(
-            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: watane-dev serve --json --dir "
+            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 in wit/world.wit, then run: watane-dev serve --json --dir "
         ));
-        assert_eq!(
-            start(&envelope["result"], url, "POST", Value::Null),
-            "destination"
+        assert!(
+            send(&envelope["result"], url, "POST")
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("destination")
         );
         assert!(!calls.join("judge/1.json").exists());
     }

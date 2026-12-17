@@ -3,10 +3,10 @@
 ## Read first, in this order
 
 1. `../spec/VISION.md`, `../spec/FUNCTIONAL.md`, `../spec/TECHNICAL.md`,
-   then `../spec/PEERS.md`: the architecture; stage D1 is step 8.
+   then `../spec/PEERS.md`: the architecture.
 2. `VISION.md`, `FUNCTIONAL.md`, `TECHNICAL.md` here. TECHNICAL.md is the contract.
 3. The specs in `../log/` (the types `net` uses) and `../dist/` (behind the
-   holder). `REVIEW.md` and `ARCHITECTURE-PROPOSAL.md` here are records of
+   holder). `REVIEW.md`, `ARCHITECTURE-PROPOSAL.md` and `NOTES.md` here are records of
    how the design was decided, not contracts.
 
 ## Commands
@@ -30,8 +30,8 @@
    Nothing is reachable by default: no relay, no DHT.
 7. A test computes its expectation without `watane_net`. No test reaches
    the internet (TECHNICAL.md 7).
-8. Build the stages of TECHNICAL.md section 9 in order (step 8). Build
-   nothing of the later stages of `PEERS.md` 10: they are a sketch.
+8. Build nothing of the later stages of `PEERS.md` 10 (FUNCTIONAL.md 4):
+   they are a sketch.
 
 ## Reading the specs
 
@@ -48,10 +48,10 @@ word for word. Follow their intent, and do not ask whether to.
 
 ## When blocked by a missing sibling
 
-- `log` exists; N1 to N4 need nothing else (`tests/support::MemHoldings`
+- `net` needs only `log` (`tests/support::MemHoldings`
   stands in for the holder).
 - The `Holdings` implementation over `dist` belongs to `node`, and the
   keyless open to `log` and `dist`. Record what they need in TECHNICAL.md
   section 11; never edit their code.
-- A design question: decide it as "Reading the specs" says, record it in
-  section 12, and go on.
+- A design question: decide it as "Reading the specs" says, write the rule
+  in the section that owns it and the story in `NOTES.md`, and go on.

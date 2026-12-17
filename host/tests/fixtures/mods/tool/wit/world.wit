@@ -12,4 +12,4 @@ interface api {
   refuse: func() -> result<string, string>;
   boom: func();
 }
-world tool { import watane:host/caller@0.1.0; export api; }
+world tool { import watane:host/caller@0.2.0; export api; }

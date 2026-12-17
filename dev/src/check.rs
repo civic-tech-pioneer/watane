@@ -380,6 +380,28 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
             ]);
         }
     }
+    if let Some(world) = read_regular(&dir.join("wit/world.wit")) {
+        let clean = crate::builder::clean_world(&world);
+        if let Some(interface) = clean
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}' | ','))
+            .find(|token| {
+                token.starts_with("watane:host/")
+                    && (token.ends_with("@0.1.0") || token.contains("@0.1.0."))
+            })
+        {
+            return Err(vec![
+                Problem::new(
+                    Code::ModInvalid,
+                    format!(
+                        "[wit] {} is not accepted; move to watane:host@0.2.0",
+                        interface.trim_end_matches('.')
+                    ),
+                )
+                .at("wit/world.wit", None, None)
+                .fix("Move this host interface to watane:host@0.2.0"),
+            ]);
+        }
+    }
     let host_wit = dir.join("wit/deps/watane-host/host.wit");
     let expected_wit = crate::builder::host_wit(dir);
     if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {

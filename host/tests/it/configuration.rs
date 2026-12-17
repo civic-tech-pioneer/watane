@@ -130,10 +130,10 @@ fn plan_of(rig: &Rig, pair: &(Package, Entry)) -> Plan {
 // HOST-F-78 (part): checks a fresh home installs the signed grants without `Confirm::install` and reports the app; not the continuing home, which a sibling checks.
 fn ac1_fresh_home_installs_exact_grants_without_confirm_install() {
     let rig = rig(Armed::No, true);
-    let pair = release(&rig, "https", "a");
+    let pair = release(&rig, "accounts-v2", "a");
     let plan = plan_of(&rig, &pair);
     let local = plan.entries()[0].local.clone();
-    let withhold = vec![(local.clone(), http("second.test"))];
+    let withhold = vec![(local.clone(), http("api.openai.com"))];
     let digest = plan.initial_digest(&withhold);
     *rig.fake.armed.lock().unwrap() = Armed::Only(digest);
     let installed = rig
@@ -144,9 +144,9 @@ fn ac1_fresh_home_installs_exact_grants_without_confirm_install() {
     assert!(rig.fake.installs.lock().unwrap().is_empty());
     assert_eq!(*rig.fake.initials.lock().unwrap(), vec![digest]);
     let state = granted(&rig.host, &local);
-    assert!(state.len() >= 3);
+    assert_eq!(state.len(), 2, "accounts-v2 declares two HTTP grants");
     for (grant, on) in state {
-        assert_eq!(on, grant != http("second.test"), "{grant:?}");
+        assert_eq!(on, grant != http("api.openai.com"), "{grant:?}");
     }
     let reports = rig.fake.reports.lock().unwrap();
     assert_eq!(reports.len(), 1);
@@ -157,10 +157,10 @@ fn ac1_fresh_home_installs_exact_grants_without_confirm_install() {
 #[test]
 fn ac2_initial_digest_is_blake3_of_plan_digest_and_sorted_pairs() {
     let rig = rig(Armed::No, true);
-    let pair = release(&rig, "https", "a");
+    let pair = release(&rig, "accounts-v2", "a");
     let plan = plan_of(&rig, &pair);
     let local = plan.entries()[0].local.clone();
-    let a = (local.clone(), http("second.test"));
+    let a = (local.clone(), http("api.openai.com"));
     let b = (local.clone(), http("judge.test"));
     let encode = |host: &str| {
         let mut out = vec![0x82];
@@ -169,7 +169,7 @@ fn ac2_initial_digest_is_blake3_of_plan_digest_and_sorted_pairs() {
         out.extend(text(host));
         out
     };
-    let mut pairs = [encode("second.test"), encode("judge.test")];
+    let mut pairs = [encode("api.openai.com"), encode("judge.test")];
     pairs.sort();
     let mut bytes = plan.digest().to_vec();
     bytes.extend(pairs.concat());
@@ -196,7 +196,7 @@ fn ac3_continuing_home_and_false_answer_ask_for_confirm_install() {
     rig.fake.installs.lock().unwrap().clear();
     rig.fake.initials.lock().unwrap().clear();
     // After a committed install: ordinary consent, the armed answer is ignored.
-    let second = release(&rig, "https", "b");
+    let second = release(&rig, "accounts-v2", "b");
     let plan = plan_of(&rig, &second);
     let count = plan.entries().len();
     rig.rt
@@ -282,10 +282,10 @@ fn ac4_unexpected_entries_and_digests_do_not_use_the_bypass() {
     assert!(rig.fake.installs.lock().unwrap().is_empty());
 
     // The answer was for another withheld set: the digest does not match, so consent is asked.
-    let pair = release(&rig, "https", "b");
+    let pair = release(&rig, "accounts-v2", "b");
     let plan = plan_of(&rig, &pair);
     let local = plan.entries()[0].local.clone();
-    let armed = plan.initial_digest(&[(local.clone(), http("second.test"))]);
+    let armed = plan.initial_digest(&[(local.clone(), http("api.openai.com"))]);
     *rig.fake.armed.lock().unwrap() = Armed::Only(armed);
     rig.rt
         .block_on(
@@ -340,7 +340,7 @@ fn ac6_plain_install_never_consults_the_one_shot_answer() {
     rig.rt
         .block_on(rig.host.install(plan, Requester::App))
         .unwrap();
-    let other = release(&rig, "https", "b");
+    let other = release(&rig, "accounts-v2", "b");
     let plan = plan_of(&rig, &other);
     rig.rt
         .block_on(rig.host.install(plan, Requester::LocalApi))

@@ -1,6 +1,6 @@
 //! Ephemeral profile questions and manager leases (TECHNICAL 19.7).
 
-use super::{Effect, ModRef};
+use super::ModRef;
 use crate::runtime::call::{Invocation, Who};
 use crate::{CallCode, CallError, Caller, Consent, ConsentAnswer, ConsentRequest, Host};
 use serde_json::{Value, json};
@@ -32,8 +32,6 @@ pub(crate) struct Open {
     pub connection: String,
     pub code: Option<String>,
     pub granted: bool,
-    pub manage: bool,
-    pub refusal: String,
 }
 #[derive(Debug)]
 pub(crate) struct Direct {
@@ -94,7 +92,7 @@ fn profile(s: &str) -> bool {
 fn text(s: &str) -> bool {
     s.len() <= 4096
 }
-pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result<Value, CallError> {
+pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val]) -> Result<Value, CallError> {
     let Some(connection) = inv.chain.connection.clone() else {
         return Ok(json!({"err":"not-page"}));
     };
@@ -153,71 +151,31 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
         }
         _ => return Err(bad()),
     };
-    if v2 {
-        let host = &inv.chain.host;
-        let open = host
-            .access
-            .lock()
-            .expect("access lock")
-            .values()
-            .filter(|value| value.owner == inv.identity)
-            .count();
-        if open >= 4 {
-            return Ok(json!({"err":"too-many"}));
-        }
-        let id = super::streams::random_id();
-        let owner = ModRef {
-            local: inv.local.clone(),
-            identity: inv.identity.clone(),
-        };
-        let owner_gen = inv.chain.snapshot.install_of(&inv.local);
-        let valid = {
-            let catalog = host.catalog.lock().expect("catalog lock");
-            super::live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
-                && host.page_connection_live(&connection, &owner.local)
-        };
-        host.access_start_v2(id.clone(), owner, owner_gen, connection, question, valid);
-        inv.chain
-            .immediate(crate::runtime::call::Immediate::Access { id: id.clone() });
-        return Ok(json!({"ok":id}));
-    }
-    let gate = inv.gate();
-    let mut pending = 0;
-    gate.each(&mut |e: &Effect| {
-        if matches!(e, Effect::AccessStart { owner, .. } if owner.identity == inv.identity) {
-            pending += 1;
-        }
-    });
-    let mut log = inv.log();
-    pending += log
-        .iter()
-        .filter(
-            |e| matches!(e, Effect::AccessStart { owner, .. } if owner.identity == inv.identity),
-        )
-        .count();
-    let open = inv
-        .chain
-        .host
+    let host = inv.chain.host()?;
+    let open = host
         .access
         .lock()
         .expect("access lock")
         .values()
-        .filter(|v| v.owner == inv.identity)
+        .filter(|value| value.owner == inv.identity)
         .count();
-    if pending + open >= 4 {
+    if open >= 4 {
         return Ok(json!({"err":"too-many"}));
     }
     let id = super::streams::random_id();
-    log.push(Effect::AccessStart {
-        id: id.clone(),
-        owner: ModRef {
-            local: inv.local.clone(),
-            identity: inv.identity.clone(),
-        },
-        owner_gen: inv.chain.snapshot.install_of(&inv.local),
-        connection,
-        question,
-    });
+    let owner = ModRef {
+        local: inv.local.clone(),
+        identity: inv.identity.clone(),
+    };
+    let owner_gen = inv.chain.snapshot.install_of(&inv.local);
+    let valid = {
+        let catalog = host.catalog.lock().expect("catalog lock");
+        super::live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
+            && host.page_connection_live(&connection, &owner.local)
+    };
+    host.access_start_v2(id.clone(), owner, owner_gen, connection, question, valid);
+    inv.chain
+        .immediate(crate::runtime::call::Immediate::Access { id: id.clone() });
     Ok(json!({"ok": id}))
 }
 impl Question {
@@ -261,146 +219,6 @@ impl Host {
             self.hub.push_async_message(id, message)
         }
     }
-    pub(crate) fn access_start(
-        &self,
-        id: String,
-        owner: ModRef,
-        owner_gen: Option<u64>,
-        connection: String,
-        question: Question,
-        valid: bool,
-    ) {
-        let weak = std::sync::Weak::<Host>::clone(&self.weak);
-        let ended = id.clone();
-        let on_end = Box::new(move || {
-            if let Some(host) = weak.upgrade() {
-                host.access.lock().expect("access lock").remove(&ended);
-            }
-        });
-        self.hub.open_host(
-            id.clone(),
-            owner.clone(),
-            (owner.identity.clone(), owner_gen),
-            on_end,
-        );
-        if !valid || !self.client_current(&question) {
-            self.hub
-                .finish(&id, json!({"consent-refused":question.refusal()}));
-            return;
-        }
-        if self
-            .access
-            .lock()
-            .expect("access lock")
-            .values()
-            .filter(|v| v.owner == owner.identity)
-            .count()
-            >= 4
-        {
-            self.hub
-                .finish(&id, json!({"consent-refused":question.refusal()}));
-            return;
-        }
-        let code = matches!(question, Question::Manage).then(|| pairing_code(&connection));
-        self.access.lock().expect("access lock").insert(
-            id.clone(),
-            Open {
-                owner: owner.identity.clone(),
-                connection: connection.clone(),
-                code: code.clone(),
-                granted: false,
-                manage: matches!(question, Question::Manage),
-                refusal: question.refusal(),
-            },
-        );
-        let request = ConsentRequest {
-            origin: owner.local.clone(),
-            via: owner.local.clone(),
-            consent: match &question {
-                Question::Manage => Consent::ProfileManager {
-                    code: code.unwrap_or_default(),
-                },
-                Question::Allow {
-                    client,
-                    profile,
-                    reach,
-                    ..
-                } => Consent::ProfileAccess {
-                    client: client.clone(),
-                    profile: profile.clone(),
-                    reach: reach.clone(),
-                },
-                Question::Store { profile, text } => Consent::ProfileChange {
-                    profile: profile.clone(),
-                    text: Some(text.clone()),
-                },
-                Question::Remove { profile } => Consent::ProfileChange {
-                    profile: profile.clone(),
-                    text: None,
-                },
-            },
-            profile: None,
-            functions: vec![],
-        };
-        let Some(host) = self.weak.upgrade() else {
-            return;
-        };
-        std::thread::spawn(move || {
-            let fake = host
-                .fake_access
-                .lock()
-                .expect("access lock")
-                .get(question.kind())
-                .copied();
-            let answer = if let Some(answer) = fake {
-                answer
-            } else {
-                match super::consent::ask(
-                    &host.home.mode,
-                    &host.hub,
-                    || {
-                        host.hub.info(&id).is_none()
-                            || !host.hub.conn_live(&connection, &owner.local)
-                            || !host.client_current(&question)
-                    },
-                    request,
-                ) {
-                    super::consent::Asked::Granted => ConsentAnswer::Granted,
-                    _ => ConsentAnswer::Refused,
-                }
-            };
-            if host.hub.info(&id).is_none() {
-                return;
-            }
-            if !host.hub.conn_live(&connection, &owner.local) || !host.client_current(&question) {
-                host.hub
-                    .finish(&id, json!({"consent-refused":question.refusal()}));
-                return;
-            }
-            if answer == ConsentAnswer::Granted {
-                let _ = host.hub.host_push(&id, br#"{"type":"granted"}"#);
-                if matches!(question, Question::Manage) {
-                    if let Some(open) = host.access.lock().expect("access lock").get_mut(&id) {
-                        open.granted = true;
-                    }
-                    let deadline = host.hub.now() + Duration::from_secs(1800);
-                    while host.hub.info(&id).is_some()
-                        && host.hub.conn_live(&connection, &owner.local)
-                        && host.hub.now() < deadline
-                    {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    host.hub.finish(&id, json!("closed"));
-                } else {
-                    host.hub.finish(&id, json!("closed"));
-                }
-            } else {
-                host.hub
-                    .finish(&id, json!({"consent-refused":question.refusal()}));
-            }
-        });
-    }
-
     fn access_start_v2(
         &self,
         id: String,
@@ -441,8 +259,6 @@ impl Host {
                 connection: connection.clone(),
                 code: code.clone(),
                 granted: false,
-                manage: matches!(question, Question::Manage),
-                refusal: question.refusal(),
             },
         );
         let request = ConsentRequest {
@@ -596,33 +412,20 @@ impl Host {
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            if !self.finish_access_v2(&id) {
-                self.hub.finish(&id, json!("closed"));
-            }
+            self.finish_access_v2(&id);
         }
     }
     pub(crate) fn close_access_connection(&self, connection: &str) {
-        let ends: Vec<_> = self
+        let ids: Vec<_> = self
             .access
             .lock()
             .expect("access lock")
             .iter()
             .filter(|(_, v)| v.connection == connection)
-            .map(|(id, v)| {
-                (
-                    id.clone(),
-                    if v.manage && v.granted {
-                        json!("closed")
-                    } else {
-                        json!({"consent-refused":v.refusal})
-                    },
-                )
-            })
+            .map(|(id, _)| id.clone())
             .collect();
-        for (id, outcome) in ends {
-            if !self.finish_access_v2(&id) {
-                self.hub.finish(&id, outcome);
-            }
+        for id in ids {
+            self.finish_access_v2(&id);
         }
     }
     pub fn profile_manager_leases(&self) -> Vec<(String, String)> {
@@ -672,6 +475,115 @@ fn pairing_code(connection: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // S574 F1.4: `client_current` is the check that a profile-access ask still names the same
+    // live install of its client mod. The 0.2.0 ask runs it at the start and after the answer.
+    #[tokio::test]
+    async fn s574_profile_access_client_must_be_the_same_live_install() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(&[fixtures.join("async-provider")], 0)
+            .unwrap();
+        let local = crate::LocalName::parse("async-provider").unwrap();
+        let install = host.catalog.lock().unwrap().install_of(&local).unwrap();
+        let allow = |client: &str, install: u64| Question::Allow {
+            client: client.into(),
+            profile: "p".into(),
+            reach: "r".into(),
+            install,
+        };
+        assert!(host.client_current(&allow("local/async-provider", install)));
+        assert!(!host.client_current(&allow("local/async-provider", install + 1)));
+        assert!(!host.client_current(&allow("local/missing", install)));
+        assert!(host.client_current(&allow("page", 0)));
+        host.disable(&local).unwrap();
+        assert!(!host.client_current(&allow("local/async-provider", install)));
+        assert!(host.client_current(&Question::Manage));
+    }
+    /// A consent the test answers when it chooses: the ask stays pending until then.
+    struct HeldConsent(std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<ConsentAnswer>>>);
+    impl crate::Confirm for HeldConsent {
+        fn install(
+            &self,
+            request: crate::InstallRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::Answer> + Send>> {
+            let digest = request.digest;
+            Box::pin(async move {
+                crate::Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            })
+        }
+        fn consent(
+            &self,
+            _: ConsentRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+            let held = self.0.lock().unwrap().take();
+            Box::pin(async move {
+                match held {
+                    Some(answer) => answer.await.unwrap_or(ConsentAnswer::Refused),
+                    None => ConsentAnswer::Refused,
+                }
+            })
+        }
+    }
+    // S574 r1 C1: through the 0.2.0 ask, a client updated while its profile-access consent
+    // is pending is refused, even when the person then grants.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn s574_profile_access_ask_refuses_a_client_updated_while_pending() {
+        let home = tempfile::tempdir().unwrap();
+        let (grant, held) = tokio::sync::oneshot::channel();
+        let mode = crate::Mode::Home {
+            app: Some(Arc::new(HeldConsent(std::sync::Mutex::new(Some(held))))),
+        };
+        let host = Host::open(home.path(), mode, crate::Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        let install_it = |name: &str| {
+            let plan = host
+                .plan(vec![crate::Source::Folder(fixtures.join(name))])
+                .unwrap();
+            host.install(plan, crate::Requester::App)
+        };
+        install_it("async-provider-sync").await.unwrap();
+        let local = crate::LocalName::parse("async-provider").unwrap();
+        let install = host.catalog.lock().unwrap().install_of(&local).unwrap();
+        let owner_local = crate::LocalName::parse("owner").unwrap();
+        let conn = host.hub.open_conn(&owner_local);
+        let owner = ModRef {
+            local: owner_local,
+            identity: "local/owner".into(),
+        };
+        let question = Question::Allow {
+            client: "local/async-provider".into(),
+            profile: "p".into(),
+            reach: "r".into(),
+            install,
+        };
+        host.access_start_v2("a".into(), owner, None, conn.id().into(), question, true);
+        let mut events = host.take_access_v2("a").unwrap();
+        let mut next = || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Ok(bytes) = events.try_recv() {
+                    return String::from_utf8(bytes).unwrap();
+                }
+                assert!(std::time::Instant::now() < deadline, "no event");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        assert!(next().contains("consent-pending"));
+        // An update of the client (0.1.0 to 0.1.1, same local name) while the ask is pending.
+        install_it("async-provider-sync-next").await.unwrap();
+        assert_ne!(
+            host.catalog.lock().unwrap().install_of(&local),
+            Some(install),
+            "the update gives the client a new install"
+        );
+        // The person grants; the ask may already have stopped waiting, which drops the answer.
+        let _ = grant.send(ConsentAnswer::Granted);
+        assert_eq!(next(), r#"{"type":"consent-refused"}"#);
+    }
     #[test]
     fn pairing_code_uses_sha256_base32_prefix() {
         assert_eq!(pairing_code("0123456789abcdef0123456789abcdef"), "H2Y32Q");

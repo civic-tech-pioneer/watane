@@ -148,6 +148,105 @@ impl Confirm for GrantToolset {
 }
 
 #[tokio::test]
+async fn s574_claude_start_rejects_invalid_launch_fields_before_a_process() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    for (launch, field) in [
+        (r#"{"version":2,"workspace":"scratch"}"#, "version"),
+        (r#"{"version":1,"workspace":"scratch","bogus":1}"#, "bogus"),
+        (
+            r#"{"version":1,"workspace":"scratch","model":"bad model"}"#,
+            "model",
+        ),
+        (
+            r#"{"version":1,"workspace":"scratch","allow":["Read"]}"#,
+            "allow",
+        ),
+    ] {
+        let result = host
+            .call_async(
+                Caller::Page,
+                local("s448-client"),
+                "api.begin".into(),
+                json!({"launch":launch}),
+            )
+            .await
+            .unwrap();
+        assert!(
+            result
+                .as_str()
+                .is_some_and(|error| error.contains("BadLaunch") && error.contains(field)),
+            "{launch}: {result}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn s574_claude_settings_protect_workspace_files_on_a_0_2_session() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let result = host
+        .call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.begin".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        result.as_str().is_some_and(|s| s.contains("initialized")),
+        "{result}"
+    );
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    let settings = log
+        .lines()
+        .filter_map(|line| line.strip_prefix("ARG --settings="))
+        .next()
+        .expect("settings argument");
+    let settings: serde_json::Value = serde_json::from_str(settings).unwrap();
+    assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
+    let deny = settings["permissions"]["deny"].as_array().unwrap();
+    let user = std::path::PathBuf::from(std::env::var("HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    let private_read = format!("Read(/{})", user.join(".aws/**").display());
+    assert!(
+        deny.iter().any(|entry| entry == &private_read),
+        "missing {private_read}"
+    );
+    for rule in [
+        "Write(**/.aws/**)",
+        "Edit(.git/**)",
+        "Write(.claude/**)",
+        "NotebookEdit(**/AGENTS.md)",
+    ] {
+        assert!(deny.iter().any(|entry| entry == rule), "missing {rule}");
+    }
+}
+
+#[tokio::test]
 async fn s448_linked_session_moves_once_and_reads_events() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -381,7 +480,7 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     .unwrap();
     let plan = host
         .plan(
-            ["s448-toolbox", "tool"]
+            ["s448-toolbox", "tool", "toolbox"]
                 .iter()
                 .map(|name| Source::Folder(fixture(name)))
                 .collect(),
@@ -390,6 +489,11 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     host.install(plan, Requester::App).await.unwrap();
     host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
         .unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("limit").unwrap(),
+        vec!["toolbox:api".into()],
+    )
+    .unwrap();
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         host.call_async(
@@ -420,7 +524,8 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     .unwrap_err();
     assert_eq!(
         limited.code,
-        watane_host::CallCode::Limit(watane_host::Limit::ToolCalls)
+        watane_host::CallCode::Limit(watane_host::Limit::ToolCalls),
+        "{limited:?}"
     );
 }
 

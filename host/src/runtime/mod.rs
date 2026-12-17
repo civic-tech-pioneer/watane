@@ -7,6 +7,7 @@ pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
 pub(crate) mod reader_stream;
+pub(crate) mod relay;
 use crate::{CallCode, CallError, HostError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,7 @@ use wasmtime::{Config, Engine};
 use watane_pkg::Mod;
 
 pub(crate) struct Ctx {
+    pub(super) host: std::sync::Weak<crate::Host>,
     wasi: wasmtime_wasi::WasiCtx,
     http: wasmtime_wasi_http::WasiHttpCtx,
     http_hooks: crate::agent::http::HttpHooks,
@@ -23,7 +25,9 @@ pub(crate) struct Ctx {
     limiter: limits::Limiter,
     stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     interrupt: Arc<crate::CallInterrupt>,
-    /// Old 0.1.0 calls still have a private store and one frame.
+    /// Wakes moved HTTP bodies when this store ends, including after a trap.
+    body_stop: tokio::sync::watch::Sender<bool>,
+    /// Synchronous calls without a host import still use a private store and one frame.
     legacy: Option<CallFrame>,
     /// Async calls share the store, but not their authority or transaction.
     pub(super) groups: HashMap<TaskGroupId, CallFrame>,
@@ -56,13 +60,8 @@ impl CallFrame {
         if self.cancel.load() {
             return Err(CallError::new(CallCode::Cancelled, "call was cancelled"));
         }
-        let catalog = self
-            .invocation
-            .chain
-            .host
-            .catalog
-            .lock()
-            .expect("catalog lock poisoned");
+        let host = self.invocation.chain.host()?;
+        let catalog = host.catalog.lock().expect("catalog lock poisoned");
         self.invocation.fence_catalog(&catalog)
     }
 }
@@ -131,15 +130,15 @@ pub(crate) struct Compiled {
     pre: InstancePre<Ctx>,
     functions: BTreeMap<String, Function>,
     host_exports: Vec<String>,
-    /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
-    /// per-call store until the clean-break release.
+    /// Mod-defined resource types exported by this component, before any store is entered.
+    resource_exports: Vec<(wasmtime::component::ResourceType, String)>,
+    /// Async guests run in one concurrent instance; synchronous guests use a per-call store.
     async_model: bool,
 }
 
 /// A resource imported from a host interface has a different abstract Wasmtime
 /// type in each compiled component. Match its defining interface and name when
-/// checking a caller's import against a provider's export. Guest-defined
-/// resources deliberately have no name here and remain incompatible.
+/// checking a caller's import against a provider's export.
 fn host_resource_name(
     component: &Component,
     resource: wasmtime::component::ResourceType,
@@ -180,13 +179,65 @@ fn host_resource_name(
     None
 }
 
+fn linked_resource_name(
+    component: &Component,
+    resource: wasmtime::component::ResourceType,
+) -> Option<String> {
+    if let Some(name) = host_resource_name(component, resource) {
+        return Some(name);
+    }
+    let engine = component.engine();
+    let ty = component.component_type();
+    for (interface_name, item) in ty.imports(engine) {
+        if !interface_name.starts_with("wasi:http/types@0.3.") {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(interface) = item.ty else {
+            continue;
+        };
+        for (name, item) in interface.exports(engine) {
+            let found = match item.ty {
+                ComponentItem::Resource(found) => found == resource,
+                ComponentItem::Type(Type::Own(found) | Type::Borrow(found)) => found == resource,
+                _ => false,
+            };
+            if found {
+                return Some(format!("{interface_name}.{name}"));
+            }
+        }
+    }
+    for (interface_name, item) in ty.imports(engine).chain(ty.exports(engine)) {
+        if !interface_name.starts_with("mods:") {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(interface) = item.ty else {
+            continue;
+        };
+        for (name, item) in interface.exports(engine) {
+            if let ComponentItem::Resource(found) = item.ty
+                && found == resource
+            {
+                return Some(format!("{interface_name}.{name}"));
+            }
+        }
+    }
+    None
+}
+
 /// A host resource can cross a mod link only as the owned Ok value of a
 /// provider's top-level `result<session, E>` (6.6, 19.1). Check the type at
 /// admission, before Wasmtime attempts to lower a store-local handle.
 fn contains_host_resource(ty: &Type, component: &Component) -> bool {
     match ty {
         Type::Own(resource) | Type::Borrow(resource) => {
-            host_resource_name(component, *resource).is_some()
+            if host_resource_name(component, *resource).is_some() {
+                return true;
+            }
+            linked_resource_name(component, *resource).is_some_and(|name| {
+                name.starts_with("wasi:http/types@0.3.")
+                    && (matches!(ty, Type::Borrow(_))
+                        || !name.ends_with(".request") && !name.ends_with(".response"))
+            })
         }
         Type::List(list) => contains_host_resource(&list.ty(), component),
         Type::Map(map) => {
@@ -267,34 +318,218 @@ fn linked_resource_shape_is_valid(
             && linked_session_result(&actual_results[0], provider))
 }
 
+/// A relay cannot copy store-bound async handles alongside a mod object.
+fn object_link_has_store_values(function: &ComponentFunc, component: &Component) -> bool {
+    fn shape(ty: &Type, component: &Component) -> (bool, bool) {
+        match ty {
+            Type::Own(resource) | Type::Borrow(resource) => {
+                (host_resource_name(component, *resource).is_none(), false)
+            }
+            Type::Future(value) => {
+                let (object, _) = value
+                    .ty()
+                    .map(|ty| shape(&ty, component))
+                    .unwrap_or_default();
+                (object, true)
+            }
+            Type::Stream(value) => {
+                let (object, _) = value
+                    .ty()
+                    .map(|ty| shape(&ty, component))
+                    .unwrap_or_default();
+                (object, true)
+            }
+            Type::ErrorContext => (false, true),
+            Type::List(value) => shape(&value.ty(), component),
+            Type::FixedLengthList(value) => shape(&value.ty(), component),
+            Type::Option(value) => shape(&value.ty(), component),
+            Type::Map(value) => merge(
+                shape(&value.key(), component),
+                shape(&value.value(), component),
+            ),
+            Type::Record(value) => value.fields().fold((false, false), |sum, field| {
+                merge(sum, shape(&field.ty, component))
+            }),
+            Type::Tuple(value) => value
+                .types()
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            Type::Variant(value) => value
+                .cases()
+                .filter_map(|case| case.ty)
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            Type::Result(value) => value
+                .ok()
+                .into_iter()
+                .chain(value.err())
+                .fold((false, false), |sum, ty| merge(sum, shape(&ty, component))),
+            _ => (false, false),
+        }
+    }
+    fn merge(a: (bool, bool), b: (bool, bool)) -> (bool, bool) {
+        (a.0 || b.0, a.1 || b.1)
+    }
+    let shape = function
+        .params()
+        .map(|(_, ty)| ty)
+        .chain(function.results())
+        .fold((false, false), |sum, ty| merge(sum, shape(&ty, component)));
+    shape.0 && shape.1
+}
+
+fn linked_resource_methods_match(
+    caller: &Component,
+    provider: &Component,
+    resource_name: &str,
+    visited: &std::collections::BTreeSet<String>,
+    link_interface: Option<&str>,
+) -> bool {
+    let Some((interface_name, name)) = resource_name.rsplit_once('.') else {
+        return false;
+    };
+    let methods = |component: &Component| {
+        let engine = component.engine();
+        component
+            .component_type()
+            .imports(engine)
+            .chain(component.component_type().exports(engine))
+            .find_map(|(id, item)| {
+                if id != interface_name {
+                    return None;
+                }
+                let ComponentItem::ComponentInstance(interface) = item.ty else {
+                    return None;
+                };
+                Some(
+                    interface
+                        .exports(engine)
+                        .filter_map(|(method, item)| {
+                            let ComponentItem::ComponentFunc(func) = item.ty else {
+                                return None;
+                            };
+                            let belongs = ["[method]", "[static]", "[constructor]"]
+                                .iter()
+                                .any(|kind| method.starts_with(&format!("{kind}{name}.")))
+                                || method == format!("[constructor]{name}");
+                            belongs.then(|| (method.to_string(), func))
+                        })
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            })
+    };
+    let (Some(left), Some(right)) = (methods(caller), methods(provider)) else {
+        return false;
+    };
+    let mut visited = visited.clone();
+    visited.insert(resource_name.to_owned());
+    left.iter().all(|(name, a)| {
+        right.get(name).is_some_and(|b| {
+            a.async_() == b.async_()
+                && a.params().len() == b.params().len()
+                && a.results().len() == b.results().len()
+                && a.params().zip(b.params()).all(|((an, at), (bn, bt))| {
+                    an == bn
+                        && linked_type_matches_inner(
+                            &at,
+                            &bt,
+                            caller,
+                            provider,
+                            &visited,
+                            link_interface,
+                        )
+                })
+                && a.results().zip(b.results()).all(|(at, bt)| {
+                    linked_type_matches_inner(&at, &bt, caller, provider, &visited, link_interface)
+                })
+        })
+    })
+}
+
+#[cfg(test)]
 fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Component) -> bool {
+    linked_type_matches_inner(a, b, caller, provider, &Default::default(), None)
+}
+
+fn linked_type_matches_for_link(
+    a: &Type,
+    b: &Type,
+    caller: &Component,
+    provider: &Component,
+    interface: &str,
+) -> bool {
+    linked_type_matches_inner(a, b, caller, provider, &Default::default(), Some(interface))
+}
+
+fn linked_type_matches_inner(
+    a: &Type,
+    b: &Type,
+    caller: &Component,
+    provider: &Component,
+    visited: &std::collections::BTreeSet<String>,
+    link_interface: Option<&str>,
+) -> bool {
     let same_resource = |a, b| {
-        let left = host_resource_name(caller, a);
-        left.is_some() && left == host_resource_name(provider, b)
+        let left = linked_resource_name(caller, a);
+        left.as_ref().is_some_and(|name| {
+            Some(name) == linked_resource_name(provider, b).as_ref()
+                && (link_interface != name.rsplit_once('.').map(|(interface, _)| interface)
+                    || visited.contains(name)
+                    || linked_resource_methods_match(
+                        caller,
+                        provider,
+                        name,
+                        visited,
+                        link_interface,
+                    ))
+        })
     };
     let same_optional = |a: Option<Type>, b: Option<Type>| match (a, b) {
-        (Some(a), Some(b)) => linked_type_matches(&a, &b, caller, provider),
+        (Some(a), Some(b)) => {
+            linked_type_matches_inner(&a, &b, caller, provider, visited, link_interface)
+        }
         (None, None) => true,
         _ => false,
     };
     match (a, b) {
         (Type::Own(a), Type::Own(b)) | (Type::Borrow(a), Type::Borrow(b)) => same_resource(*a, *b),
-        (Type::List(a), Type::List(b)) => linked_type_matches(&a.ty(), &b.ty(), caller, provider),
+        (Type::List(a), Type::List(b)) => {
+            linked_type_matches_inner(&a.ty(), &b.ty(), caller, provider, visited, link_interface)
+        }
         (Type::Map(a), Type::Map(b)) => {
-            linked_type_matches(&a.key(), &b.key(), caller, provider)
-                && linked_type_matches(&a.value(), &b.value(), caller, provider)
+            linked_type_matches_inner(
+                &a.key(),
+                &b.key(),
+                caller,
+                provider,
+                visited,
+                link_interface,
+            ) && linked_type_matches_inner(
+                &a.value(),
+                &b.value(),
+                caller,
+                provider,
+                visited,
+                link_interface,
+            )
         }
         (Type::Record(a), Type::Record(b)) => {
             a.fields().len() == b.fields().len()
                 && a.fields().zip(b.fields()).all(|(a, b)| {
-                    a.name == b.name && linked_type_matches(&a.ty, &b.ty, caller, provider)
+                    a.name == b.name
+                        && linked_type_matches_inner(
+                            &a.ty,
+                            &b.ty,
+                            caller,
+                            provider,
+                            visited,
+                            link_interface,
+                        )
                 })
         }
         (Type::Tuple(a), Type::Tuple(b)) => {
             a.types().len() == b.types().len()
-                && a.types()
-                    .zip(b.types())
-                    .all(|(a, b)| linked_type_matches(&a, &b, caller, provider))
+                && a.types().zip(b.types()).all(|(a, b)| {
+                    linked_type_matches_inner(&a, &b, caller, provider, visited, link_interface)
+                })
         }
         (Type::Variant(a), Type::Variant(b)) => {
             a.cases().len() == b.cases().len()
@@ -303,7 +538,7 @@ fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Compon
                     .all(|(a, b)| a.name == b.name && same_optional(a.ty, b.ty))
         }
         (Type::Option(a), Type::Option(b)) => {
-            linked_type_matches(&a.ty(), &b.ty(), caller, provider)
+            linked_type_matches_inner(&a.ty(), &b.ty(), caller, provider, visited, link_interface)
         }
         (Type::Result(a), Type::Result(b)) => {
             same_optional(a.ok(), b.ok()) && same_optional(a.err(), b.err())
@@ -311,26 +546,50 @@ fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Compon
         (Type::Future(a), Type::Future(b)) => same_optional(a.ty(), b.ty()),
         (Type::Stream(a), Type::Stream(b)) => same_optional(a.ty(), b.ty()),
         (Type::FixedLengthList(a), Type::FixedLengthList(b)) => {
-            a.len() == b.len() && linked_type_matches(&a.ty(), &b.ty(), caller, provider)
+            a.len() == b.len()
+                && linked_type_matches_inner(
+                    &a.ty(),
+                    &b.ty(),
+                    caller,
+                    provider,
+                    visited,
+                    link_interface,
+                )
         }
         _ => a == b,
     }
 }
 
+#[cfg(test)]
 fn linked_resource_declaration_matches(
     expected: &ComponentItem,
     actual: &ComponentItem,
     caller: &Component,
     provider: &Component,
 ) -> bool {
+    linked_resource_declaration_matches_inner(expected, actual, caller, provider, None)
+}
+
+fn linked_resource_declaration_matches_inner(
+    expected: &ComponentItem,
+    actual: &ComponentItem,
+    caller: &Component,
+    provider: &Component,
+    link_interface: Option<&str>,
+) -> bool {
     match (expected, actual) {
-        (ComponentItem::Resource(a), ComponentItem::Resource(b)) => {
-            linked_type_matches(&Type::Own(*a), &Type::Own(*b), caller, provider)
-        }
+        (ComponentItem::Resource(a), ComponentItem::Resource(b)) => linked_type_matches_inner(
+            &Type::Own(*a),
+            &Type::Own(*b),
+            caller,
+            provider,
+            &Default::default(),
+            link_interface,
+        ),
         (ComponentItem::Type(a), ComponentItem::Type(b))
             if matches!(a, Type::Own(_) | Type::Borrow(_)) =>
         {
-            linked_type_matches(a, b, caller, provider)
+            linked_type_matches_inner(a, b, caller, provider, &Default::default(), link_interface)
         }
         _ => false,
     }
@@ -380,7 +639,7 @@ fn has_refusal_code(ty: &Type) -> bool {
 
 /// Dynamic linker callbacks accept the component's declared result type.
 /// Reject a local 0.2.0 WIT copy that cannot encode every host refusal before
-/// any call reaches a callback. The 0.1.0 ABI is unaffected.
+/// any call reaches a callback.
 fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), String> {
     for (interface_name, import) in component.component_type().imports(engine) {
         if !interface_name.starts_with("watane:host/")
@@ -457,6 +716,16 @@ fn async_import(name: &str) -> bool {
         || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
 }
 
+fn reject_legacy_host_names(engine: &Engine, component: &Component) -> Result<(), String> {
+    let ty = component.component_type();
+    for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
+        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
+            return Err(format!("{name} is not accepted; move to watane:host@0.2.0"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -468,6 +737,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     };
     let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
     check_refusal_shapes(engine, &component).map_err(invalid)?;
+    reject_legacy_host_names(engine, &component).map_err(invalid)?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -508,7 +778,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         let allowed = base
             || p3_base
             || p3_http
-            || name == "watane:host/caller@0.1.0"
             || name == "watane:host/caller@0.2.0"
             || (name == "watane:host/refusal@0.2.0"
                 && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
@@ -517,32 +786,18 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || (name == "watane:host/reader-stream@0.2.0")
             || (name == "watane:host/manage@0.2.0" && m.world().manage)
             || (name == "watane:host/state@0.2.0" && m.world().storage)
-            || (matches!(
-                name,
-                "watane:host/followed-keys@0.1.0" | "watane:host/followed-keys@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
-            || (matches!(
-                name,
-                "watane:host/followed-read@0.1.0" | "watane:host/followed-read@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
-            || (matches!(name, "watane:host/env@0.1.0" | "watane:host/env@0.2.0")
+            || (matches!(name, "watane:host/followed-keys@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (matches!(name, "watane:host/followed-read@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (name == "watane:host/env@0.2.0"
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
-            || (matches!(
-                name,
-                "watane:host/picked-folder@0.1.0" | "watane:host/picked-folder@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
-            || (matches!(
-                name,
-                "watane:host/identity-sign@0.1.0" | "watane:host/identity-sign@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
-            || (linker::AGENT_IMPORTS.contains(&name)
-                && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
-                && (name != "watane:host/claude-code@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
-                && (name != "watane:host/claude-code-shell@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
+            || (matches!(name, "watane:host/picked-folder@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::PickedFolder))
+            || (matches!(name, "watane:host/identity-sign@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS_V2.contains(&name)
                 && (name != "watane:host/accounts@0.2.0" || m.world().http)
                 && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")
@@ -550,8 +805,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
                 && (name != "watane:host/claude-code-shell@0.2.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
-            || (name == "watane:host/state@0.1.0" && m.world().storage)
-            || (name == crate::manage::MANAGE && m.world().manage)
             || m.world()
                 .events
                 .iter()
@@ -723,10 +976,32 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let pre = linker::linker(engine, &component, m, async_model)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
+    let resource_exports = component
+        .component_type()
+        .exports(engine)
+        .filter_map(|(interface_name, item)| match item.ty {
+            ComponentItem::ComponentInstance(interface) if interface_name.starts_with("mods:") => {
+                Some(
+                    interface
+                        .exports(engine)
+                        .filter_map(move |(name, item)| match item.ty {
+                            ComponentItem::Resource(ty) => {
+                                Some((ty, format!("{interface_name}.{name}")))
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
     Ok(Some(Arc::new(Compiled {
         pre,
         functions,
         host_exports,
+        resource_exports,
         async_model,
     })))
 }
@@ -826,6 +1101,7 @@ fn incompatible_link_export_components(
             format!("{export}.{name}: subscription/outlet type mismatch")
         }
     };
+    let link_interface = if require_async { import } else { export };
     for (name, item) in expected_interface.exports(engine) {
         let expected = match item.ty {
             ComponentItem::ComponentFunc(expected) => expected,
@@ -839,11 +1115,12 @@ fn incompatible_link_export_components(
                     else {
                         return Some(type_mismatch(name));
                     };
-                    if !linked_resource_declaration_matches(
+                    if !linked_resource_declaration_matches_inner(
                         &ComponentItem::Type(expected),
                         &actual,
                         expected_component,
                         actual_component,
+                        Some(link_interface),
                     ) {
                         return Some(type_mismatch(name));
                     }
@@ -857,11 +1134,12 @@ fn incompatible_link_export_components(
                 else {
                     return Some(type_mismatch(name));
                 };
-                if !linked_resource_declaration_matches(
+                if !linked_resource_declaration_matches_inner(
                     &ComponentItem::Resource(expected),
                     &actual,
                     expected_component,
                     actual_component,
+                    Some(link_interface),
                 ) {
                     return Some(type_mismatch(name));
                 }
@@ -891,13 +1169,26 @@ fn incompatible_link_export_components(
                 "{export}.{name}: host resource may cross a link only as a provider result<session,E>"
             ));
         }
+        if object_link_has_store_values(&expected, expected_component)
+            || object_link_has_store_values(&actual, actual_component)
+        {
+            return Some(format!(
+                "{export}.{name}: a mod object cannot cross a link with a future, stream or error context"
+            ));
+        }
         if expected.async_() != actual.async_()
             || !expected
                 .params()
                 .map(|(_, ty)| ty)
                 .zip(actual.params().map(|(_, ty)| ty))
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, expected_component, actual_component)
+                    linked_type_matches_for_link(
+                        &expected,
+                        &actual,
+                        expected_component,
+                        actual_component,
+                        link_interface,
+                    )
                 })
             || expected.params().len() != actual.params().len()
             || expected.results().len() != actual.results().len()
@@ -905,7 +1196,13 @@ fn incompatible_link_export_components(
                 .results()
                 .zip(actual.results())
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, expected_component, actual_component)
+                    linked_type_matches_for_link(
+                        &expected,
+                        &actual,
+                        expected_component,
+                        actual_component,
+                        link_interface,
+                    )
                 })
         {
             return Some(if require_async {
@@ -1006,6 +1303,52 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn compiled_legacy_host_import_and_export_names_are_refused() {
+        let engine = super::engine().unwrap();
+        let imported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.1.0" (instance)))"#,
+        )
+        .unwrap();
+        let exported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/timer-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &imported)
+                .unwrap_err()
+                .contains("watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0")
+        );
+        assert!(
+            super::reject_legacy_host_names(&engine, &exported)
+                .unwrap_err()
+                .contains(
+                    "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
+        );
+        let current = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.2.0" (instance)))"#,
+        )
+        .unwrap();
+        // S574 r1 C3: a compiled 0.1.0 stream-sink export alone, with no legacy import.
+        let sink = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/stream-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &sink)
+                .unwrap_err()
+                .contains(
+                    "watane:host/stream-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
+        );
+        super::reject_legacy_host_names(&engine, &current).unwrap();
+    }
+
+    #[test]
     fn s466_subscription_link_keeps_compatible_outlet_growth_and_refuses_async_mismatch() {
         let engine = super::engine().unwrap();
         let comp = |src: &str| wasmtime::component::Component::new(&engine, src).unwrap();
@@ -1062,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn s449_async_linker_does_not_link_legacy_agent_import() {
+    fn s574_linker_does_not_link_legacy_agent_import() {
         let engine = super::engine().unwrap();
         let component = wasmtime::component::Component::new(
             &engine,
@@ -1075,10 +1418,10 @@ mod tests {
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/counter");
         let m = watane_pkg::Mod::read(&fixture).unwrap();
-        let sync = super::linker::linker(&engine, &component, &m, false).unwrap();
-        let _pre = sync.instantiate_pre(&component).unwrap();
-        let async_linker = super::linker::linker(&engine, &component, &m, true).unwrap();
-        assert!(async_linker.instantiate_pre(&component).is_err());
+        for async_model in [false, true] {
+            let linker = super::linker::linker(&engine, &component, &m, async_model).unwrap();
+            assert!(linker.instantiate_pre(&component).is_err());
+        }
     }
 
     #[test]
@@ -1334,6 +1677,24 @@ mod tests {
             &a,
             &guest_defined
         ));
+        let another_guest = wasmtime::component::Component::new(
+            &engine,
+            source.replace("(eq $session)))", "(sub resource)))"),
+        )
+        .unwrap();
+        let guest_param = param(&guest_defined);
+        assert!(super::linked_type_matches(
+            &guest_param,
+            &param(&another_guest),
+            &guest_defined,
+            &another_guest
+        ));
+        assert!(super::linked_resource_declaration_matches(
+            &declaration(&guest_defined),
+            &declaration(&another_guest),
+            &guest_defined,
+            &another_guest
+        ));
         let link = "mods:resource/api@0.1.0";
         assert_eq!(
             super::incompatible_call_export_components(&a, link, &provider, link),
@@ -1348,7 +1709,230 @@ mod tests {
         assert_eq!(
             super::incompatible_call_export_components(&guest_defined, link, &provider, link),
             Some(format!("provider export type mismatch at {link}.session")),
-            "a guest-defined resource cannot cross a link"
+            "a guest-defined resource cannot match a host session resource"
+        );
+    }
+
+    #[test]
+    fn s525_http_resources_match_by_wit_type_across_components() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let source = r#"
+            (component
+                (import "wasi:http/types@0.3.0"
+                    (instance $http
+                        (export "request" (type $request (sub resource)))
+                        (export "response" (type $response (sub resource)))))
+                (alias export $http "request" (type $request))
+                (alias export $http "response" (type $response))
+                (import "mods:gateway/api@0.1.0"
+                    (instance $api
+                        (export "forward" (func (param "req" (own $request)) (result (own $response))))))
+            )
+        "#;
+        let a = wasmtime::component::Component::new(&engine, source).unwrap();
+        let b = wasmtime::component::Component::new(&engine, source).unwrap();
+        let param = |component: &wasmtime::component::Component| {
+            let ComponentItem::ComponentInstance(api) = component
+                .component_type()
+                .get_import(&engine, "mods:gateway/api@0.1.0")
+                .unwrap()
+                .ty
+            else {
+                panic!("gateway is an instance")
+            };
+            let ComponentItem::ComponentFunc(func) = api.get_export(&engine, "forward").unwrap().ty
+            else {
+                panic!("forward is a function")
+            };
+            (
+                func.params().next().unwrap().1,
+                func.results().next().unwrap(),
+            )
+        };
+        let (a_request, a_response) = param(&a);
+        let (b_request, b_response) = param(&b);
+        assert!(super::linked_type_matches(&a_request, &b_request, &a, &b));
+        assert!(super::linked_type_matches(&a_response, &b_response, &a, &b));
+        assert!(!super::linked_type_matches(&a_request, &b_response, &a, &b));
+    }
+
+    #[test]
+    fn s525_host_refuses_borrowed_http_and_owned_fields() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (import "wasi:http/types@0.3.0"
+                    (instance $http
+                        (export "request" (type $request (sub resource)))
+                        (export "response" (type $response (sub resource)))
+                        (export "fields" (type $fields (sub resource)))))
+                (alias export $http "request" (type $request))
+                (alias export $http "response" (type $response))
+                (alias export $http "fields" (type $fields))
+                (import "mods:gateway/api@0.1.0"
+                    (instance $api
+                        (export "borrow-request" (func (param "value" (borrow $request))))
+                        (export "borrow-response" (func (param "value" (borrow $response))))
+                        (export "own-fields" (func (param "value" (own $fields))))
+                        (export "own-request" (func (param "value" (own $request)))))))"#,
+        )
+        .unwrap();
+        let Some(ComponentItem::ComponentInstance(api)) = component
+            .component_type()
+            .get_import(&engine, "mods:gateway/api@0.1.0")
+            .map(|item| item.ty)
+        else {
+            panic!("gateway interface")
+        };
+        for (name, refused) in [
+            ("borrow-request", true),
+            ("borrow-response", true),
+            ("own-fields", true),
+            ("own-request", false),
+        ] {
+            let Some(ComponentItem::ComponentFunc(func)) =
+                api.get_export(&engine, name).map(|item| item.ty)
+            else {
+                panic!("{name} function")
+            };
+            let ty = func.params().next().unwrap().1;
+            assert_eq!(
+                super::contains_host_resource(&ty, &component),
+                refused,
+                "{name}"
+            );
+            assert_eq!(
+                super::linked_resource_shape_is_valid(&func, &func, &component, &component),
+                !refused,
+                "{name} admission"
+            );
+        }
+    }
+
+    #[test]
+    fn s524_object_link_refuses_store_bound_async_handles() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (import "mods:objects/api@0.1.0"
+                    (instance
+                        (export "object" (type $object (sub resource)))
+                        (export "with-stream" (func (param "item" (own $object)) (param "data" (stream u8))))
+                        (export "with-future" (func (param "item" (own $object)) (param "data" (future u8))))
+                        (export "plain" (func (param "item" (own $object))))))
+            )"#,
+        )
+        .unwrap();
+        let Some(ComponentItem::ComponentInstance(interface)) = component
+            .component_type()
+            .get_import(&engine, "mods:objects/api@0.1.0")
+            .map(|item| item.ty)
+        else {
+            panic!("object interface")
+        };
+        // The engine itself refuses error-context without its feature enabled.
+        for name in ["with-stream", "with-future"] {
+            let Some(ComponentItem::ComponentFunc(func)) =
+                interface.get_export(&engine, name).map(|item| item.ty)
+            else {
+                panic!("{name} function")
+            };
+            assert!(
+                super::object_link_has_store_values(&func, &component),
+                "{name}"
+            );
+        }
+        let Some(ComponentItem::ComponentFunc(plain)) =
+            interface.get_export(&engine, "plain").map(|item| item.ty)
+        else {
+            panic!("plain function")
+        };
+        assert!(!super::object_link_has_store_values(&plain, &component));
+    }
+
+    #[test]
+    fn s524_maker_resource_methods_match_holder_import() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let maker = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-maker/logic.wasm"),
+        )
+        .unwrap();
+        let holder = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-holder/logic.wasm"),
+        )
+        .unwrap();
+        assert!(super::linked_resource_methods_match(
+            &holder,
+            &maker,
+            "mods:s524-maker/api@0.1.0.counter",
+            &Default::default(),
+            Some("mods:s524-maker/api@0.1.0"),
+        ));
+        let mismatch = wasmtime::component::Component::new(
+            &engine,
+            include_bytes!("../../tests/fixtures/mods/s524-mismatch/logic.wasm"),
+        )
+        .unwrap();
+        assert!(!super::linked_resource_methods_match(
+            &mismatch,
+            &maker,
+            "mods:s524-maker/api@0.1.0.counter",
+            &Default::default(),
+            Some("mods:s524-maker/api@0.1.0"),
+        ));
+        let result = |component: &wasmtime::component::Component, imported: bool| {
+            let component_type = component.component_type();
+            let item = if imported {
+                component_type.get_import(&engine, "mods:s524-maker/api@0.1.0")
+            } else {
+                component_type.get_export(&engine, "mods:s524-maker/api@0.1.0")
+            }
+            .unwrap();
+            let ComponentItem::ComponentInstance(api) = item.ty else {
+                panic!("API is an instance")
+            };
+            let ComponentItem::ComponentFunc(func) =
+                api.get_export(&engine, "make-nested").unwrap().ty
+            else {
+                panic!("make-nested is a function")
+            };
+            func.results().next().unwrap()
+        };
+        assert!(!super::linked_type_matches_for_link(
+            &result(&mismatch, true),
+            &result(&maker, false),
+            &mismatch,
+            &maker,
+            "mods:s524-maker/api@0.1.0",
+        ));
+        assert!(super::linked_type_matches_for_link(
+            &result(&maker, false),
+            &result(&maker, false),
+            &maker,
+            &maker,
+            "mods:s524-maker/api@0.1.0",
+        ));
+        let link = "mods:s524-maker/api@0.1.0";
+        assert_eq!(
+            super::incompatible_call_export_components(&mismatch, link, &maker, link),
+            Some(format!("provider export type mismatch at {link}.counter"))
+        );
+        assert_eq!(
+            super::incompatible_call_export_components(
+                &holder,
+                "mods:s524-maker/api@0.1.0",
+                &maker,
+                "mods:s524-maker/api@0.1.0"
+            ),
+            None
         );
     }
 

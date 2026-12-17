@@ -1,0 +1,10 @@
+package mods:s574-host-info@0.1.0;
+interface api {
+  generation: async func() -> u64;
+  start: async func(launch: string) -> string;
+}
+world s574-host-info {
+  import watane:host/host-info@0.2.0;
+  import watane:host/claude-code@0.2.0;
+  export api;
+}

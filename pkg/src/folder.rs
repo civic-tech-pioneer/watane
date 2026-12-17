@@ -490,8 +490,7 @@ impl Mod {
                 let named = !meta.http_hosts.is_empty();
                 let broad = meta.http_any;
                 let wasi_http = c.imports.iter().any(|name| name.starts_with("wasi:http/"));
-                let named_only_import = c.imports.contains("watane:host/accounts@0.2.0")
-                    || c.imports.contains("watane:host/https-stream@0.1.0");
+                let named_only_import = c.imports.contains("watane:host/accounts@0.2.0");
                 if c.world.http != (named || broad)
                     || (meta.http_declared && !named && !broad)
                     || (broad && !wasi_http)
@@ -501,7 +500,7 @@ impl Mod {
                         &mut violations,
                         Rule::Http,
                         "mod.toml",
-                        "import an HTTP interface and list http.hosts together for named access; for broad access set http.any_host = true with a wasi:http import; accounts and https-stream need named hosts",
+                        "import an HTTP interface and list http.hosts together for named access; for broad access set http.any_host = true with a wasi:http import; accounts needs named hosts",
                     );
                 }
             }
@@ -547,16 +546,10 @@ impl Mod {
                         );
                     }
                 }
-                for (slug, publisher) in deps.iter() {
+                for (slug, _) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
-                    } else if !used.contains(slug.as_str())
-                        && !workflow_providers.contains(&slug)
-                        && !(publisher.is_none()
-                            && c.async_model
-                            && !c.nested_calls
-                            && !c.providers.contains_key(slug))
-                    {
+                    } else if !used.contains(slug.as_str()) && !workflow_providers.contains(&slug) {
                         Some(format!(
                             "deps.json lists mods:{slug} but wit/world.wit imports none of its interfaces"
                         ))
@@ -619,11 +612,7 @@ impl Mod {
             }
         }
         if let (Some(meta), Some(deps), Some(contract)) = (&meta, &deps, &contract) {
-            if meta.env_prefix.is_some()
-                != ["watane:host/env@0.1.0", "watane:host/env@0.2.0"]
-                    .iter()
-                    .any(|name| contract.imports.contains(*name))
-            {
+            if meta.env_prefix.is_some() != contract.imports.contains("watane:host/env@0.2.0") {
                 add(
                     &mut violations,
                     Rule::ModToml,
@@ -702,6 +691,10 @@ impl Mod {
     }
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+    /// Methods on linked objects that cannot report a disappeared maker.
+    pub fn object_methods_without_gone(&self) -> &[String] {
+        &self.contract.object_methods_without_gone
     }
     pub fn slug(&self) -> &Slug {
         &self.contract.slug
@@ -815,57 +808,45 @@ impl Mod {
         if w.manage {
             grants.push(Grant::Manage);
         }
-        if [
-            "watane:host/claude-code@0.1.0",
-            "watane:host/claude-code@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/claude-code@0.2.0")
         {
             grants.push(Grant::ClaudeCode);
         }
-        if [
-            "watane:host/claude-code-shell@0.1.0",
-            "watane:host/claude-code-shell@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/claude-code-shell@0.2.0")
         {
             grants.push(Grant::ClaudeCodeShell);
         }
-        if [
-            "watane:host/followed-keys@0.1.0",
-            "watane:host/followed-keys@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/followed-keys@0.2.0")
         {
             grants.push(Grant::FollowedKeys);
         }
-        if [
-            "watane:host/identity-sign@0.1.0",
-            "watane:host/identity-sign@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/identity-sign@0.2.0")
         {
             grants.push(Grant::IdentitySign);
         }
-        if [
-            "watane:host/picked-folder@0.1.0",
-            "watane:host/picked-folder@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/picked-folder@0.2.0")
         {
             grants.push(Grant::PickedFolder);
         }
-        if [
-            "watane:host/followed-read@0.1.0",
-            "watane:host/followed-read@0.2.0",
-        ]
-        .iter()
-        .any(|name| self.contract.imports.contains(*name))
+        if self
+            .contract
+            .imports
+            .contains("watane:host/followed-read@0.2.0")
         {
             grants.push(Grant::FollowedRead);
         }

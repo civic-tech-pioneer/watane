@@ -59,15 +59,15 @@ const READING_LOGIC: &str = r#"
 wit_bindgen::generate!({ path: "../wit", world: "reading-list", generate_all });
 use watane::host::state;
 struct Mod;
-fn books() -> Vec<String> { state::get("books").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+fn books() -> Vec<String> { state::get("books").expect("state get").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 impl exports::mods::reading_list::books::Guest for Mod {
-    fn add(title: String) -> u32 {
+    async fn add(title: String) -> u32 {
         let mut titles = books(); titles.push(title.clone());
-        state::put("books", &serde_json::to_vec(&titles).unwrap());
-        mods::reading_list::events::added(&title); titles.len() as u32
+        state::put("books", &serde_json::to_vec(&titles).unwrap()).expect("state put");
+        mods::reading_list::events::added(title).await.expect("event added"); titles.len() as u32
     }
-    fn all() -> Vec<String> { books() }
-    fn list() -> Vec<String> { books() }
+    async fn all() -> Vec<String> { books() }
+    async fn list() -> Vec<String> { books() }
 }
 export!(Mod);
 "#;
@@ -88,7 +88,7 @@ fn ac4_s11_call_and_event_across_two_served_mods() {
     .unwrap();
     fs::write(
         reading.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+        watane_host::ASYNC_HOST_WIT,
     )
     .unwrap();
     fs::write(reading.join("logic/src/lib.rs"), READING_LOGIC).unwrap();
@@ -107,7 +107,7 @@ watane.on(read);
     let recs = j.temp.path().join("recommendations");
     fs::write(
         recs.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+        watane_host::ASYNC_HOST_WIT,
     )
     .unwrap();
     let added = j.run("recommendations", &["add", "reading-list"], 0);
@@ -180,22 +180,7 @@ watane.on(read);
             break;
         }
     }
-    // Step 11 (host 8.4): the first message of a connection carries its id. The body is
-    // chunked: skip the chunk-size line before the first `data:` line.
-    loop {
-        line.clear();
-        assert!(
-            events.read_line(&mut line).unwrap() > 0,
-            "event stream ended"
-        );
-        if line.starts_with("data:") {
-            break;
-        }
-    }
-    assert!(
-        line.starts_with("data: {\"type\":\"connection\",\"id\":\""),
-        "{line}"
-    );
+    // The async page bus sends changes after the call; it has no connection frame.
     assert_eq!(
         call(reading_authority, "books.add", json!({"title":"Dune"})),
         json!({"value":1})

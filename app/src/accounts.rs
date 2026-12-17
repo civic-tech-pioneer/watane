@@ -595,6 +595,25 @@ mod tests {
     use super::*;
     use crate::chatgpt::issuer_fixture::{ISSUED_CLIENT, Issuer, TokenFault};
 
+    fn copy_accounts_v2_fixture(destination: &Path) {
+        fn copy_tree(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for entry in fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let target = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy_tree(&entry.path(), &target);
+                } else {
+                    fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        copy_tree(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/accounts-v2"),
+            destination,
+        );
+    }
+
     fn account(access: &str, refresh: &str, expires_at: u64, plan: &str) -> OpenAi {
         OpenAi {
             version: 2,
@@ -779,7 +798,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac3_replacing_and_removing_the_app_key_ends_live_scripted_judge_streams() {
+    async fn ac3_replacing_and_removing_the_app_key_cancels_live_scripted_judge_requests() {
         use std::pin::Pin;
         use std::time::{Duration, Instant};
         use watane_dev::scripted::{Play, ScriptedResponses};
@@ -809,21 +828,12 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let accounts = Arc::new(Accounts::new(home.path()));
         let workspace = tempfile::tempdir().unwrap();
-        let source = workspace.path().join("https");
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
-        let local = LocalName::parse("https").unwrap();
-        fs::create_dir_all(source.join("wit/deps/watane-host")).unwrap();
-        for file in [
-            "logic.wasm",
-            "wit/world.wit",
-            "wit/deps/watane-host/host.wit",
-        ] {
-            fs::copy(fixture.join(file), source.join(file)).unwrap();
-        }
+        let source = workspace.path().join("accounts-v2");
+        let local = LocalName::parse("accounts-v2").unwrap();
+        copy_accounts_v2_fixture(&source);
         fs::write(
             source.join("mod.toml"),
-            r#"name = "https"
+            r#"name = "accounts-v2"
 summary = "A scripted judge client."
 
 [http]
@@ -863,8 +873,8 @@ hosts = ["judge.test"]
             .unwrap();
         let start = || {
             host.call_async(
-            Caller::Page, local.clone(), "api.start".into(),
-            json!({"request":json!({"url":"https://judge.test/verdict","method":"POST","account":"judge"}).to_string()})
+            Caller::Page, local.clone(), "api.begin".into(),
+            json!({"account":"judge","url":"https://judge.test/verdict","method":"POST","body":""})
         )
         };
         let until_request = async |index: usize, bearer: &str| {
@@ -884,25 +894,30 @@ hosts = ["judge.test"]
                         && value == bearer)
             );
         };
-        let until_ended = async |expected: String| {
+        let until_ended = async || {
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
                 let ended = host
-                    .call_async(Caller::Page, local.clone(), "api.ended".into(), Value::Null)
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.progress-done".into(),
+                        json!({}),
+                    )
                     .await
                     .unwrap();
-                if ended.as_array().unwrap().contains(&json!(&expected)) {
+                if ended == json!(true) {
                     break;
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "judge stream outcomes: {ended:?}; wanted {expected}"
+                    "judge request did not finish after account change: {ended:?}"
                 );
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
 
-        let stream = start().await.unwrap();
+        assert_eq!(start().await.unwrap(), json!("started"));
         until_request(0, "Bearer test judge key").await;
         accounts
             .save_judge(
@@ -912,17 +927,41 @@ hosts = ["judge.test"]
                 &scripted.judge_origin(),
             )
             .unwrap();
-        until_ended(format!("{} gone", stream.as_str().unwrap())).await;
+        until_ended().await;
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.response-ready".into(),
+                json!({})
+            )
+            .await
+            .unwrap(),
+            json!(false)
+        );
 
         scripted.judge().expect_key("new judge key");
-        let stream = start().await.unwrap();
+        assert_eq!(start().await.unwrap(), json!("started"));
         until_request(1, "Bearer new judge key").await;
         accounts.revoke_judge(&host, identity.clone()).unwrap();
         assert!(accounts.kept_judge_origin(&identity).is_none());
-        until_ended(format!("{} gone", stream.as_str().unwrap())).await;
+        until_ended().await;
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.response-ready".into(),
+                json!({})
+            )
+            .await
+            .unwrap(),
+            json!(false)
+        );
 
-        let no_key = start().await.unwrap();
-        until_ended(format!("{} no-account", no_key.as_str().unwrap())).await;
+        let no_key = host.call_async(Caller::Page, local.clone(), "api.send".into(),
+            json!({"account":"judge","url":"https://judge.test/verdict","method":"POST","body":""})
+        ).await.unwrap();
+        assert!(no_key.as_str().unwrap().contains("NoAccount"), "{no_key}");
         assert_eq!(scripted.judge().count(), 2);
     }
 
@@ -957,21 +996,12 @@ hosts = ["judge.test"]
         let home = tempfile::tempdir().unwrap();
         let accounts = Arc::new(Accounts::new(home.path()));
         let workspace = tempfile::tempdir().unwrap();
-        let source = workspace.path().join("https");
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
-        let local = LocalName::parse("https").unwrap();
-        fs::create_dir_all(source.join("wit/deps/watane-host")).unwrap();
-        for file in [
-            "logic.wasm",
-            "wit/world.wit",
-            "wit/deps/watane-host/host.wit",
-        ] {
-            fs::copy(fixture.join(file), source.join(file)).unwrap();
-        }
+        let source = workspace.path().join("accounts-v2");
+        let local = LocalName::parse("accounts-v2").unwrap();
+        copy_accounts_v2_fixture(&source);
         fs::write(
             source.join("mod.toml"),
-            r#"name = "https"
+            r#"name = "accounts-v2"
 summary = "A declared judge client."
 judge = true
 
@@ -1013,8 +1043,10 @@ hosts = ["judge.test"]
             )
             .unwrap();
         host.call_async(
-            Caller::Page, local.clone(), "api.start".into(),
-            json!({"request":json!({"url":"https://judge.test/verdict","method":"POST","account":"judge"}).to_string()})
+            Caller::Page,
+            local.clone(),
+            "api.send".into(),
+            json!({"account":"judge","url":"https://judge.test/verdict","method":"POST","body":""}),
         )
         .await
         .unwrap();
@@ -1042,7 +1074,7 @@ hosts = ["judge.test"]
         // An update that drops the mark deletes no kept key, not even at the next start (19.4).
         fs::write(
             source.join("mod.toml"),
-            "name = \"https\"\nsummary = \"No longer a judge.\"\n\n[http]\nhosts = [\"judge.test\"]\n",
+            "name = \"accounts-v2\"\nsummary = \"No longer a judge.\"\n\n[http]\nhosts = [\"judge.test\"]\n",
         )
         .unwrap();
         let plan = host
@@ -1085,9 +1117,7 @@ hosts = ["judge.test"]
         }
 
         let origin = "https://judge.test";
-        let local = LocalName::parse("https").unwrap();
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
+        let local = LocalName::parse("accounts-v2").unwrap();
         // (mark line, withdraw Http, the refusal or None when the key is saved)
         let cases = [
             ("judge = true\n", false, None),
@@ -1115,19 +1145,12 @@ hosts = ["judge.test"]
             let home = tempfile::tempdir().unwrap();
             let accounts = Arc::new(Accounts::new(home.path()));
             let workspace = tempfile::tempdir().unwrap();
-            let source = workspace.path().join("https");
-            fs::create_dir_all(source.join("wit/deps/watane-host")).unwrap();
-            for file in [
-                "logic.wasm",
-                "wit/world.wit",
-                "wit/deps/watane-host/host.wit",
-            ] {
-                fs::copy(fixture.join(file), source.join(file)).unwrap();
-            }
+            let source = workspace.path().join("accounts-v2");
+            copy_accounts_v2_fixture(&source);
             fs::write(
                 source.join("mod.toml"),
                 format!(
-                    "name = \"https\"\nsummary = \"A judge client.\"\n{mark}\n[http]\nhosts = [\"judge.test\"]\n"
+                    "name = \"accounts-v2\"\nsummary = \"A judge client.\"\n{mark}\n[http]\nhosts = [\"judge.test\"]\n"
                 ),
             )
             .unwrap();
@@ -1150,13 +1173,15 @@ hosts = ["judge.test"]
                     .unwrap()
                     .grants
                     .into_iter()
-                    .find(|g| matches!(g.grant, watane_host::watane_pkg::Grant::Http { .. }))
+                    .find(|g| matches!(&g.grant, watane_host::watane_pkg::Grant::Http { host } if host.as_str() == "judge.test"))
                     .unwrap()
                     .grant;
                 host.revoke(&local, &grant).unwrap();
             }
             let identity = host.get(&local).unwrap().identity;
-            let file = home.path().join("app/accounts/judge/local__https.json");
+            let file = home
+                .path()
+                .join("app/accounts/judge/local__accounts-v2.json");
             let result = crate::core::store_judge(&host, &accounts, &local, "the key", origin);
             match refusal {
                 None => {
@@ -1174,8 +1199,8 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    // APP-F-81 (part): checks that after sign-out a live OpenAI stream ends `gone` and the account reads signed out; not the Settings button or a sign-in that cannot be renewed.
-    async fn ac5_s57_sign_out_ends_a_live_openai_stream_gone_and_tells_the_host_app_f_81() {
+    // APP-F-81 (part): checks that after sign-out a live 0.2 OpenAI request ends without a response and the account reads signed out.
+    async fn ac5_s57_sign_out_cancels_a_live_openai_request_and_tells_the_host_app_f_81() {
         use std::pin::Pin;
         use std::time::{Duration, Instant};
         use watane_dev::scripted::{Reply, ScriptedResponses};
@@ -1240,22 +1265,18 @@ hosts = ["judge.test"]
             root_pem: scripted.ca_pem(),
         });
         let folder =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
-        let local = LocalName::parse("https").unwrap();
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/accounts-v2");
+        let local = LocalName::parse("accounts-v2").unwrap();
         let plan = host
             .plan(vec![watane_host::Source::Folder(folder)])
             .unwrap();
         host.install(plan, Requester::App).await.unwrap();
         let request = json!({"url":"https://api.openai.com/v1/responses","method":"POST","account":"openai","body":"{}"});
-        let stream = host
-            .call_async(
-                Caller::Page,
-                local.clone(),
-                "api.start".into(),
-                json!({"request": request.to_string()}),
-            )
+        let started = host
+            .call_async(Caller::Page, local.clone(), "api.begin".into(), request)
             .await
             .unwrap();
+        assert_eq!(started, json!("started"));
         let deadline = Instant::now() + Duration::from_secs(20);
         while scripted.requests().is_empty() {
             assert!(Instant::now() < deadline, "the stream never reached OpenAI");
@@ -1267,21 +1288,31 @@ hosts = ["judge.test"]
                 && v == "Bearer stream-access")
         );
         accounts.sign_out(&host).await.unwrap();
-        let wanted = format!("{} gone", stream.as_str().unwrap());
         loop {
             let ended = host
-                .call_async(Caller::Page, local.clone(), "api.ended".into(), Value::Null)
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.progress-done".into(),
+                    json!({}),
+                )
                 .await
                 .unwrap();
-            if ended.as_array().unwrap().contains(&json!(&wanted)) {
+            if ended == json!(true) {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "outcomes {ended:?}; wanted {wanted}"
+                "account request did not finish after sign-out: {ended:?}"
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.response-ready".into(), json!({}))
+                .await
+                .unwrap(),
+            json!(false)
+        );
         assert_eq!(accounts.chatgpt()["signedIn"], false);
     }
 

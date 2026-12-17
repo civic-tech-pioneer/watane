@@ -47,3 +47,7 @@ got here. Never cite them as a rule.
 5. **No history in a contract.** A contract says what holds today; the story
    goes to git, `LOG.md` or `NOTES.md`.
 6. **`../colos` is reference.** Code is written new here.
+7. **Ids never overlap.** A requirement is `<UNIT>-F-<n>` and a scenario
+   `<UNIT>-S-<n>` (`HOST-S-12`, `DIST-S-3`), so neither reads as a slice id
+   (`S<n>`), a decision or another unit's id. Where a short id stays
+   ambiguous, its context decides.

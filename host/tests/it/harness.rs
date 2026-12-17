@@ -344,7 +344,7 @@ fn ac10_s11_deliver_accepts_only_subscription_functions() {
             .deliver("events.added", json!({"title":"Emma"}))
             .unwrap(),
         Outcome {
-            value: json!(null),
+            value: json!({"ok":null}),
             events: vec![],
             manages: vec![],
             requests: vec![],
@@ -386,7 +386,7 @@ fn ac10_s11_delivery_records_its_outbox_and_commits_state() {
     assert_eq!(
         harness.deliver("events.ping", json!({"n":1})).unwrap(),
         Outcome {
-            value: json!(null),
+            value: json!({"ok":null}),
             events: vec![EventRecord {
                 interface: "mods:loop-a/events@0.1.0".parse().unwrap(),
                 function: "ping".into(),

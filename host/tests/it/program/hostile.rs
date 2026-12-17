@@ -686,7 +686,7 @@ struct PageStream {
 impl PageStream {
     async fn open(preview: &Preview) -> Self {
         let response = preview
-            .client("counter.localhost", "127.0.0.1")
+            .stream_client("counter.localhost", "127.0.0.1")
             .get(format!("{}/events", origin(preview, "counter")))
             .send()
             .await
@@ -694,25 +694,20 @@ impl PageStream {
         assert_eq!(response.status(), 200);
         no_cors(response.headers());
         pages::headers(&response);
-        let mut stream = Self {
+        Self {
             response,
             buffered: Vec::new(),
-        };
-        // Step 11 (8.4): the first message of a connection carries its id.
-        let first = tokio::time::timeout(Duration::from_secs(3), stream.frame())
-            .await
-            .unwrap();
-        assert!(
-            first.starts_with("data: {\"type\":\"connection\",\"id\":\""),
-            "{first:?}"
-        );
-        stream
+        }
     }
 
     async fn frame(&mut self) -> String {
         loop {
             if let Some(end) = self.buffered.windows(2).position(|w| w == b"\n\n") {
-                return String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
+                let frame = String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
+                if !frame.starts_with(':') {
+                    return frame;
+                }
+                continue;
             }
             self.buffered
                 .extend(self.response.chunk().await.unwrap().expect("stream ended"));

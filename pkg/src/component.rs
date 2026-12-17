@@ -117,38 +117,6 @@ impl Mod {
                     });
                 }
             }
-            for name in contract
-                .import_functions
-                .keys()
-                .chain(actual_import_functions.keys())
-                .collect::<BTreeSet<_>>()
-            {
-                if crate::world::legacy_agent_import(name) {
-                    violations.push(Violation {
-                        rule: Rule::Component,
-                        file: FILE.into(),
-                        message: format!(
-                            "logic.wasm uses the async model with 0.1.0 agent import `{name}`"
-                        ),
-                    });
-                }
-            }
-            for name in contract
-                .export_functions
-                .keys()
-                .chain(actual_export_functions.keys())
-                .collect::<BTreeSet<_>>()
-            {
-                if crate::world::legacy_sink_export(name) {
-                    violations.push(Violation {
-                        rule: Rule::Component,
-                        file: FILE.into(),
-                        message: format!(
-                            "logic.wasm uses the async model with 0.1.0 sink export `{name}`"
-                        ),
-                    });
-                }
-            }
             for (direction, expected, actual) in [
                 (
                     "import",
@@ -238,6 +206,13 @@ impl Mod {
         }
         for (key, item) in &world.imports {
             let name = name(&resolve, key);
+            if name.starts_with("watane:host/") && !name.ends_with("@0.2.0") {
+                violations.push(Violation {
+                    rule: Rule::Component,
+                    file: FILE.into(),
+                    message: format!("{name} is not accepted; move to watane:host@0.2.0"),
+                });
+            }
             if !matches!(
                 (key, item),
                 (WorldKey::Interface(_), WorldItem::Interface { .. })
@@ -257,6 +232,15 @@ impl Mod {
             .keys()
             .map(|key| name(&resolve, key))
             .collect();
+        for name in &actual {
+            if name.starts_with("watane:host/") && !name.ends_with("@0.2.0") {
+                violations.push(Violation {
+                    rule: Rule::Component,
+                    file: FILE.into(),
+                    message: format!("{name} is not accepted; move to watane:host@0.2.0"),
+                });
+            }
+        }
         let callable: BTreeSet<_> = world
             .exports
             .iter()

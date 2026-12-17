@@ -1,0 +1,5 @@
+name = "S525 gateway"
+summary = "Sends a moved request under the gateway grant."
+
+[http]
+hosts = ["api.openai.com"]
