@@ -1,7 +1,7 @@
 package mods:s448-toolbox@0.1.0;
 interface api {
   probe: async func() -> string;
-  probe-limit: async func() -> u32;
+  probe-limit: async func() -> string;
   probe-progress: async func() -> string;
   probe-withdraw: async func() -> string;
   fail-after-open: async func() -> u32;
