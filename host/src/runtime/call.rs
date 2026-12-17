@@ -8,7 +8,7 @@ use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, Loc
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 #[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
@@ -51,7 +51,7 @@ struct Effects {
     manages: Vec<crate::manage::Effect>,
 }
 pub(crate) struct Chain {
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
     effects: Mutex<Effects>,
@@ -88,6 +88,11 @@ pub(crate) enum Immediate {
     Access { id: String },
 }
 impl Chain {
+    pub(crate) fn host(&self) -> Result<Arc<Host>, CallError> {
+        self.host
+            .upgrade()
+            .ok_or_else(|| CallError::new(CallCode::Cancelled, "host closed"))
+    }
     pub(crate) fn immediate(&self, effect: Immediate) {
         self.immediate
             .lock()
@@ -95,6 +100,7 @@ impl Chain {
             .push(effect);
     }
     fn rollback_immediate(&self, from: usize) {
+        let Ok(host) = self.host() else { return };
         let removed = self
             .immediate
             .lock()
@@ -103,15 +109,15 @@ impl Chain {
         for effect in removed {
             match effect {
                 Immediate::Session { rep, id } => {
-                    self.host.stop_v2_session(&id, serde_json::json!("gone"));
-                    self.host.v2_sessions.remove(rep);
+                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                    host.v2_sessions.remove(rep);
                 }
                 Immediate::Toolset { rep, id } => {
-                    self.host.v2_toolsets.remove(rep);
-                    self.host.close_handle(&id);
+                    host.v2_toolsets.remove(rep);
+                    host.close_handle(&id);
                 }
                 Immediate::Access { id } => {
-                    self.host.finish_access_v2(&id);
+                    host.finish_access_v2(&id);
                 }
             }
         }
@@ -123,12 +129,13 @@ pub(crate) struct LogGuard<'a> {
 }
 impl LogGuard<'_> {
     pub(crate) fn push(&mut self, effect: Effect) {
+        let Ok(host) = self.chain.host() else { return };
         // Debug form includes the owned strings, payloads and shared launch/request data.
         // Charge at least the inline enum size as well as that representation.
         let bytes = format!("{effect:?}")
             .len()
             .max(std::mem::size_of::<Effect>());
-        let limits = &self.chain.host.limits;
+        let limits = &host.limits;
         let used = self.chain.log_bytes.load(Ordering::Relaxed);
         if self.entries.len() >= limits.effect_entries
             || used.saturating_add(bytes) > limits.effect_bytes
@@ -281,7 +288,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     frame.ensure_active()?;
     let inv = &frame.invocation;
     let chain = &inv.chain;
-    let host = &chain.host;
+    let host = chain.host()?;
     let events = std::mem::take(&mut frame.outbox)
         .into_iter()
         .map(|event| {
@@ -926,7 +933,7 @@ pub(crate) fn test_rollback(host: &Host, chain: &Chain) {
 #[cfg(test)]
 pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
     let chain = Arc::new(Chain {
-        host: host.weak.upgrade().expect("host open"),
+        host: host.weak.clone(),
         snapshot: Arc::new(
             host.catalog
                 .lock()
@@ -1014,7 +1021,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     let link =
         !subscription && !internal && matches!(who, Who::Caller(Caller::Mod(_) | Caller::Page));
     let chain = Arc::new(Chain {
-        host: strong,
+        host: Arc::downgrade(&strong),
         snapshot: Arc::clone(&snapshot),
         fakes: host
             .fakes
@@ -1166,9 +1173,8 @@ impl Invocation {
     }
 
     pub(super) fn storage(&self) -> Result<(), CallError> {
-        let catalog = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let catalog = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
@@ -1189,9 +1195,8 @@ impl Invocation {
     }
     /// The mod of this invocation holds the grant, else `not_granted` (the stub of W9).
     pub(super) fn granted(&self, grant: &Grant, interface: &str) -> Result<(), CallError> {
-        let catalog = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let catalog = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
@@ -1214,7 +1219,8 @@ impl Invocation {
         function: &str,
         args: Value,
     ) -> Result<Value, CallError> {
-        let serial = self.chain.host.manage_serial.load(Ordering::Acquire);
+        let host = self.chain.host()?;
+        let serial = host.manage_serial.load(Ordering::Acquire);
         let fake = self.chain.fakes.as_ref().map(|fakes| {
             (
                 fakes.get("watane:host/manage").cloned().unwrap_or_default(),
@@ -1228,7 +1234,7 @@ impl Invocation {
             .expect("lock poisoned: another thread panicked while holding it")
             .manages
             .clone();
-        self.chain.host.manage_call(
+        host.manage_call(
             &self.local,
             fake.as_ref().map(|(fakes, serial)| (fakes, *serial)),
             queued,
@@ -1285,9 +1291,8 @@ impl Invocation {
         )
     }
     fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
-        let current = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let current = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
@@ -1328,7 +1333,7 @@ impl Invocation {
                 consumer,
                 interface,
                 &target.identity,
-                self.chain.host.is_preview(),
+                host.is_preview(),
             )
         }) {
             return Err(CallError::new(
@@ -1366,6 +1371,7 @@ impl Invocation {
         args: Value,
         expected: Option<&wasmtime::component::Type>,
     ) -> Result<(Value, Vec<super::limits::InboundGuard>), CallError> {
+        let host = self.chain.host()?;
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -1380,9 +1386,7 @@ impl Invocation {
                 .unwrap_or_else(|| Value::Array(Vec::new()));
             return Ok((value, Vec::new()));
         }
-        let current = self
-            .chain
-            .host
+        let current = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
@@ -1439,15 +1443,14 @@ impl Invocation {
                         // A typed collect returns bytes from S to C. Reserve
                         // before those bytes are lowered into C's store.
                         answer_inbound.push(
-                            self.chain
-                                .host
+                            host
                                 .inbound
                                 .reserve_value(
                                     m.identity.clone(),
                                     self.identity.clone(),
                                     &answer,
                                     expected,
-                                    &self.chain.host.limits,
+                                    &host.limits,
                                 )
                                 .map_err(|mut error| {
                                     error.message = format!(
@@ -1520,6 +1523,7 @@ impl Invocation {
         internal: bool,
         call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<Value, CallError> {
+        let host = self.chain.host()?;
         let mark = self
             .chain
             .log
@@ -1565,7 +1569,7 @@ impl Invocation {
                 if self.chain.fakes.is_some() {
                     return match values.pop() {
                         Some(value) => harness_value::read(
-                            &self.chain.host,
+                            &host,
                             &identity,
                             value,
                             name == "workflow.start",
@@ -1579,8 +1583,7 @@ impl Invocation {
                     Some(wasmtime::component::Val::Stream(value)) => {
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            self.chain
-                                .host
+                            host
                                 .async_instances
                                 .close_value(&identity, wasmtime::component::Val::Stream(value))?;
                             return Err(CallError::new(
@@ -1588,7 +1591,7 @@ impl Invocation {
                                 "stream result requires a page channel",
                             ));
                         };
-                        self.chain.host.page_stream_result(
+                        host.page_stream_result(
                             connection,
                             &identity,
                             wasmtime::component::Val::Stream(value),
@@ -1601,15 +1604,14 @@ impl Invocation {
                         {
                             let value = wasmtime::component::Val::Future(value);
                             return if name == "workflow.start" {
-                                self.chain.host.tool_workflow_value(&identity, value)
+                                host.tool_workflow_value(&identity, value)
                             } else {
-                                self.chain.host.tool_value(&identity, value)
+                                host.tool_value(&identity, value)
                             };
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            self.chain
-                                .host
+                            host
                                 .async_instances
                                 .close_value(&identity, wasmtime::component::Val::Future(value))?;
                             return Err(CallError::new(
@@ -1617,7 +1619,7 @@ impl Invocation {
                                 "future result requires a page channel",
                             ));
                         };
-                        self.chain.host.page_future_result(
+                        host.page_future_result(
                             connection,
                             &identity,
                             wasmtime::component::Val::Future(value),
@@ -1626,12 +1628,9 @@ impl Invocation {
                         )
                     }
                     Some(value) => match self.chain.connection.as_deref() {
-                        Some(connection) => self
-                            .chain
-                            .host
-                            .page_value(connection, &identity, value, cancel),
+                        Some(connection) => host.page_value(connection, &identity, value, cancel),
                         None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
-                            self.chain.host.tool_value(&identity, value)
+                            host.tool_value(&identity, value)
                         }
                         None => json::encode(&value),
                     },
@@ -1666,7 +1665,7 @@ impl Invocation {
         call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
-        let host = &chain.host;
+        let host = chain.host()?;
         if self.depth > host.limits.depth {
             return Err(CallError::limit(Limit::Depth, "nested call depth exceeded"));
         }
@@ -1860,7 +1859,7 @@ impl Invocation {
                                         consumer,
                                         &link.interface,
                                         &active.identity,
-                                        self.chain.host.is_preview(),
+                                        host.is_preview(),
                                     )
                             })
                         })
@@ -2334,7 +2333,7 @@ impl Deliveries {
 
 fn process(delivery: &Delivery) {
     let chain = &delivery.chain;
-    let host = &chain.host;
+    let Ok(host) = chain.host() else { return };
     let job = &chain.job;
     let emitter = &delivery.emitter;
     let event = &delivery.event;
@@ -2372,7 +2371,7 @@ fn process(delivery: &Delivery) {
             }
             job.deliveries.store(count + 1, Ordering::Relaxed);
             let subscriber = Arc::new(Chain {
-                host: Arc::clone(host),
+                host: Arc::downgrade(&host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
@@ -4151,7 +4150,7 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                host,
+                host: Arc::downgrade(&host),
                 snapshot,
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
@@ -4193,7 +4192,7 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let chain = |agent: Option<AgentRun>| {
             Arc::new(Chain {
-                host: Arc::clone(&host),
+                host: Arc::downgrade(&host),
                 snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
                 fakes: None,
                 effects: Mutex::new(Effects::default()),

@@ -60,10 +60,8 @@ impl CallFrame {
         if self.cancel.load() {
             return Err(CallError::new(CallCode::Cancelled, "call was cancelled"));
         }
-        let catalog = self
-            .invocation
-            .chain
-            .host
+        let host = self.invocation.chain.host()?;
+        let catalog = host
             .catalog
             .lock()
             .expect("catalog lock poisoned");

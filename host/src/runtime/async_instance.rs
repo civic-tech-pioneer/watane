@@ -483,7 +483,7 @@ impl AsyncInstances {
         frame: CallFrame,
         commit: Commit,
     ) -> Result<WireReturn, CallError> {
-        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let host = frame.invocation.chain.host.clone();
         let (reply, result) = tokio::sync::oneshot::channel();
         let sender = match self.actor_sender(engine, compiled, limits, &identity, interrupt, host) {
             Ok(sender) => sender,
@@ -643,7 +643,7 @@ impl AsyncInstances {
         commit: Commit,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>, CallError> {
         let (reply, result) = tokio::sync::oneshot::channel();
-        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let host = frame.invocation.chain.host.clone();
         let mut command = Command::Call {
             function,
             params,
