@@ -1101,21 +1101,6 @@ impl Hub {
             origin.map_or(0, |o| inner.origin_bytes.get(&o).copied().unwrap_or(0)),
         )
     }
-    #[cfg(feature = "test-streams")]
-    pub fn test_deferred_and_full(&self, id: &str) -> bool {
-        self.lock()
-            .streams
-            .get(id)
-            .is_some_and(|s| s.deferred.is_some() && s.needs_ready.is_some())
-    }
-    pub fn test_paused(&self, id: &str) -> bool {
-        self.lock().streams.get(id).is_some_and(|s| {
-            s.deferred.is_some()
-                || s.needs_ready.is_some()
-                || s.queue.len() >= MAX_ITEMS
-                || s.bytes >= MAX_BYTES
-        })
-    }
     pub fn test_close(&self, id: &str, outcome: Value) {
         let mut inner = self.lock();
         if inner
@@ -1144,9 +1129,6 @@ impl Hub {
         let n = taken.len();
         inner.pop(id, n);
         taken
-    }
-    pub fn test_deliveries(&self, id: &str) -> Vec<Delivery> {
-        self.lock().deliveries.get(id).cloned().unwrap_or_default()
     }
 }
 
