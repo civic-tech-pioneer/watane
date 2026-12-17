@@ -16,15 +16,8 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### R: watane accepts only `watane:host@0.2.0` (async-first R, main line; the deputy gives it an id)
-Placed 2026-12-16 from the human's answer (Human answers, 2026-12-16: "drop it as soon as everyone supports 0.2.0"). Every part of async-first before R is done (watane-mods `initiatives/async-first.md`), and every mod's `main` declares only `@0.2.0` (checked 2026-12-16: attitudes, rating, ranking, deliberation, triage, agentic-harness, system-one, context-editor, blog-based, vault, gateway; slots and match have no code). Hand out next on the main line. Builder Codex, reviewer Claude; the adversary runs (spec 6: the linker and the grant checks change).
-1. A mod whose world imports or exports any `watane:host` interface at `@0.1.0` is refused at install and by `watane-dev check`, with one message that names the interface and says to move to `@0.2.0`; nothing of it runs.
-2. Every mod of the collection installs and runs as before: `demo/up.py --check` in watane-mods is green on this build.
-3. `watane-dev new` and its template make a 0.2.0 mod only (they already do; the test pins it).
-4. The 0.1.0 surface leaves the code and the specs: `host/wit/host.wit` (0.1.0), the sync agent imports and sink exports kept for 0.1.0, host streams, and each spec line that describes 0.1.0 only; the security rows that guarded 0.1.0 alone are removed, not weakened.
-- Touches: `host/wit/`, the host linker and its 0.1.0 paths, `pkg` world checks, `dev` builder and fixtures, about 80 test fixture mods under `*/tests/fixtures/` and `proto/shell-ui/`, `dist/release-proof/controller/provider`, the 0.1.0 lines of `spec/TECHNICAL.md` and the host, pkg, dev and app TECHNICAL files.
-- Fixtures: port a fixture to 0.2.0 where its test still proves something on 0.2.0; delete it with its test where the test proves only 0.1.0 behaviour; the brief lists which is which.
-- Then: a release from main (an rc first, as usual); watane-mods drops any remaining 0.1.0 handling in `demo/up.py`; async-first AF5 is done.
+### R, after S574: release and unpin (async-first R, main line)
+S574 (watane#841, ee432fcb) built the 0.2.0-only host. Left of part R: an rc from main (the deputy cuts it, Q16), every mod re-released on it where its pin needs it, and the integrated demo unpinned (watane-mods `demo/up.py`, drop its 0.1.0 handling); then async-first AF5 is checked by `demo/up.py --check` on a Mac.
 
 ## Suite time
 
@@ -250,6 +243,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-12-04 Paper: the ids S350 reported as not built or partly pinned (DEV-F-4, -5, -17, -24, -26, INST-F-6, -23, PKG-F-25) stay in their open pin issues #362, #365, #369, which the trace counts as planned; a later watane upkeep slice tests or reports each. #386 holds the S350 r2 polish.
 
 - 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
+- 2026-12-17 (Deputy Rock) S574: Codex's approval review refused ruled deletions twice more; the deletions went to Claude routines (52f22bfa, 5426ecb3, 6948fad2), each checked read-only by Codex (other vendor). r1 F1.1 (adversary BREACH: sync WASI wait not interruptible) ruled: restore the shadow (runtime 6.3). Pre-existing module-wide dead_code allowance -> watane#845; unreachable 0.1.0 leftovers ruled polish -> watane#847. r3 lead called STALLED on spec text: CUT to one final sweep of the known set (e36b5691), r4 = Codex read-only, approve 0/0; r3 user-sim REJECTED (outcome 4 only) accepted as closed by r4. Squash merge (rebase refused). Undo: revert ee432fcb.
 
 ## Friction
 - 2026-12-13 Paper: a Codex cloud turn (S489 r1b) ended mid-gate with an unrelated final message and no push; a "continue" follow-up finished it.
