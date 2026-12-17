@@ -7,20 +7,16 @@ use watane_host::{CallCode, Caller, Harness, Host, Limits, Mode};
 use watane_pkg::Grant;
 
 #[tokio::test]
-async fn regress_s198_harness_ask_without_a_fake_says_no_fake() {
+async fn s574_harness_start_without_a_claude_binary_reports_no_binary() {
     let harness = Harness::open(&fixture("s574-host-info"), Default::default()).unwrap();
-    let message = match harness
+    let result = harness
         .call_async(
             "api.start",
             json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
         )
         .await
-    {
-        Ok(outcome) => panic!("expected a trap, got {outcome}"),
-        Err(error) => error.message,
-    };
-    assert!(!message.contains("expected string"), "{message}");
-    assert!(message.contains("no fake"), "{message}");
+        .unwrap();
+    assert_eq!(result, json!("StartError::NoBinary"));
 }
 
 #[test]
