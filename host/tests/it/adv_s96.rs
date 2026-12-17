@@ -108,18 +108,6 @@ impl JoinHandle {
         self.0.join().unwrap()
     }
 }
-// Kept for the timer origin scenarios until their 0.2.0 fixture migration.
-fn open_for_relay(env: &Env) -> String {
-    let s = call_as(
-        &env.host,
-        Caller::Mod(local("relay")),
-        "advo",
-        "api.open",
-        Value::Null,
-    )
-    .unwrap();
-    s["ok"].as_str().unwrap().to_owned()
-}
 /// 19.6: a firing in progress is never armed again, so `enable` during a waiting firing does
 /// not fire the timer twice.
 #[test]
