@@ -260,7 +260,7 @@ fn call_with_mode(
     args: &[Val],
     direct_open: bool,
 ) -> Result<Value, CallError> {
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     let me = inv.me();
     match function {
         "open" => {
@@ -316,7 +316,7 @@ fn call_with_mode(
             }
             // At most 32 live handles per (origin client, opening mod), counting those that
             // chains in flight have queued (19.5, Limits).
-            let gate = inv.gate();
+            let gate = inv.gate(&host);
             let mut log = inv.log();
             let mut queued = host.handles.count(&me, &inv.origin);
             let mut count = |e: &Effect| {
@@ -347,7 +347,7 @@ fn call_with_mode(
         }
         "describe" => {
             let handle = text(args, 0, function)?;
-            let toolsets = match usable(host, &handle, &me, &inv.origin) {
+            let toolsets = match usable(&host, &handle, &me, &inv.origin) {
                 Ok(t) => t,
                 Err(e) => return Ok(e),
             };
@@ -370,7 +370,7 @@ fn call_with_mode(
                 text(args, 2, function)?,
                 text(args, 3, function)?,
             );
-            let toolsets = match usable(host, &handle, &me, &inv.origin) {
+            let toolsets = match usable(&host, &handle, &me, &inv.origin) {
                 Ok(t) => t,
                 Err(e) => return Ok(e),
             };
@@ -378,7 +378,7 @@ fn call_with_mode(
                 return Ok(err("unknown-tool"));
             };
             // The gate holds the chains still: a key lives once, also across chains in flight.
-            let gate = inv.gate();
+            let gate = inv.gate(&host);
             let mut log = inv.log();
             let mut same = host.handles.job(&handle, &key);
             let mut queued = |e: &Effect| {

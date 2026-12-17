@@ -261,7 +261,8 @@ impl Invocation {
             _ => None,
         });
         if view.is_none() {
-            if let Some(bridge) = self.chain.host.v2_sessions.by_id(id) {
+            let host = self.chain.host().ok()?;
+            if let Some(bridge) = host.v2_sessions.by_id(id) {
                 // Shared Claude method checks use this view. The v2 session
                 // itself stays in the direct table, never in the legacy hub.
                 view = Some(View {
@@ -276,9 +277,9 @@ impl Invocation {
                 });
             } else {
                 let info = if closing {
-                    self.chain.host.hub.info_closing(id)?
+                    host.hub.info_closing(id)?
                 } else {
-                    self.chain.host.hub.info(id)?
+                    host.hub.info(id)?
                 };
                 view = Some(View {
                     consumer: info.consumer.into(),
@@ -306,10 +307,8 @@ impl Invocation {
     }
     /// The gate of 19.2 (Commit): held from the checks of a call to the push of its effect, so
     /// that two chains in flight cannot both pass a limit.
-    fn gate(&self) -> Gate<'_> {
-        let chains = self
-            .chain
-            .host
+    fn gate<'a>(&self, host: &'a Host) -> Gate<'a> {
+        let chains = host
             .chains
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
@@ -385,8 +384,9 @@ pub(crate) fn stage_async_timer(
             if delay > MAX_DELAY_MS {
                 return Ok(json!({"err":"bad-delay"}));
             }
-            let gate = inv.gate();
-            let mut live = inv.chain.host.state.timer_ids(&me.identity)?;
+            let host = inv.chain.host()?;
+            let gate = inv.gate(&host);
+            let mut live = inv.chain.host()?.state.timer_ids(&me.identity)?;
             gate.each(|entry| {
                 if let Effect::TimerAfter { owner, id, .. } = entry
                     && *owner == me

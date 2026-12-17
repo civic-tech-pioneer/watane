@@ -163,12 +163,7 @@ impl Harness {
     /// Calls a P3 export through the async page call surface.
     pub async fn call_async(&self, function: &str, args: Value) -> Result<Value, CallError> {
         self.host
-            .call_async(
-                Caller::Page,
-                self.local.clone(),
-                function.to_owned(),
-                args,
-            )
+            .call_async(Caller::Page, self.local.clone(), function.to_owned(), args)
             .await
     }
 

@@ -308,11 +308,10 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|id| self.groups.get(&id))
             .or(self.legacy.as_ref());
         self.http_hooks.grants = frame.map_or_else(Vec::new, |frame| {
-            frame
-                .invocation
-                .chain
-                .host
-                .http_grants(&frame.invocation.local)
+            frame.invocation.chain.host().map_or_else(
+                |_| Vec::new(),
+                |host| host.http_grants(&frame.invocation.local),
+            )
         });
         self.http_hooks.harness = frame.is_some_and(|frame| frame.invocation.chain.fakes.is_some());
         self.http_hooks.fake = frame
@@ -325,7 +324,8 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             self.http_hooks.net = frame
                 .invocation
                 .chain
-                .host
+                .host()
+                .expect("active HTTP frame has host")
                 .test_net
                 .lock()
                 .expect("test network lock poisoned")
@@ -444,12 +444,8 @@ pub(super) fn linker(
                     env_import.ends_with("@0.2.0"),
                     move |ctx, ty, values, results| {
                         let inv = ctx.data().frame().invocation.clone();
-                        let catalog = inv
-                            .chain
-                            .host
-                            .catalog
-                            .lock()
-                            .expect("catalog lock poisoned");
+                        let host = inv.chain.host()?;
+                        let catalog = host.catalog.lock().expect("catalog lock poisoned");
                         let prefix = catalog
                             .mods
                             .iter()
@@ -483,7 +479,7 @@ pub(super) fn linker(
                                 {
                                     fake.clone()
                                 } else {
-                                    serde_json::json!(inv.chain.host.env_value(name))
+                                    serde_json::json!(inv.chain.host()?.env_value(name))
                                 }
                             }
                             "names" => {
@@ -510,7 +506,7 @@ pub(super) fn linker(
                                     names.dedup();
                                     serde_json::json!(names)
                                 } else {
-                                    serde_json::json!(inv.chain.host.env_names(&prefix))
+                                    serde_json::json!(inv.chain.host()?.env_names(&prefix))
                                 }
                             }
                             _ => return Err(CallError::internal("unknown env function").into()),
@@ -565,10 +561,10 @@ pub(super) fn linker(
                                 .and_then(|functions| functions.get("get"))
                                 .cloned()
                                 .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
-                        } else if inv.chain.host.is_preview() {
+                        } else if inv.chain.host()?.is_preview() {
                             let rows = inv
                                 .chain
-                                .host
+                                .host()?
                                 .followed_read_fixture
                                 .lock()
                                 .expect("followed read fixture lock poisoned")
@@ -576,7 +572,7 @@ pub(super) fn linker(
                                 .unwrap_or_default();
                             crate::followed_read::fixture_get(&rows, key, path)
                         } else if let crate::Mode::Home { app: Some(app) } =
-                            &inv.chain.host.home.mode
+                            &inv.chain.host()?.home.mode
                         {
                             match app.followed_read() {
                                 Some(source) => match source.list() {
@@ -587,7 +583,7 @@ pub(super) fn linker(
                                             std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
                                             #[cfg(all(watane_dev_profile, debug_assertions))]
                                             inv.chain
-                                                .host
+                                                .host()?
                                                 .followed_read_net
                                                 .lock()
                                                 .expect("followed read net lock poisoned")
@@ -637,10 +633,10 @@ pub(super) fn linker(
                                 .and_then(|functions| functions.get("list"))
                                 .cloned()
                                 .unwrap_or_else(|| serde_json::json!({"ok": []}))
-                        } else if inv.chain.host.is_preview() {
+                        } else if inv.chain.host()?.is_preview() {
                             let keys = inv
                                 .chain
-                                .host
+                                .host()?
                                 .followed_keys_fixture
                                 .lock()
                                 .expect("followed keys fixture lock poisoned")
@@ -648,7 +644,7 @@ pub(super) fn linker(
                                 .unwrap_or_default();
                             serde_json::json!({"ok": keys})
                         } else if let crate::Mode::Home { app: Some(app) } =
-                            &inv.chain.host.home.mode
+                            &inv.chain.host()?.home.mode
                         {
                             match app.followed_keys() {
                                 Some(source) => match source.list() {
@@ -951,7 +947,8 @@ pub(super) fn linker(
                             .map_err(CallError::internal)?
                             .len();
                     let data = ctx.data_mut();
-                    let limits = &data.frame().invocation.chain.host.limits;
+                    let host = data.frame().invocation.chain.host()?;
+                    let limits = &host.limits;
                     if data.frame().outbox.len() >= limits.outbox_events
                         || data.frame().outbox_bytes.saturating_add(entry_bytes)
                             > limits.outbox_bytes
@@ -1174,7 +1171,7 @@ pub(super) fn linker(
                                         });
                                         return answer_or_park(faked, Arc::clone(&refusal)).await;
                                     }
-                                    let host = Arc::clone(&inv.chain.host);
+                                    let host = inv.chain.host()?;
                                     let cancel = Arc::new(crate::CallInterrupt::new());
                                     parent_cancel.add_child(&cancel);
                                     let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
@@ -1630,12 +1627,8 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
     let inv = &frame.invocation;
     match (&frame.who, &inv.via) {
         (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
-            let catalog = inv
-                .chain
-                .host
-                .catalog
-                .lock()
-                .expect("catalog lock poisoned");
+            let host = inv.chain.host().ok()?;
+            let catalog = host.catalog.lock().expect("catalog lock poisoned");
             if inv.fence_catalog(&catalog).is_err() {
                 return None;
             }
@@ -1657,7 +1650,7 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
                         m,
                         interface,
                         &inv.identity,
-                        inv.chain.host.is_preview(),
+                        inv.chain.host().ok()?.is_preview(),
                     ) {
                         let key = format!(
                             "{}:{}/{}",
@@ -1683,7 +1676,8 @@ fn preview_caller(ctx: &Ctx) -> Option<crate::preview_caller::PreviewCaller> {
     frame
         .invocation
         .chain
-        .host
+        .host()
+        .ok()?
         .preview_caller(&frame.invocation.local)
 }
 
@@ -1771,7 +1765,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let generation = if inv.chain.fakes.is_some() {
             1
         } else {
-            inv.chain.host.generation
+            inv.chain.host()?.generation
         };
         write_json_result(&ty, results, &serde_json::json!({"ok": generation}))
     })?;
@@ -2106,7 +2100,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = match frame
             .invocation
             .chain
-            .host
+            .host()?
             .reader_streams
             .open(&frame.invocation.identity, key)
         {
@@ -2123,7 +2117,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = match frame
             .invocation
             .chain
-            .host
+            .host()?
             .reader_streams
             .close(&frame.invocation.identity, key)
         {
@@ -2151,7 +2145,9 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 Some("harness")
             } else if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
                 inv.chain.connection.as_deref().filter(|connection| {
-                    inv.chain.host.page_connection_live(connection, &inv.local)
+                    inv.chain
+                        .host()
+                        .is_ok_and(|host| host.page_connection_live(connection, &inv.local))
                 })
             } else {
                 None
@@ -2161,7 +2157,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             };
             let answer = inv
                 .chain
-                .host
+                .host()?
                 .reader_streams
                 .attach(&inv.identity, key, connection);
             match answer {
@@ -2169,7 +2165,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     let stream =
                         StreamReader::new(&mut cx, source)?.try_into_stream_any(&mut cx)?;
                     if harness {
-                        inv.chain.host.reader_streams.finish_harness(
+                        inv.chain.host()?.reader_streams.finish_harness(
                             &inv.identity,
                             key,
                             generation,
@@ -2193,7 +2189,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         Box::pin(async move {
             let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
                 let frame = store.data_mut().frame_mut();
-                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                (frame.ensure_active(), frame.invocation.chain.host(),
                  frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
                  frame.invocation.chain.fakes.as_ref()
                     .and_then(|fakes| fakes.get("watane:host/reader-stream"))
@@ -2202,6 +2198,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             if let Err(error) = active {
                 return Ok((Err(ReaderWriteError::Refused(error.code.into())),));
             }
+            let host = host?;
             if let Some(fake) = fake {
                 return Ok((fake_reader_write(&fake)?,));
             }
@@ -2220,7 +2217,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         Box::pin(async move {
             let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
                 let frame = store.data_mut().frame_mut();
-                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                (frame.ensure_active(), frame.invocation.chain.host(),
                  frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
                  frame.invocation.chain.fakes.as_ref()
                     .and_then(|fakes| fakes.get("watane:host/reader-stream"))
@@ -2230,6 +2227,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 return write_json_result(&ty, results,
                     &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
             }
+            let host = host?;
             let (key, reader) = parsed?;
             if let Some(fake) = fake {
                 return write_json_result(&ty, results, &fake);
@@ -2281,7 +2279,7 @@ fn link_agent_v2(
                 "session",
                 ResourceType::host::<SessionMarker>(),
                 |ctx, rep| {
-                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    let host = ctx.data().frame().invocation.chain.host()?;
                     if let Some(bridge) = host.v2_sessions.get(rep) {
                         host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
                         host.v2_sessions.remove(rep);
@@ -2295,7 +2293,7 @@ fn link_agent_v2(
                 "toolset",
                 ResourceType::host::<ToolsetMarker>(),
                 |ctx, rep| {
-                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    let host = ctx.data().frame().invocation.chain.host()?;
                     if let Some(bridge) = host.v2_toolsets.remove(rep) {
                         host.close_handle(&bridge.id);
                     }
@@ -2380,16 +2378,20 @@ fn link_agent_v2(
                                         shell,
                                     } => (id, launch, shell),
                                 };
-                            let rep = inv.chain.host.v2_sessions.next();
+                            let rep = inv.chain.host()?.v2_sessions.next();
                             let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
                                 rep,
                                 id.clone(),
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            inv.chain
-                                .host
-                                .apply_claude_v2(&inv, id.clone(), launch, shell, bridge);
+                            inv.chain.host()?.apply_claude_v2(
+                                &inv,
+                                id.clone(),
+                                launch,
+                                shell,
+                                bridge,
+                            );
                             inv.chain.immediate(super::call::Immediate::Session {
                                 rep,
                                 id: id.clone(),
@@ -2398,7 +2400,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: inv.chain.host()?,
                                     id: id.clone(),
                                     session_rep: Some(rep),
                                 },
@@ -2408,7 +2410,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::SessionFuture {
                                     rx: session_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: inv.chain.host()?,
                                     rep,
                                     delivered: false,
                                 },
@@ -2448,7 +2450,7 @@ fn link_agent_v2(
                                             return Ok(());
                                         }
                                         let inv = frame.invocation.clone();
-                                        let bridge = match inv.chain.host.v2_sessions.get_owned(
+                                        let bridge = match inv.chain.host()?.v2_sessions.get_owned(
                                             rep,
                                             &inv.me(),
                                             &inv.origin,
@@ -2496,7 +2498,7 @@ fn link_agent_v2(
                             };
                             let rep = resource.try_into_resource::<SessionMarker>(&mut ctx)?.rep();
                             ctx.data().frame().ensure_active()?;
-                            let bridge = match inv.chain.host.v2_sessions.get_owned(
+                            let bridge = match inv.chain.host()?.v2_sessions.get_owned(
                                 rep,
                                 &inv.me(),
                                 &inv.origin,
@@ -2553,7 +2555,7 @@ fn link_agent_v2(
                                 return write_json_result(&ty, results, &answer);
                             };
                             let id = id.to_owned();
-                            let bridge = inv.chain.host.v2_toolsets.insert(
+                            let bridge = inv.chain.host()?.v2_toolsets.insert(
                                 id.clone(),
                                 inv.me(),
                                 inv.origin.clone(),
@@ -2564,7 +2566,7 @@ fn link_agent_v2(
                             });
                             let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
                             let (future_tx, future_rx) = tokio::sync::oneshot::channel();
-                            let host = Arc::clone(&inv.chain.host);
+                            let host = inv.chain.host()?;
                             let origin = inv.origin.clone();
                             let watch_id = id.clone();
                             let rep = bridge.rep;
@@ -2624,7 +2626,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: inv.chain.host()?,
                                     id: id.clone(),
                                     session_rep: None,
                                 },
@@ -2634,7 +2636,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ToolsetFuture {
                                     rx: future_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: inv.chain.host()?,
                                     rep: bridge.rep,
                                     delivered: false,
                                 },
@@ -2676,7 +2678,7 @@ fn link_agent_v2(
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
                                         }
                                         let inv = frame.invocation.clone();
-                                        let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                                        let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         };
                                         if bridge.owner != inv.me() || bridge.origin != inv.origin {
@@ -2686,7 +2688,7 @@ fn link_agent_v2(
                                             (values.get(1), values.get(2), values.get(3)) else {
                                             return Err(CallError::internal("toolset.call arguments").into());
                                         };
-                                        Ok(Ok((Arc::clone(&inv.chain.host), bridge, tool.clone(), args.clone())))
+                                        Ok(Ok((inv.chain.host()?, bridge, tool.clone(), args.clone())))
                                     })?;
                                     let (host, bridge, tool, args) = match lookup {
                                         Ok(ready) => ready,
@@ -2745,7 +2747,7 @@ fn link_agent_v2(
                             };
                             let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
                             ctx.data().frame().ensure_active()?;
-                            let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                            let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
                                 return write_json_result(
                                     &ty,
                                     results,
@@ -2802,7 +2804,7 @@ fn link_agent_v2(
                                         return write_json_result(&ty, results, &answer);
                                     };
                                     let id = id.to_owned();
-                                    let host = Arc::clone(&inv.chain.host);
+                                    let host = inv.chain.host()?;
                                     let rx = host.take_access_v2(&id).ok_or_else(||
                                         CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(
@@ -3079,7 +3081,7 @@ fn identity_sign(
     } else {
         (String::new(), Vec::new())
     };
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     let ask = || crate::IdentitySignAsk {
         asker: inv.identity.clone(),
         name: inv.local.to_string(),
@@ -3125,7 +3127,7 @@ fn identity_sign(
         );
     }
     let still_granted = {
-        let host = Arc::clone(host);
+        let host = Arc::clone(&host);
         let local = inv.local.clone();
         let identity = inv.identity.clone();
         Arc::new(move || {
@@ -3198,7 +3200,7 @@ fn link_picked_folder(
                     } else {
                         let binding = inv
                             .chain
-                            .host
+                            .host()?
                             .catalog
                             .lock()
                             .expect("catalog lock poisoned")
@@ -3209,10 +3211,11 @@ fn link_picked_folder(
                             .ok_or_else(|| {
                                 HostError::Internal("granted folder has no binding".into())
                             })?;
-                        let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
-                            .map_err(|e| {
-                            HostError::Internal(format!("folder parent: {e:?}"))
-                        })?;
+                        let store =
+                            crate::picked_folder::FolderStore::new(inv.chain.host()?.home())
+                                .map_err(|e| {
+                                    HostError::Internal(format!("folder parent: {e:?}"))
+                                })?;
                         let root = store.root(&binding);
                         let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
                         let string =

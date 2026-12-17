@@ -411,7 +411,7 @@ fn prepare_start(
         Ok(l) => l,
         Err(b) => return Ok(PreparedStart::Refused(bad_launch(&b.field, &b.reason))),
     };
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     // Picked folders: resolved now; the workspace id is the canonical path (19.3, Folders).
     let user_home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     let forbidden = launch::Forbidden::new(host.home(), user_home.as_deref());
@@ -497,7 +497,7 @@ fn prepare_start(
     }
     let me = inv.me();
     let key = Consumer::Mod(me.clone()).key().unwrap_or_default();
-    let gate = inv.gate();
+    let gate = inv.gate(&host);
     let log = inv.log();
     let mut opened = 0;
     let mut queued = |e: &Effect| {
@@ -526,7 +526,7 @@ pub(crate) fn session_call(
 ) -> Result<Value, CallError> {
     let err = |case: &str| Ok(json!({"err": case}));
     let id = text_arg(args, 0, function)?;
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     let me = inv.me();
     let mut log = inv.log();
     let Some(view) = inv.view(&log, &id) else {

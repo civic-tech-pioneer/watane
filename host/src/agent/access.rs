@@ -154,7 +154,7 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
         _ => return Err(bad()),
     };
     if v2 {
-        let host = &inv.chain.host;
+        let host = inv.chain.host()?;
         let open = host
             .access
             .lock()
@@ -181,7 +181,8 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
             .immediate(crate::runtime::call::Immediate::Access { id: id.clone() });
         return Ok(json!({"ok":id}));
     }
-    let gate = inv.gate();
+    let host = inv.chain.host()?;
+    let gate = inv.gate(&host);
     let mut pending = 0;
     gate.each(&mut |e: &Effect| {
         if matches!(e, Effect::AccessStart { owner, .. } if owner.identity == inv.identity) {
@@ -195,9 +196,7 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
             |e| matches!(e, Effect::AccessStart { owner, .. } if owner.identity == inv.identity),
         )
         .count();
-    let open = inv
-        .chain
-        .host
+    let open = host
         .access
         .lock()
         .expect("access lock")
