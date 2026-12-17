@@ -1578,6 +1578,48 @@ mod tests {
     use super::*;
     use crate::{Limits, Mode};
 
+    fn modref(name: &str) -> ModRef {
+        ModRef {
+            local: LocalName::parse(name).unwrap(),
+            identity: format!("local/{name}"),
+        }
+    }
+
+    #[test]
+    fn adv_r2_hand_off_to_a_target_disabled_before_apply_ends_the_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let front = LocalName::parse("advo-front").unwrap();
+        let to_gen = host.catalog.lock().unwrap().install_of(&front);
+        for disabled in [false, true] {
+            let id = host
+                .hub
+                .test_open(Consumer::Mod(modref("relay")), "local/relay".into())
+                .unwrap();
+            if disabled {
+                host.disable(&front).unwrap();
+            }
+            let _gate = host.chains.lock().unwrap();
+            host.apply_effects(vec![crate::agent::Effect::HandOff {
+                id: id.clone(),
+                to: modref("advo-front"),
+                to_gen,
+            }]);
+            let consumer = host.hub.info(&id).map(|i| i.consumer);
+            if disabled {
+                assert_eq!(consumer, None, "a hand-off to a disabled target applied");
+            } else {
+                assert_eq!(consumer, Some(Consumer::Mod(modref("advo-front"))));
+            }
+        }
+    }
+
     fn budgets(hub: &Hub) -> (usize, Option<usize>) {
         let inner = hub.lock();
         (inner.host_bytes, inner.origin_bytes.get("o").copied())
@@ -1602,6 +1644,191 @@ mod tests {
         assert!(hub.lock().streams[&other].needs_ready.is_some());
         hub.host_close_keeping(&ask, b"close", 1000).unwrap();
         assert!(hub.lock().streams[&other].needs_ready.is_none());
+    }
+
+    fn pending_push(len: usize) -> Effect {
+        Effect::Push {
+            id: "mod-stream".into(),
+            body: vec![0; len],
+            hop: 0,
+            by: modref("m"),
+            origin: "o".into(),
+        }
+    }
+
+    /// 19.3 step 5 (review r5, F5.1): a close wakes a waiting producer only when its refused push
+    /// fits with the pending bytes of the chains in flight counted.
+    #[test]
+    fn s100_fix16_ac1_a_close_wakes_a_producer_only_when_its_push_fits_with_pending_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let hub = &host.hub;
+        let open = || {
+            hub.test_open(Consumer::Held { origin: "o".into() }, "o".into())
+                .unwrap()
+        };
+        let (ask1, ask2, other) = (open(), open(), open());
+        hub.host_open_keeping(&ask1, b"ask", 1000).unwrap();
+        hub.host_open_keeping(&ask2, b"ask", 1000).unwrap();
+        let chain =
+            crate::runtime::call::test_chain(&host, vec![pending_push(ORIGIN_BUDGET - 100)]);
+        assert_eq!(hub.host_push(&other, &[0; 512]), Err(StreamError::Full));
+        // The close frees bytes, but the push still does not fit beside the pending chain.
+        hub.host_close_keeping(&ask1, b"close", 1000).unwrap();
+        assert!(hub.lock().streams[&other].needs_ready.is_some());
+        assert_eq!(hub.host_push(&other, &[0; 512]), Err(StreamError::Full));
+        // The chain rolls back: the next close that frees bytes finds the room there.
+        drop(chain);
+        hub.host_close_keeping(&ask2, b"close", 1000).unwrap();
+        assert!(hub.lock().streams[&other].needs_ready.is_none());
+        hub.host_push(&other, &[0; 512]).unwrap();
+    }
+
+    /// 19.3 step 5 (review r5, F5.1): a chain that rolls back frees the room it held, and the
+    /// producer it kept waiting gets `ready` with no close after it.
+    #[test]
+    fn s100_fix16_ac1_a_rolled_back_chain_wakes_the_producer_it_kept_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let hub = &host.hub;
+        let other = hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        let chain =
+            crate::runtime::call::test_chain(&host, vec![pending_push(ORIGIN_BUDGET - 100)]);
+        assert_eq!(hub.host_push(&other, &[0; 512]), Err(StreamError::Full));
+        assert!(hub.lock().streams[&other].needs_ready.is_some());
+        crate::runtime::call::test_rollback(&host, &chain);
+        assert!(hub.lock().streams[&other].needs_ready.is_none());
+        assert!(hub.lock().streams[&other].full_since.is_none());
+    }
+
+    /// 19.3 step 5 (review r5, F5.1): a scan wakes a producer only when its whole refused push
+    /// fits beside the pending bytes, in the origin budget and in the host budget.
+    #[test]
+    fn s100_fix16_ac1_a_scan_counts_the_refused_push_and_the_pending_bytes_of_both_budgets() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let hub = &host.hub;
+        for (origin, pending) in [("o", ORIGIN_BUDGET - 300), ("p", HOST_BUDGET - 300)] {
+            let s = hub
+                .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+                .unwrap();
+            let mut push = pending_push(pending);
+            if let Effect::Push { origin: o, .. } = &mut push {
+                *o = origin.into();
+            }
+            let chain = crate::runtime::call::test_chain(&host, vec![push]);
+            assert_eq!(hub.host_push(&s, &[0; 512]), Err(StreamError::Full));
+            // A scan with nothing freed: 300 bytes are not room for 512.
+            let idle = crate::runtime::call::test_chain(&host, vec![]);
+            crate::runtime::call::test_rollback(&host, &idle);
+            assert!(hub.lock().streams[&s].needs_ready.is_some(), "{origin}");
+            crate::runtime::call::test_rollback(&host, &chain);
+            assert!(hub.lock().streams[&s].needs_ready.is_none(), "{origin}");
+            hub.host_push(&s, &[0; 512]).unwrap();
+            hub.test_take(&s);
+        }
+    }
+
+    /// 19.3 step 5 (review r5, F5.1): a push that fills a budget to the byte does not fit beside
+    /// one pending byte, in the origin budget and in the host budget.
+    #[test]
+    fn s100_fix16_ac1_one_pending_byte_keeps_a_push_that_fills_the_budget_waiting() {
+        for host_budget in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+            let hub = &host.hub;
+            let open = |origin: &str| {
+                hub.test_open(
+                    Consumer::Held {
+                        origin: origin.into(),
+                    },
+                    origin.into(),
+                )
+                .unwrap()
+            };
+            // Open asks keep all but about 2 MiB of the budget.
+            let origins: &[&str] = if host_budget {
+                &["q1", "q2", "q3", "q4"]
+            } else {
+                &["o"]
+            };
+            let keep = if host_budget {
+                ORIGIN_BUDGET - (512 << 10)
+            } else {
+                ORIGIN_BUDGET - (2 << 20)
+            };
+            for o in origins {
+                hub.host_open_keeping(&open(o), b"ask", keep).unwrap();
+            }
+            let s = open("o");
+            let (host_now, origin_now) = hub.test_budget(&s);
+            let n = if host_budget {
+                HOST_BUDGET - host_now
+            } else {
+                ORIGIN_BUDGET - origin_now
+            };
+            let _chain = crate::runtime::call::test_chain(&host, vec![pending_push(1)]);
+            assert_eq!(hub.host_push(&s, &vec![0; n]), Err(StreamError::Full));
+            let idle = crate::runtime::call::test_chain(&host, vec![]);
+            crate::runtime::call::test_rollback(&host, &idle);
+            assert!(
+                hub.lock().streams[&s].needs_ready.is_some(),
+                "{host_budget}"
+            );
+        }
+    }
+
+    /// 19.3 step 5 (review r5, F5.2): an admission after a refusal clears the refusal and its lag
+    /// timer, so the stream does not end `lagging`.
+    #[test]
+    fn s100_fix16_ac2_a_successful_admission_clears_the_refusal_and_its_lag_timer() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let clock = TestClock::new();
+        host.hub.set_clock(&clock);
+        let s = host
+            .hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        let chain = crate::runtime::call::test_chain(&host, vec![pending_push(ORIGIN_BUDGET - 10)]);
+        assert_eq!(
+            host.hub.host_open_keeping(&s, b"ask", 1000),
+            Err(StreamError::Full)
+        );
+        assert!(host.hub.lock().streams[&s].full_since.is_some());
+        drop(chain);
+        host.hub.host_open_keeping(&s, b"ask", 1000).unwrap();
+        assert!(host.hub.lock().streams[&s].needs_ready.is_none());
+        assert!(host.hub.lock().streams[&s].full_since.is_none());
+        clock.advance(LAG + Duration::from_secs(1));
+        assert_eq!(host.hub.test_ended(&s), None);
+    }
+
+    /// 19.3 step 5 (review r6, F6.1a): a close does not wake a producer while the chains gate is
+    /// held, even though the pending bytes seen at its refusal would leave room: a chain admitted
+    /// a new reservation since, and the retry would return `full`.
+    #[test]
+    fn s100_fix18_ac1_a_close_does_not_wake_with_the_gate_held_after_a_new_reservation() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let hub = &host.hub;
+        let open = || {
+            hub.test_open(Consumer::Held { origin: "o".into() }, "o".into())
+                .unwrap()
+        };
+        let (ask, other) = (open(), open());
+        hub.host_open_keeping(&ask, b"ask", 1000).unwrap();
+        hub.lock()
+            .origin_bytes
+            .insert("o".into(), ORIGIN_BUDGET - 100);
+        assert_eq!(hub.host_push(&other, &[0; 512]), Err(StreamError::Full));
+        // A chain admits a new reservation after the refusal and keeps the gate.
+        let _chain = crate::runtime::call::test_chain(&host, vec![pending_push(ORIGIN_BUDGET)]);
+        let _gate = host.chains.lock().unwrap();
+        hub.host_close_keeping(&ask, b"close", 1000).unwrap();
+        assert!(hub.lock().streams[&other].needs_ready.is_some());
     }
 
     /// 19.3 step 5 (review r7, F7.1): the reviewer's case. A valid pending push of `MAX_ITEM - 512`
@@ -1830,6 +2057,108 @@ mod tests {
         }
     }
 
+    /// 19.3 step 5 (review r6, F6.2): a refusal and its lag timer survive a smaller tentative push
+    /// that was admitted in a chain that rolled back.
+    #[test]
+    fn s100_fix18_ac2_a_rolled_back_tentative_push_leaves_the_refusal_and_the_lag_timer() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let clock = TestClock::new();
+        host.hub.set_clock(&clock);
+        let hub = &host.hub;
+        let s = hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        hub.lock()
+            .origin_bytes
+            .insert("o".into(), ORIGIN_BUDGET - 100);
+        assert_eq!(hub.host_push(&s, &[0; 512]), Err(StreamError::Full));
+        let refused_at = hub.lock().streams[&s].full_since;
+        assert!(refused_at.is_some());
+        // The smaller push is admitted tentatively; its chain rolls back.
+        hub.check_push(&s, 10, (0, 0), 0, 0).unwrap();
+        let chain = crate::runtime::call::test_chain(&host, vec![pending_push(10)]);
+        crate::runtime::call::test_rollback(&host, &chain);
+        assert!(hub.lock().streams[&s].needs_ready.is_some());
+        assert_eq!(hub.lock().streams[&s].full_since, refused_at);
+        clock.advance(LAG + Duration::from_secs(1));
+        hub.lock().check_clocks();
+        assert_eq!(hub.test_ended(&s), Some(json!("lagging")));
+    }
+
+    /// 19.2 (Commit, Byte budgets): a host ask counts the bytes that admitted mod pushes still
+    /// have queued in their chains, so it cannot take capacity promised to one of them.
+    #[test]
+    fn s100_fix15_ac3_a_host_ask_counts_the_pending_bytes_of_mod_pushes() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let s = host
+            .hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        let by = ModRef {
+            local: LocalName::parse("m").unwrap(),
+            identity: "local/m".into(),
+        };
+        let push = |len| Effect::Push {
+            id: "mod-stream".into(),
+            body: vec![0; len],
+            hop: 0,
+            by: by.clone(),
+            origin: "o".into(),
+        };
+        host.hub.lock().create(
+            "mod-stream".into(),
+            Consumer::Held { origin: "o".into() },
+            (Producer::Mod(by.clone()), ("o".into(), None), None),
+            false,
+        );
+        let chain = crate::runtime::call::test_chain(&host, vec![push(ORIGIN_BUDGET - 10)]);
+        assert_eq!(
+            host.hub.host_open_keeping(&s, b"ask", 1000),
+            Err(StreamError::Full)
+        );
+        assert_eq!(budgets(&host.hub), (0, None));
+        // The chain commits, as `take_and_apply` does: its push lands within the budget.
+        {
+            let _gate = host.chains.lock().unwrap();
+            host.apply_effects(std::mem::take(&mut *chain.log.lock().unwrap()))
+        };
+        assert_eq!(budgets(&host.hub).1, Some(ORIGIN_BUDGET - 10));
+        drop(chain);
+        assert_eq!(
+            host.hub.host_open_keeping(&s, b"ask", 1000),
+            Err(StreamError::Full)
+        );
+        assert!(budgets(&host.hub).1.unwrap() <= ORIGIN_BUDGET);
+    }
+
+    /// 19.2 (Commit, Byte budgets): the bytes a chain has queued for another origin count in
+    /// the host budget of an ask.
+    #[test]
+    fn s100_fix15_ac3_a_host_ask_counts_pending_bytes_of_other_origins_in_the_host_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let s = host
+            .hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        let push = Effect::Push {
+            id: "mod-stream".into(),
+            body: vec![0; HOST_BUDGET - 10],
+            hop: 0,
+            by: modref("m"),
+            origin: "p".into(),
+        };
+        let chain = crate::runtime::call::test_chain(&host, vec![push]);
+        assert_eq!(
+            host.hub.host_open_keeping(&s, b"ask", 1000),
+            Err(StreamError::Full)
+        );
+        drop(chain);
+        host.hub.host_open_keeping(&s, b"ask", 1000).unwrap();
+    }
+
     /// 19.2 (Byte budgets): a host push or ask admitted under the gate is `too-large` past one
     /// item's limit, and an item at the limit is not.
     #[test]
@@ -1949,6 +2278,60 @@ mod tests {
         assert_eq!(hub.lock().origin_bytes["p"], ORIGIN_BUDGET);
     }
 
+    /// 19.6 (At apply): a stream handed from A to X and back to A is A's again, but a `cancel`
+    /// (or `resume`) that A's call recorded before the hand-offs is stale and does nothing.
+    #[test]
+    fn ac3_a_stale_cancel_or_resume_does_nothing_after_a_hand_off_and_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let (a, x) = (modref("a"), modref("x"));
+        let id = host
+            .hub
+            .test_open(Consumer::Mod(a.clone()), "local/a".into())
+            .unwrap();
+        let handoffs = host.hub.info(&id).unwrap().handoffs;
+        assert_eq!(handoffs, 0);
+        for to in [&x, &a] {
+            host.hub.apply(
+                &host,
+                Effect::HandOff {
+                    id: id.clone(),
+                    to: to.clone(),
+                    to_gen: None,
+                },
+                true,
+            );
+        }
+        let info = host.hub.info(&id).unwrap();
+        assert_eq!(
+            (info.consumer.clone(), info.handoffs),
+            (Consumer::Mod(a.clone()), 2)
+        );
+        let cancel = |handoffs| Effect::Cancel {
+            id: id.clone(),
+            by: Consumer::Mod(a.clone()),
+            handoffs,
+        };
+        host.hub.apply(&host, cancel(0), true);
+        assert!(
+            host.hub.info(&id).is_some(),
+            "a stale cancel ended the stream"
+        );
+        // The same for `resume`: a stale one leaves the stream deferred.
+        let deferred = || host.hub.lock().streams[&id].deferred.is_some();
+        host.hub.lock().streams.get_mut(&id).unwrap().deferred = Some(Instant::now());
+        let resume = |handoffs| Effect::Resume {
+            id: id.clone(),
+            by: Consumer::Mod(a.clone()),
+            handoffs,
+        };
+        host.hub.apply(&host, resume(0), true);
+        assert!(deferred(), "a stale resume resumed the stream");
+        host.hub.apply(&host, resume(2), true);
+        assert!(!deferred(), "a current resume did nothing");
+        host.hub.apply(&host, cancel(2), true);
+        assert!(host.hub.info(&id).is_none(), "a current cancel did nothing");
+    }
 }
 
 /// Adversary step of S100, sixth pass (red): `push_as_host` checks the budgets under one lock
