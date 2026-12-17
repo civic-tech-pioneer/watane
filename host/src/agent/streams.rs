@@ -546,18 +546,6 @@ impl Hub {
         self.cv.notify_all();
         Ok(())
     }
-    /// The source of a host stream ended with `outcome`: the consumer takes what is queued,
-    /// also after a deferral, and then gets `ended` (19.2, Deferred batch).
-    pub fn finish(&self, id: &str, outcome: Value) {
-        let mut inner = self.lock();
-        if let Some(stream) = inner.streams.get(id)
-            && stream.closing.is_none()
-        {
-            inner.end(id, outcome, true);
-        }
-        drop(inner);
-        self.cv.notify_all();
-    }
 
     // ---- test streams (19.9) -----------------------------------------------------------
 

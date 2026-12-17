@@ -1,0 +1,13 @@
+package mods:async-provider@0.1.1;
+
+interface api {
+  bytes-two: func() -> u32;
+  bytes-hold: func() -> u32;
+  future-hold: func() -> u32;
+  cancelled-count: func() -> u32;
+  probe-return-refusal: func() -> u32;
+  probe-recover: func() -> u32;
+  probe-flags: func() -> u32;
+}
+
+world async-provider { export api; }

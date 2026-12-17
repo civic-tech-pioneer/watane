@@ -500,6 +500,90 @@ mod tests {
         assert!(!host.client_current(&allow("local/async-provider", install)));
         assert!(host.client_current(&Question::Manage));
     }
+    /// A consent the test answers when it chooses: the ask stays pending until then.
+    struct HeldConsent(std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<ConsentAnswer>>>);
+    impl crate::Confirm for HeldConsent {
+        fn install(
+            &self,
+            request: crate::InstallRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::Answer> + Send>> {
+            let digest = request.digest;
+            Box::pin(async move {
+                crate::Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            })
+        }
+        fn consent(
+            &self,
+            _: ConsentRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+            let held = self.0.lock().unwrap().take();
+            Box::pin(async move {
+                match held {
+                    Some(answer) => answer.await.unwrap_or(ConsentAnswer::Refused),
+                    None => ConsentAnswer::Refused,
+                }
+            })
+        }
+    }
+    // S574 r1 C1: through the 0.2.0 ask, a client updated while its profile-access consent
+    // is pending is refused, even when the person then grants.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn s574_profile_access_ask_refuses_a_client_updated_while_pending() {
+        let home = tempfile::tempdir().unwrap();
+        let (grant, held) = tokio::sync::oneshot::channel();
+        let mode = crate::Mode::Home {
+            app: Some(Arc::new(HeldConsent(std::sync::Mutex::new(Some(held))))),
+        };
+        let host = Host::open(home.path(), mode, crate::Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        let install_it = |name: &str| {
+            let plan = host
+                .plan(vec![crate::Source::Folder(fixtures.join(name))])
+                .unwrap();
+            host.install(plan, crate::Requester::App)
+        };
+        install_it("async-provider-sync").await.unwrap();
+        let local = crate::LocalName::parse("async-provider").unwrap();
+        let install = host.catalog.lock().unwrap().install_of(&local).unwrap();
+        let owner_local = crate::LocalName::parse("owner").unwrap();
+        let conn = host.hub.open_conn(&owner_local);
+        let owner = ModRef {
+            local: owner_local,
+            identity: "local/owner".into(),
+        };
+        let question = Question::Allow {
+            client: "local/async-provider".into(),
+            profile: "p".into(),
+            reach: "r".into(),
+            install,
+        };
+        host.access_start_v2("a".into(), owner, None, conn.id().into(), question, true);
+        let mut events = host.take_access_v2("a").unwrap();
+        let mut next = || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Ok(bytes) = events.try_recv() {
+                    return String::from_utf8(bytes).unwrap();
+                }
+                assert!(std::time::Instant::now() < deadline, "no event");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        assert!(next().contains("consent-pending"));
+        // An update of the client (0.1.0 to 0.1.1, same local name) while the ask is pending.
+        install_it("async-provider-sync-next").await.unwrap();
+        assert_ne!(
+            host.catalog.lock().unwrap().install_of(&local),
+            Some(install),
+            "the update gives the client a new install"
+        );
+        // The person grants; the ask may already have stopped waiting, which drops the answer.
+        let _ = grant.send(ConsentAnswer::Granted);
+        assert_eq!(next(), r#"{"type":"consent-refused"}"#);
+    }
     #[test]
     fn pairing_code_uses_sha256_base32_prefix() {
         assert_eq!(pairing_code("0123456789abcdef0123456789abcdef"), "H2Y32Q");

@@ -138,6 +138,31 @@ async fn s574_rejected_legacy_host_update_keeps_the_installed_mod_running() {
             .unwrap(),
         json!(2)
     );
+
+    // S574 r1 C3: an update whose WIT is clean and whose compiled component alone exports
+    // `watane:host/stream-sink@0.1.0` is refused too, and the installed mod keeps running.
+    host.install_folders(&[fixture("async-provider-sync")], 0)
+        .unwrap();
+    let provider = LocalName::parse("async-provider").unwrap();
+    let installed = host.get(&provider).unwrap().package;
+    let error = host
+        .install_folders(&[fixture("s574-legacy-sink-update")], 0)
+        .unwrap_err();
+    assert_eq!(error.status(), 422);
+    assert_eq!(error.code(), "invalid_mod");
+    assert!(
+        error
+            .to_string()
+            .contains("watane:host/stream-sink@0.1.0 is not accepted"),
+        "{error}"
+    );
+    assert_eq!(host.get(&provider).unwrap().package, installed);
+    assert_eq!(
+        call(&host, "async-provider", "api.bytes-two", json!(null))
+            .await
+            .unwrap(),
+        json!(0)
+    );
 }
 
 use serde_json::{Value, json};

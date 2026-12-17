@@ -1,0 +1,2 @@
+name = "async-provider"
+summary = "S574 r1 fixture: an update whose compiled component alone exports watane:host/stream-sink@0.1.0."

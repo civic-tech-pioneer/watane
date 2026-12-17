@@ -952,6 +952,62 @@ mod tests {
         assert_eq!(call("handle-1", &owner, "origin"), err("not-yours"));
     }
 
+    // S574 r1 C2: a real tool the origin client consented to, in a toolset the handle does not
+    // hold, is unknown to the handle: `direct_call` refuses it before it reads the arguments.
+    #[test]
+    fn s574_direct_call_refuses_a_tool_outside_the_handles_toolsets() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(&[fixtures.join("async-provider")], 0)
+            .unwrap();
+        let origin = "local/async-provider";
+        let preview = vec!["preview".to_string()];
+        let functions = host.toolset_functions("preview");
+        let tool = functions
+            .first()
+            .expect("async-provider has a tool")
+            .clone();
+        host.catalog
+            .lock()
+            .unwrap()
+            .mods
+            .iter_mut()
+            .find(|m| m.identity == origin)
+            .unwrap()
+            .consents
+            .push(crate::Consent::Toolset {
+                toolset: "preview".into(),
+                functions,
+            });
+        // The tool is configured: through the toolset the origin consented to, it resolves.
+        assert!(host.handle_tools(&preview, origin).contains_key(&tool));
+        let token = host.issue_agent_token("h1").unwrap();
+        let owner = ModRef {
+            local: LocalName::parse("provider").unwrap(),
+            identity: "owner".into(),
+        };
+        host.handles.lock().insert(
+            "handle-1".into(),
+            Entry {
+                name: "h1".into(),
+                owner: owner.clone(),
+                owner_gen: None,
+                origin: origin.into(),
+                origin_gen: None,
+                toolsets: vec!["u".into()],
+                wait: Wait::Ready,
+                pending_history: Vec::new(),
+                token: token.as_str().into(),
+                token_id: token.id(),
+            },
+        );
+        assert_eq!(
+            direct_call(&host, "handle-1", &owner, origin, &tool, "not json"),
+            err("unknown-tool")
+        );
+    }
+
     /// 19.7: a toolset asks when it is new, or when a current function is not in the stored list.
     #[test]
     fn ac1_a_toolset_needs_its_consent_when_new_or_when_it_gained_a_function() {

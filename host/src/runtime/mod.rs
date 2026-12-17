@@ -1332,6 +1332,17 @@ mod tests {
             r#"(component (import "watane:host/state@0.2.0" (instance)))"#,
         )
         .unwrap();
+        // S574 r1 C3: a compiled 0.1.0 stream-sink export alone, with no legacy import.
+        let sink = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/stream-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &sink)
+                .unwrap_err()
+                .contains("watane:host/stream-sink@0.1.0 is no longer accepted")
+        );
         super::reject_legacy_host_names(&engine, &current).unwrap();
     }
 

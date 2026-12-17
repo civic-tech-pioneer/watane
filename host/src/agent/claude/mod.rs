@@ -687,10 +687,6 @@ impl Host {
                 bridge.finish(json!({"failed": "cannot start a thread for claude"}));
             }
             self.sessions.remove(&id);
-            if self.v2_sessions.by_id(&id).is_none() {
-                self.hub
-                    .finish(&id, json!({"failed": "cannot start a thread for claude"}));
-            }
         }
     }
 

@@ -788,9 +788,7 @@ impl Job {
         let outcome = self.run();
         self.sessions.remove(&id);
         if let Some(bridge) = &self.session.bridge {
-            bridge.finish(outcome.clone());
-        } else {
-            self.hub.finish(&id, outcome);
+            bridge.finish(outcome);
         }
     }
 
