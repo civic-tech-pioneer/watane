@@ -10,7 +10,6 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 use watane_pkg::Grant;
 
-pub(crate) const MANAGE: &str = "watane:host/manage@0.1.0";
 const KEPT: usize = 32;
 
 /// What a manager's successful invoke asks the host to do (6.10).
@@ -620,8 +619,6 @@ impl Host {
     /// a manager that lost `Manage` loses its pending request, and every
     /// manager's pages are told to re-read.
     pub(crate) fn catalog_written(&self) {
-        // A mod stream depends on the consumer's `Call` grant of its link (19.2, Ends).
-        self.end_lost_streams();
         // Account requests retain both the origin client's authority and the sending mod's Http grant.
         self.v2_accounts
             .end_lost(&self.catalog.lock().expect("catalog lock poisoned"));

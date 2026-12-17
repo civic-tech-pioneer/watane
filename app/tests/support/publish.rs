@@ -237,9 +237,15 @@ pub fn update_package(version: &str, network: bool) -> Vec<u8> {
     }
     std::fs::write(wasm, bytes).unwrap();
     if network {
+        // The network variant declares the current HTTP host interface. The
+        // accounts WIT also needs the transitive WASI HTTP package.
+        copy_dir(
+            &fixture("judge-mod").join("wit/deps"),
+            &temp.path().join("wit/deps"),
+        );
         wit = wit.replace(
             "world reading-list {",
-            "world reading-list { import watane:host/https-stream@0.1.0;",
+            "world reading-list { import watane:host/accounts@0.2.0;",
         );
         let meta = temp.path().join("mod.toml");
         let mut text = std::fs::read_to_string(&meta).unwrap();

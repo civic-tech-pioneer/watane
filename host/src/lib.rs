@@ -1,7 +1,6 @@
 //! `watane-host`, the security core that installs and runs mods (TECHNICAL 2.1):
 //! `Host`, its modes and the crate's re-exports.
 
-pub const HOST_WIT: &str = include_str!("../wit/host.wit");
 pub const ASYNC_HOST_WIT: &str = include_str!("../wit/v0.2.0/host.wit");
 pub const WATANE_JS: &str = include_str!("watane.js");
 
@@ -9,7 +8,7 @@ mod agent;
 pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, judge_origin};
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
 #[cfg(all(watane_dev_profile, debug_assertions))]
-pub use agent::https_stream::TestNet;
+pub use agent::http::TestNet;
 #[cfg(all(watane_dev_profile, debug_assertions))]
 pub use followed_read::FollowedReadTestNet;
 mod api;
@@ -44,7 +43,7 @@ pub use runtime::limits::Limits;
 pub use tools::{FunctionInfo, Handle, Token, TokenId, TokenInfo, ToolsetName};
 
 #[cfg(feature = "test-streams")]
-pub use agent::streams::{Delivery, DeliveryAnswer, StreamError, TestClock};
+pub use agent::streams::TestClock;
 pub use catalog::{
     Bind, Change, GrantState, InstalledMod, LinkKind, LinkView, MissingProvider, Plan, PlanEdge,
     PlanEntry, Source,
@@ -146,8 +145,6 @@ pub struct Host {
     requests: Mutex<manage::Requests>,
     /// Harness only: the fake requests answered so far (6.10).
     manage_serial: std::sync::atomic::AtomicUsize,
-    /// Harness only: the fake streams opened so far (19.1).
-    fake_serial: std::sync::atomic::AtomicUsize,
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
     access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
@@ -175,7 +172,6 @@ pub struct Host {
     /// The handles of `agent-tools` (19.5).
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
-    https: Arc<agent::https_stream::Live>,
     /// Live 0.2.0 account requests, stopped when an account or consent changes.
     v2_accounts: Arc<agent::v2_accounts::Live>,
     /// Tests only: the names that `https-stream` connects to a local address (19.9).
@@ -496,7 +492,6 @@ impl Host {
             fakes: Mutex::new(None),
             requests: Mutex::new(manage::Requests::default()),
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
-            fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
             reader_streams: runtime::reader_stream::ReaderStreams::default(),
@@ -513,7 +508,6 @@ impl Host {
             v2_sessions: agent::v2::Sessions::default(),
             v2_toolsets: agent::v2::Toolsets::default(),
             handles: Arc::default(),
-            https: Arc::default(),
             v2_accounts: Arc::default(),
             #[cfg(all(watane_dev_profile, debug_assertions))]
             test_net: Mutex::new(None),
@@ -1411,7 +1405,6 @@ impl Drop for Host {
     /// The host closes: no `claude` outlives it.
     fn drop(&mut self) {
         self.sessions.stop_all();
-        self.https.stop_all();
     }
 }
 
@@ -1450,13 +1443,6 @@ impl Caller {
     }
 }
 
-/// The consumer of a test stream (TECHNICAL 19.9).
-#[cfg(feature = "test-streams")]
-#[derive(Debug, Clone, PartialEq)]
-pub enum TestConsumer {
-    Mod(LocalName),
-    Held { origin: String },
-}
 /// The writer's counters since open (TECHNICAL 19.9).
 #[cfg(feature = "test-streams")]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1499,54 +1485,8 @@ impl Drop for AgentHold {
         self.release();
     }
 }
-/// A host stream opened by `Host::test_stream` (TECHNICAL 19.9).
-#[cfg(feature = "test-streams")]
-#[derive(Debug)]
-pub struct TestStream {
-    id: String,
-    host: std::sync::Weak<Host>,
-}
 #[cfg(feature = "test-streams")]
 impl Host {
-    pub fn test_stream(&self, consumer: TestConsumer) -> Result<TestStream, StreamError> {
-        let (consumer, origin) = match consumer {
-            TestConsumer::Mod(local) => {
-                let catalog = self
-                    .catalog
-                    .lock()
-                    .expect("lock poisoned: another thread panicked while holding it");
-                let m = catalog
-                    .mods
-                    .iter()
-                    .find(|m| m.local == local && m.enabled && m.error.is_none())
-                    .ok_or(StreamError::NotYours)?;
-                if !catalog.components.get(&local).is_some_and(|c| {
-                    c.host_exports()
-                        .iter()
-                        .any(|e| e == agent::streams::STREAM_SINK)
-                }) {
-                    return Err(StreamError::NotYours);
-                }
-                let m = agent::ModRef {
-                    local,
-                    identity: m.identity.clone(),
-                };
-                let origin = m.identity.clone();
-                (agent::streams::Consumer::Mod(m), origin)
-            }
-            TestConsumer::Held { origin } => (
-                agent::streams::Consumer::Held {
-                    origin: origin.clone(),
-                },
-                origin,
-            ),
-        };
-        let id = self.hub.test_open(consumer, origin)?;
-        Ok(TestStream {
-            id,
-            host: std::sync::Weak::<Host>::clone(&self.weak),
-        })
-    }
     /// Holds every run of an agent tool (a job or a `tools/call`) just before the host reads
     /// the authority to run it (19.5, Authority at the run), until the returned hold is dropped.
     pub fn hold_agent_runs(&self) -> AgentHold {
@@ -1554,25 +1494,6 @@ impl Host {
         AgentHold {
             host: std::sync::Weak::<Host>::clone(&self.weak),
         }
-    }
-    /// A deferred consumer and a writer refused for room (19.2, 19.9).
-    pub fn test_stream_deferred_and_full(&self, id: &str) -> bool {
-        self.hub.test_deferred_and_full(id)
-    }
-    /// Whether a live call has queued this stream's hand-off, before it applies.
-    pub fn test_pending_hand_off(&self, id: &str) -> bool {
-        let chains = self
-            .chains
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        chains.iter().filter_map(std::sync::Weak::upgrade).any(|chain| {
-            chain
-                .log
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .iter()
-                .any(|effect| matches!(effect, agent::Effect::HandOff { id: queued, .. } if queued == id))
-        })
     }
     pub fn set_test_clock(&self, clock: TestClock) {
         self.hub.set_clock(&clock);
@@ -1588,42 +1509,6 @@ impl Host {
             state_bytes_read: s.bytes_read.load(Relaxed),
             state_bytes_written: s.bytes_written.load(Relaxed),
         }
-    }
-}
-#[cfg(feature = "test-streams")]
-impl TestStream {
-    fn hub(&self) -> Option<Arc<Host>> {
-        self.host.upgrade()
-    }
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-    pub fn push(&self, body: &[u8]) -> Result<(), StreamError> {
-        let host = self.hub().ok_or(StreamError::UnknownStream)?;
-        host.hub.test_push(&self.id, body)
-    }
-    pub fn paused(&self) -> bool {
-        self.hub().is_some_and(|h| h.hub.test_paused(&self.id))
-    }
-    pub fn close(&self, outcome: &str) {
-        let value = serde_json::from_str(outcome)
-            .unwrap_or_else(|_| serde_json::Value::String(outcome.to_owned()));
-        if let Some(host) = self.hub() {
-            host.hub.test_close(&self.id, value);
-        }
-    }
-    pub fn ended(&self) -> Option<serde_json::Value> {
-        self.hub().and_then(|h| h.hub.test_ended(&self.id))
-    }
-    pub fn take(&self) -> Vec<(u64, Vec<u8>)> {
-        self.hub()
-            .map(|h| h.hub.test_take(&self.id))
-            .unwrap_or_default()
-    }
-    pub fn deliveries(&self) -> Vec<Delivery> {
-        self.hub()
-            .map(|h| h.hub.test_deliveries(&self.id))
-            .unwrap_or_default()
     }
 }
 

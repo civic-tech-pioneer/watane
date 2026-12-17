@@ -104,6 +104,17 @@ impl Preview {
             .unwrap()
     }
 
+    fn stream_client(&self, name: &str, ip: &str) -> Client {
+        Client::builder()
+            .no_proxy()
+            .resolve(
+                name,
+                SocketAddr::new(ip.parse::<IpAddr>().unwrap(), self.ready.port),
+            )
+            .build()
+            .unwrap()
+    }
+
     async fn install(&self, folder: &Path) -> reqwest::Response {
         self.client("localhost", "127.0.0.1")
             .post(format!("{}install", self.ready.api))

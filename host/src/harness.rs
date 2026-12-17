@@ -160,6 +160,13 @@ impl Harness {
         self.call_inner(function, args)
     }
 
+    /// Calls a P3 export through the async page call surface.
+    pub async fn call_async(&self, function: &str, args: Value) -> Result<Value, CallError> {
+        self.host
+            .call_async(Caller::Page, self.local.clone(), function.to_owned(), args)
+            .await
+    }
+
     /// Drain observations produced by contract steps since the previous drain.
     pub fn take_state_await_warnings(&self) -> Vec<StateAwaitWarning> {
         self.host.state.take_await_warnings()

@@ -10,9 +10,10 @@ number to its capability.
 Realises: HOST-F-66, HOST-F-67, HOST-F-71, HOST-F-74
 
 `claude-code.start` and `claude-code-shell.start` run the program `claude`
-under the rules below. They are requests: they return a stream id at once; the
-outcomes (consent refused, no binary, version too old, a mismatch) arrive as
-`ended` (19.6). (agentic-harness TECHNICAL 4.)
+under the rules below. They are requests (19.6): they return `starting
+{progress, session}` at once, and the outcomes that need the outside (consent
+refused, no binary, version too old, a mismatch) arrive later, as the note below
+says. (agentic-harness TECHNICAL 4.)
 
 > For a 0.2.0 mod: `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
 
@@ -34,7 +35,7 @@ argument.
 | `mode` | `manual`, `accept-edits`, `plan`, `dont-ask` | `--permission-mode=` with Claude's names: `default`, `acceptEdits`, `plan`, `dontAsk`; `system/init` has `permissionMode` in the same names (an absent `mode` reads `default`) |
 | `ask` | bool; `true` refused under the shell grant | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
 | `pre-tool-check` | `{timeout-s: 5..120}` | the host's PreToolUse callback in `initialize` |
-| `agent-handle` | 32 lowercase hex characters, a handle the origin client holds (19.5): else `bad-launch {field: "agent-handle"}` at the call (a handle opened in the same chain is not held yet) | `--mcp-config=/dev/fd/3` |
+| `agent-handle` | 32 lowercase hex characters, the internal id of a live toolset that the origin client holds. A 0.2.0 mod never sees such an id (a `toolset` is an owned resource, 19.5), so no 0.2.0 launch carries one (The run, MCP) | fd 3 (The run, MCP) |
 | `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9: subagents stay `--agents=` flags) | `--agents=` |
 | `subagent-depth` | 0..3, default 1; 0 also removes `Task` | env `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` |
 | `skills` | `{name [a-z0-9-]{1,64}, files}`; paths under the skill folder, no `..`, 1 MiB in all; a `SKILL.md` that starts with `---` has strict frontmatter, below | the run folder's plugin, `--plugin-dir=` |
@@ -257,16 +258,12 @@ not keep a credential from a mod on their own. Three rules do:
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process.
-- MCP: with an `agent-handle`, `{"mcpServers":{"watane":{"type":"http","url":"http://localhost:<port>/mcp/agent","headers":{"Authorization":"Bearer <token>"}}}}`
-  written to a pipe that the child inherits as fd 3 (19.5 for the token); the run adds
-  `--mcp-config=/dev/fd/3`. The crate forbids `unsafe`, so the pipe comes in as the child's stderr and
-  `/bin/sh -c 'exec "$0" "$@" 3<&2 2>/dev/null' <claude> <arguments>` moves it to fd 3 and
-  execs `claude` (the same pid, so the process group, the record in `runs/pids` and the
-  kills are those of `claude`; the program path is `$0`, never part of the script). The run
-  waits for the handle's consents first, and puts `consent-pending` on the stream once per
-  consent that waits; a refused one ends the stream `consent-refused(what)`. A host that
-  serves no port ends it `failed`. No handle: no pipe, stderr is `/dev/null`, `claude` is
-  started directly. The token is in the pipe and in no argument, item or file.
+- MCP: a launch that names an `agent-handle` gets that toolset's MCP config, with its
+  memory-only token (19.5), on a pipe that `claude` inherits as fd 3; the launch parser
+  and this pipe are still in the host. Today no 0.2.0 launch carries a toolset to
+  `claude`: a `toolset` is an owned resource whose id a mod never sees, and a launch
+  document is text. So a 0.2.0 Claude Code session does not get its mod's agent tools,
+  and no `/mcp/agent` token reaches a 0.2.0 `claude` (a current limit; HOST-S-65).
 
 **The control protocol.**
 
@@ -291,7 +288,7 @@ not keep a credential from a mod on their own. Three rules do:
    names, as strings or as objects with a `name` (Claude Code's `{"name","path"}`
    plugins and `{"name","status"}` servers). Only an entry that the launch did not
    ask for is a difference (a tool not in the launch's `tools`, an MCP server other than the
-   host's `watane` of an `agent-handle`, an agent neither in `subagents` nor one of Claude Code's own, another plugin);
+   host's approved `watane` server, an agent neither in `subagents` nor one of Claude Code's own, another plugin);
    a missing list holds nothing, a missing or other `permissionMode` differs. Every `system/init` line is checked,
    and then passed on as an ordinary line after `initialized`. The first line after the answer
    to `initialize` that is not a control line (`control_request`, `control_response`) must be a
@@ -374,38 +371,14 @@ not keep a credential from a mod on their own. Three rules do:
    queued line), so no write starts after it. If the host cannot
    make its write end non-blocking, the start ends `failed("stdin")` before any line
    is written (fail closed). The `ask-resolved` items that close asks and checks are
-   host items, few and small (one per ask or check), and wait on neither the stream
-   nor a budget: they go on the stream past its in-flight limit, in order, and the
-   bytes of each (128, the most one can take) are reserved in the origin and host
-   budgets when its ask or check opens, which is refused `full` when item and reserve
-   do not fit; the close takes the reserve, and the stream's end frees what is left.
-   So the end of a run never waits on a consumer that stopped reading or on a budget
-  The budget check, the enqueue and the reserve of an ask or
-   check are one step under one lock: a stream that ends meanwhile takes nothing
-   from the budgets. While an ask or check is open, the input the host keeps of it
-   counts against its origin client's and the host's byte budgets, beside its close
-   reserve, and is freed when it closes or the stream ends; at most 64 asks and
-   checks are open on one stream at a time, and a `can_use_tool` or `hook_callback`
-   past that is answered deny at once and pushes nothing (fail closed). One whose item, close reserve and kept input do not fit those
-   budgets is not denied: its open fails `full` and the run stops reading `claude`
-   until it fits, as every host push waits (19.2, In flight); the lag clock bounds
-   that wait, so a stream whose budget stays held ends `lagging` (19.2, Lag clock).
-   A refusal and its wake come from the one admission check (the scan calls the same function as a retry with the
-   same arguments, the stream's own pending items and bytes included, so the two
-   cannot disagree; the deputy's ruling): whether a waiting producer is woken is decided by
-   that check, run under the same lock, on the current pending bytes of every chain
-   in flight, against both the origin's and the host's budget, so a woken producer's
-   retry is admitted. The scan's admission answer equals a retry's for every state; the
-   19.2 In flight rule (`ready` once the stream is below half) then gates the wake. A stream's refusal and lag state change only when a push to it
-   commits (its refusal then clears and its lag clock stops); a tentative push in a
-   chain that rolls back leaves them exactly as they were. A host close item
-   (`ask-resolved`) is no producer push: it neither clears a refusal nor stops
-   the lag clock. When the check cannot run at once because the chains gate or a
-   chain's log is held, the wake is owed, not dropped: the hub's own worker runs
-   the check as soon as it can take the gate (holding no other lock first), so a
-   drained stream's producer is woken within that wait, never only at the
-   holder chain's end (validator). A close and a chain's end
-   (commit or rollback) run that check for the waiting producers. The input an open ask or check keeps is held as the bytes of its JSON
+   host items, few and small (one per ask or check): they go on the session's event
+   queue past its in-flight limit, in order, so the end of a run never waits on a
+   reader that stopped reading. That queue holds at most two ordinary items and 4 MiB
+   of them; closes may add up to 256 KiB more. At most 64 asks and checks are open on
+   one session at a time, and a `can_use_tool` or `hook_callback` past that is answered
+   deny at once and pushes nothing (fail closed). An item that does not fit the queue
+   is not denied: the run stops reading `claude` until the reader takes items or the
+   session stops, with no other time bound. The input an open ask or check keeps is held as the bytes of its JSON
    text, not as a parsed value, and counted by that length, so the count is what
    the host holds; it is parsed again when needed. When `claude` exits,
    the waiter kills what is left of its group while the exited process is not yet
@@ -472,12 +445,12 @@ the sandbox and its outside-working-directories read block, requires the
 sandbox to be available, and disables unsandboxed commands.
 The shell run uses no permission prompt tool: `ask: true` is refused at launch.
 
-**The session functions.** `claude-session.say`, `answer`, `interrupt` and
-`compact` act on host stream `s` of a `claude-code` start; the caller must be
-the stream's consumer, else `not-yours` (`unknown-stream` for an unknown or
-ended id). Each is a request (19.6): applied after the call chain commits, so
-a call that is rolled back, deferred or failed, writes nothing to stdin. The
-checks of the table above are made at the call.
+**The session functions.** `claude-session` is a resource returned by a
+`claude-code` start. `say`, `answer`, `interrupt` and `compact` check the
+resource's current owner and origin client at each call; a moved or foreign
+resource is `not-yours`. They are async host calls, with results and event
+streams as in 19.1. The checks of the table above are made at the call.
+Deferred host-stream writes are gone. Removed in S574 (0.1.0 only).
 
 **Folders.**
 

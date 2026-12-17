@@ -164,7 +164,7 @@ fn ac2_check_repairs_host_wit() {
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
         include_str!("../../../host/wit/v0.2.0/host.wit")
     );
-    assert!(watane_host::HOST_WIT.contains("interface manage"));
+    assert!(watane_host::ASYNC_HOST_WIT.contains("interface manage"));
 }
 
 #[test]
@@ -542,18 +542,26 @@ fn ac2_check_returns_on_link_to_fifo_deps_world_wit() {
 fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
     assert_eq!(run(dir, &["new", "rater", "--json"]).0, 0);
     let m = dir.join("rater");
-    let world = m.join("wit/world.wit");
-    let text = fs::read_to_string(&world).unwrap();
-    fs::write(
-        world,
-        text.replace("state@0.2.0", "state@0.1.0")
-            .replace("add: async func", "add: func")
-            .replace("get: async func", "get: func"),
-    )
-    .unwrap();
-    fs::write(
-        m.join("wit/deps/watane-host/host.wit"),
-        watane_host::HOST_WIT,
+    let deps = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../host/tests/fixtures/mods/accounts-v2/wit/deps");
+    for package in [
+        "wasi-cli",
+        "wasi-clocks",
+        "wasi-filesystem",
+        "wasi-http",
+        "wasi-random",
+        "wasi-sockets",
+    ] {
+        let target = m.join("wit/deps").join(package);
+        fs::create_dir_all(&target).unwrap();
+        for entry in fs::read_dir(deps.join(package)).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+        }
+    }
+    fs::copy(
+        deps.join("watane-host/accounts.wit"),
+        m.join("wit/deps/watane-host/accounts.wit"),
     )
     .unwrap();
     fs::write(
@@ -573,7 +581,7 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
         m.join("wit/world.wit"),
         world.replace(
             "world rater {",
-            "world rater {\n    import watane:host/https-stream@0.1.0;",
+            "world rater {\n    import watane:host/accounts@0.2.0;",
         ),
     )
     .unwrap();
@@ -582,6 +590,135 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["errors"].as_array().is_none_or(Vec::is_empty), "{v}");
     assert_eq!(v["result"]["judge"], true, "{v}");
+}
+
+#[test]
+fn s574_check_refuses_legacy_host_import() {
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "");
+    let world = m.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(&world, text.replace("state@0.2.0", "state@0.1.0")).unwrap();
+    let (code, value) = run(&m, &["check", "--json"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.invalid");
+    assert!(
+        value["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{value}"
+    );
+}
+
+#[test]
+fn regress_s574_specs_describe_no_legacy_host_surface() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for (doc, phrase) in [
+        ("dev/TECHNICAL.md", "0.1.0 provider"),
+        ("pkg/TECHNICAL.md", "`https-stream`"),
+        ("host/claude/TECHNICAL.md", "act on host stream"),
+        ("host/claude/FUNCTIONAL.md", "`https-stream.start`"),
+        ("host/agent/FUNCTIONAL.md", "Given a host stream"),
+        ("host/agent/FUNCTIONAL.md", "`https-stream.start`"),
+        ("host/agent/FUNCTIONAL.md", "item call of a host stream"),
+        ("host/agent/TECHNICAL.md", "`streams.cancel`"),
+        ("host/agent/TECHNICAL.md", "| `streams`, starts |"),
+        (
+            "host/agent/TECHNICAL.md",
+            "`consumer-failed`, `idle-timeout`, `replaced`, `lagging`, `gone` | stream outcomes",
+        ),
+        (
+            "host/agent/TECHNICAL.md",
+            "`not-granted`, `unknown-handle`, `unknown-tool`",
+        ),
+        ("host/agent/TECHNICAL.md", "delivered to Claude on fd 3"),
+        (
+            "host/agent/TECHNICAL.md",
+            "a job of 19.5 or a `tools/call` on `/mcp/agent`",
+        ),
+        (
+            "host/agent/TECHNICAL.md",
+            "an `ended` or `ready`, an item call",
+        ),
+        ("host/agent/TECHNICAL.md", "once on the request's stream"),
+        ("host/agent/FUNCTIONAL.md", "the stream's first item is"),
+        (
+            "host/agent/FUNCTIONAL.md",
+            "end every live stream that used that account",
+        ),
+        (
+            "host/claude/TECHNICAL.md",
+            "they return a stream id at once",
+        ),
+        ("host/claude/TECHNICAL.md", "the lag clock bounds"),
+        (
+            "host/claude/TECHNICAL.md",
+            "counts against its origin client's and the host's byte budgets",
+        ),
+        ("host/TECHNICAL.md", "the host functions of `streams`"),
+        ("host/TECHNICAL.md", "MCP tokens on fd 3"),
+        (
+            "host/TECHNICAL.md",
+            "the lag clock and the deferral backstop",
+        ),
+        ("host/TECHNICAL.md", "job keys and numbered items"),
+        (
+            "host/TECHNICAL.md",
+            "requests and stream effects ride up the chain",
+        ),
+        ("host/TECHNICAL.md", "kept ask input (up to 64 asks"),
+        ("host/TECHNICAL.md", "line takes the host's chains gate"),
+        (
+            "host/edge/TECHNICAL.md",
+            "past it the connection's streams end `lagging`",
+        ),
+        (
+            "host/edge/TECHNICAL.md",
+            "there is no page queue and no 16 MiB limit",
+        ),
+        (
+            "host/runtime/TECHNICAL.md",
+            "retained only for internal stream accounting",
+        ),
+        ("spec/TECHNICAL.md", "MCP tokens on fd 3"),
+        ("pkg/TECHNICAL.md", "on the stream a mod consumes"),
+        (
+            "pkg/TECHNICAL.md",
+            "open, describe, call and close toolsets",
+        ),
+        ("dev/fakes/TECHNICAL.md", "supports both interface versions"),
+    ] {
+        let text = fs::read_to_string(root.join(doc)).unwrap();
+        if text.contains(phrase) {
+            found.push(format!("{doc}: {phrase}"));
+        }
+    }
+    assert!(found.is_empty(), "0.1.0-only spec lines remain: {found:#?}");
+}
+
+#[test]
+fn regress_s574_check_names_used_legacy_interface_without_dot() {
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "");
+    let world = m.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        text.replace(
+            "world rater {",
+            "world rater {\n    use watane:host/claude-types@0.1.0.{decision};",
+        ),
+    )
+    .unwrap();
+    let (code, value) = run(&m, &["check", "--json"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(
+        value["errors"][0]["message"],
+        "[wit] watane:host/claude-types@0.1.0 is not accepted; move to watane:host@0.2.0",
+        "{value}"
+    );
 }
 
 #[test]

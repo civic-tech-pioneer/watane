@@ -1,2 +1,2 @@
-package watane:host@0.1.0;
+package watane:host@0.2.0;
 interface caller { who: func() -> string; }

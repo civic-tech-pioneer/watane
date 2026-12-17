@@ -3,20 +3,21 @@ package mods:provider@0.1.0;
 /// The calls of this mod. Its page, agents and other mods call them.
 interface api {
   /// Adds one to the count and returns the new count.
-  add: func() -> u32;
+  add: async func() -> u32;
   /// Returns the count.
-  get: func() -> u32;
+  get: async func() -> u32;
 }
 
 /// The events of this mod. Another mod receives them when it exports
 /// this interface and the participant grants it.
 interface changes {
   /// The count changed.
-  counted: func(count: u32);
+  use watane:host/refusal@0.2.0.{code};
+  counted: async func(count: u32) -> result<_, code>;
 }
 
 world provider {
-  import watane:host/state@0.1.0;
+  import watane:host/state@0.2.0;
   import changes;
   export api;
 }

@@ -1,4 +1,5 @@
-package watane:host@0.1.0;
+package watane:host@0.2.0;
+interface refusal { enum code { bad-request, no-mod, no-function, disabled, not-granted, conflict, cancelled, trap, internal, limit-memory, limit-handles, limit-inbound, limit-depth, limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls, } }
 interface state {
   get: func(key: string) -> option<list<u8>>;
   put: func(key: string, value: list<u8>);

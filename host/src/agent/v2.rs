@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::task::{Context, Poll};
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Destination, FutureProducer, Resource, StreamProducer, StreamResult};
@@ -245,16 +245,17 @@ impl Toolsets {
 
 pub(crate) struct ToolsetFuture {
     pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, ToolsError>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) rep: u32,
     pub(crate) delivered: bool,
 }
 impl Drop for ToolsetFuture {
     fn drop(&mut self) {
         if !self.delivered
-            && let Some(bridge) = self.host.v2_toolsets.remove(self.rep)
+            && let Some(host) = self.host.upgrade()
+            && let Some(bridge) = host.v2_toolsets.remove(self.rep)
         {
-            self.host.close_handle(&bridge.id);
+            host.close_handle(&bridge.id);
         }
     }
 }
@@ -570,7 +571,7 @@ impl SessionBridge {
         }
     }
     /// Bounded direct delivery; the legacy hub carries no 0.2.0 event items.
-    pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
+    pub(crate) fn drive(self: Arc<Self>, host: Weak<Host>) {
         let id = self.id.clone();
         let _ = std::thread::Builder::new()
             .name("watane-session-v2".into())
@@ -601,7 +602,9 @@ impl SessionBridge {
                             }
                             let sender = self.events.lock().expect("v2 events lock").clone();
                             if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
-                                host.stop_v2_session(&id, serde_json::json!("gone"));
+                                if let Some(host) = host.upgrade() {
+                                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                                }
                                 break;
                             }
                         }
@@ -665,19 +668,20 @@ where
 /// awaits the resource future before it reads the progress stream.
 pub(crate) struct ProgressStream {
     pub(crate) rx: tokio::sync::mpsc::UnboundedReceiver<Progress>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) id: String,
     pub(crate) session_rep: Option<u32>,
 }
 impl Drop for ProgressStream {
     fn drop(&mut self) {
-        if !self.rx.is_closed() {
+        if !self.rx.is_closed()
+            && let Some(host) = self.host.upgrade()
+        {
             if let Some(rep) = self.session_rep {
-                self.host
-                    .stop_v2_session(&self.id, serde_json::json!("gone"));
-                self.host.v2_sessions.remove(rep);
+                host.stop_v2_session(&self.id, serde_json::json!("gone"));
+                host.v2_sessions.remove(rep);
             } else {
-                self.host.close_handle(&self.id);
+                host.close_handle(&self.id);
             }
         }
     }
@@ -708,12 +712,14 @@ impl StreamProducer<crate::runtime::Ctx> for ProgressStream {
 
 pub(crate) struct AccessStream {
     pub(crate) rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) id: String,
 }
 impl Drop for AccessStream {
     fn drop(&mut self) {
-        self.host.finish_access_v2(&self.id);
+        if let Some(host) = self.host.upgrade() {
+            host.finish_access_v2(&self.id);
+        }
     }
 }
 impl StreamProducer<crate::runtime::Ctx> for AccessStream {
@@ -727,7 +733,9 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
         if finish {
-            self.host.finish_access_v2(&self.id);
+            if let Some(host) = self.host.upgrade() {
+                host.finish_access_v2(&self.id);
+            }
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
         match self.rx.poll_recv(cx) {
@@ -743,18 +751,18 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
 
 pub(crate) struct SessionFuture {
     pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, StartError>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) rep: u32,
     pub(crate) delivered: bool,
 }
 impl Drop for SessionFuture {
     fn drop(&mut self) {
         if !self.delivered
-            && let Some(bridge) = self.host.v2_sessions.get(self.rep)
+            && let Some(host) = self.host.upgrade()
+            && let Some(bridge) = host.v2_sessions.get(self.rep)
         {
-            self.host
-                .stop_v2_session(&bridge.id, serde_json::json!("gone"));
-            self.host.v2_sessions.remove(self.rep);
+            host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+            host.v2_sessions.remove(self.rep);
         }
     }
 }
@@ -870,6 +878,92 @@ mod tests {
         assert_eq!(bridge.next_direct(), Ok(b"event".to_vec()));
         assert_eq!(bridge.next_direct(), Ok(b"ask-resolved".to_vec()));
         assert_eq!(bridge.next_direct(), Err(serde_json::json!("closed")));
+    }
+
+    #[test]
+    fn direct_claude_events_enforce_item_and_normal_queue_limits() {
+        use super::super::streams::{MAX_ITEM, StreamError};
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, _, _) = SessionBridge::new(1, "id".into(), owner, "origin".into());
+        assert_eq!(
+            bridge.push(&vec![0; MAX_ITEM + 1]),
+            Err(StreamError::TooLarge)
+        );
+        bridge.push(b"first").unwrap();
+        bridge.push(b"second").unwrap();
+        assert_eq!(bridge.push(b"third"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct(), Ok(b"first".to_vec()));
+        bridge.push(b"third").unwrap();
+        assert_eq!(bridge.next_direct(), Ok(b"second".to_vec()));
+        assert_eq!(bridge.next_direct(), Ok(b"third".to_vec()));
+
+        bridge.push(&vec![0; MAX_ITEM]).unwrap();
+        assert_eq!(bridge.push(b"excess"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct().unwrap().len(), MAX_ITEM);
+        bridge.push(b"after drain").unwrap();
+        assert_eq!(bridge.next_direct(), Ok(b"after drain".to_vec()));
+    }
+
+    #[test]
+    fn direct_claude_close_reserve_survives_full_normal_queue() {
+        use super::super::streams::{MAX_ITEM, StreamError};
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, _, _) = SessionBridge::new(1, "id".into(), owner, "origin".into());
+        bridge.push(&vec![0; MAX_ITEM]).unwrap();
+        for _ in 0..64 {
+            bridge.push_close(&vec![1; 4096]).unwrap();
+        }
+        assert_eq!(bridge.push_close(b"overflow"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct().unwrap().len(), MAX_ITEM);
+        assert_eq!(bridge.next_direct().unwrap().len(), 4096);
+        bridge.push_close(b"after drain").unwrap();
+    }
+
+    #[test]
+    fn session_rep_handoff_changes_owner_once_and_removal_denies_both() {
+        let old = ModRef {
+            local: LocalName::parse("old").unwrap(),
+            identity: "old-id".into(),
+        };
+        let new = ModRef {
+            local: LocalName::parse("new").unwrap(),
+            identity: "new-id".into(),
+        };
+        let sessions = Sessions::default();
+        let (bridge, _, _) =
+            SessionBridge::new(sessions.next(), "id".into(), old.clone(), "origin".into());
+        let rep = bridge.rep;
+        sessions.insert(bridge);
+        sessions.get_owned(rep, &old, "origin").unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &new, "origin").err(),
+            Some("not-yours")
+        );
+        sessions.handoff(rep, "old-id", new.clone()).unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &old, "origin").err(),
+            Some("not-yours")
+        );
+        sessions.get_owned(rep, &new, "origin").unwrap();
+        assert_eq!(
+            sessions.handoff(rep, "new-id", old.clone()),
+            Err(HandoffError::Invalid)
+        );
+        sessions.remove(rep).unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &new, "origin").err(),
+            Some("not-yours")
+        );
+        assert_eq!(
+            sessions.get_owned(rep, &old, "origin").err(),
+            Some("not-yours")
+        );
     }
 
     #[test]

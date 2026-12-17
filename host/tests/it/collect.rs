@@ -46,9 +46,21 @@ fn withhold_subscribe(host: &Host, name: &str) {
         .grant;
     host.revoke(&local(name), &grant).unwrap();
 }
-/// Whether the state of `local/<slug>` holds `key`. Closes the host first.
+/// Whether the state of `local/<slug>` holds `key`. Closes the host first. A background thread
+/// of the async runtime may still hold the last host reference for a moment after the test's
+/// drop, so the state database can be open briefly; it waits up to 10 s for it to close.
 fn has_key(home: &Path, slug: &str, key: &str) -> bool {
-    let db = redb::Database::open(home.join("state/state.redb")).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let db = loop {
+        match redb::Database::open(home.join("state/state.redb")) {
+            Err(redb::DatabaseError::DatabaseAlreadyOpen)
+                if std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => break other.unwrap(),
+        }
+    };
     let id = blake3::hash(format!("local/{slug}").as_bytes()).to_hex()[..32].to_owned();
     let name = format!("s/{id}");
     let txn = db.begin_read().unwrap();
@@ -224,7 +236,7 @@ fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
     assert!(output.status.success(), "{stderr}");
     assert!(
         stderr.contains(
-            "watane: collect mods:menu/menu@0.1.0.ask of menu from item-bad failed: Trap: "
+            "watane: collect mods:menu/menu@0.1.0.ask of menu from item-bad failed: trap: "
         ),
         "{stderr}"
     );
@@ -271,7 +283,7 @@ fn ac4_s39_harness_collect_is_the_fake_or_empty_host_f_48() {
     let harness = Harness::open(&fixture("item-a"), Fakes::new()).unwrap();
     assert_eq!(
         harness.deliver("menu.ask", json!({})).unwrap().value,
-        json!(["a"])
+        json!({"ok":["a"]})
     );
 }
 

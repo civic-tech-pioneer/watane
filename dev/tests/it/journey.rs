@@ -75,17 +75,17 @@ use mods::reading_list::changes;
 use watane::host::state;
 struct Mod;
 fn books() -> Vec<String> {
-    state::get("books").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    state::get("books").expect("state get").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 impl Guest for Mod {
-    fn add(title: String) -> u32 {
+    async fn add(title: String) -> u32 {
         let mut titles = books();
         titles.push(title.clone());
-        state::put("books", &serde_json::to_vec(&titles).unwrap());
-        changes::added(&title);
+        state::put("books", &serde_json::to_vec(&titles).unwrap()).expect("state put");
+        changes::added(title).await.expect("event added");
         titles.len() as u32
     }
-    fn list() -> Vec<String> {
+    async fn list() -> Vec<String> {
         let mut titles = books();
         titles.reverse(); // the bug the contract catches
         titles
@@ -110,12 +110,12 @@ fn ac1_j1_reading_list_on_real_programs() {
         j.dir.join("wit/world.wit"),
         r#"package mods:reading-list@0.1.0;
 interface api {
-    add: func(title: string) -> u32;
-    %list: func() -> list<string>;
+    add: async func(title: string) -> u32;
+    %list: async func() -> list<string>;
 }
-interface changes { added: func(title: string); }
+interface changes { use watane:host/refusal@0.2.0.{code}; added: async func(title: string) -> result<_, code>; }
 world reading-list {
-    import watane:host/state@0.1.0;
+    import watane:host/state@0.2.0;
     import changes;
     export api;
 }

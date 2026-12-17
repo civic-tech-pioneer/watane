@@ -12,51 +12,51 @@ type Row = (String, String, String, String);
 struct Mod;
 
 impl registry::Guest for Mod {
-    fn add(item: Item) {
-        let owner = caller::who();
+    async fn add(item: Item) {
+        let owner = caller::who().expect("caller");
         let mut rows = load();
         upsert(&mut rows, (owner, item.id, item.label, place_name(item.place).into()));
         save(&rows);
     }
 
-    fn list() -> Vec<Item> {
+    async fn list() -> Vec<Item> {
         load()
             .into_iter()
             .map(|(_, id, label, place)| Item { id, label, place: place_of(&place) })
             .collect()
     }
 
-    fn notify(text: String) {
-        let line = format!("{}: {text}", caller::who().trim_start_matches("mod:"));
-        state::put("status", line.as_bytes());
+    async fn notify(text: String) {
+        let line = format!("{}: {text}", caller::who().expect("caller").trim_start_matches("mod:"));
+        state::put("status", line.as_bytes()).expect("put status");
     }
 
-    fn status() -> Option<String> {
-        state::get("status").and_then(|b| String::from_utf8(b).ok())
+    async fn status() -> Option<String> {
+        state::get("status").expect("get status").and_then(|b| String::from_utf8(b).ok())
     }
 }
 
 impl ui::Guest for Mod {
-    fn start() {
+    async fn start() {
         // ponytail: clear-then-announce drops items of removed mods; a mod removed while the page is open stays until reload.
-        state::delete("items");
-        announce::announce();
+        state::delete("items").expect("delete items");
+        announce::announce().await.expect("announce");
     }
 
-    fn click(id: String) {
+    async fn click(id: String) {
         // ponytail: broadcast, every contributor gets every click; the event cannot address the owner.
-        commands::invoke(&id);
+        commands::invoke(id).await.expect("invoke");
     }
 }
 
 export!(Mod);
 
 fn load() -> Vec<Row> {
-    state::get("items").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    state::get("items").expect("get items").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn save(rows: &[Row]) {
-    state::put("items", &serde_json::to_vec(rows).expect("strings always encode"));
+    state::put("items", &serde_json::to_vec(rows).expect("strings always encode")).expect("put items");
 }
 
 /// Replaces the row with the same owner and id, else appends it.

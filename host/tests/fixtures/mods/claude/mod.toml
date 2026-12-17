@@ -1,2 +1,2 @@
 name = "claude"
-summary = "S99 claude-code fixture."
+summary = "A 0.2.0 Claude session with page-visible progress and events."

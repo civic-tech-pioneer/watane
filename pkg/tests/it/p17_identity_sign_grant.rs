@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use watane_pkg::*;
 
-const HOST: &str = "package watane:host@0.1.0;
+const HOST: &str = "package watane:host@0.2.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
 interface manage { names: func() -> list<string>; }
 interface identity-sign { own-public-key: func() -> string; }";
@@ -39,7 +39,7 @@ fn world(imports: &[&str]) -> tempfile::TempDir {
     put(dir.path(), "logic/Cargo.toml", "");
     let imports: String = imports
         .iter()
-        .map(|i| format!("import watane:host/{i}@0.1.0; "))
+        .map(|i| format!("import watane:host/{i}@0.2.0; "))
         .collect();
     put(
         dir.path(),

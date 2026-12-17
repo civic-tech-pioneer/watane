@@ -53,12 +53,12 @@ fn world_import_derives_only_followed_read() {
     put(
         dir.path(),
         "wit/world.wit",
-        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/followed-read@0.1.0; export api; }",
+        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/followed-read@0.2.0; export api; }",
     );
     put(
         dir.path(),
         "wit/deps/watane-host/host.wit",
-        "package watane:host@0.1.0; interface followed-read { get: func(key: string, path: string) -> list<u8>; }",
+        "package watane:host@0.2.0; interface followed-read { get: func(key: string, path: string) -> list<u8>; }",
     );
     assert_eq!(
         Mod::read(dir.path()).unwrap().grants(),

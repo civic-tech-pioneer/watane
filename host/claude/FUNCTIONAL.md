@@ -61,10 +61,9 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
   closes nothing.
 - **HOST-S-64 Lookalike bytes** (HOST-F-67, 69). `say` of `"\u{FEFF}/skill"`,
   `"\u{200B}/skill"` and `"\u{00A0}/skill"` each fail `slash-command`, and
-  the recorded stdin holds no `user` line for them. An `https-stream.start`
-  with the header `host`, `authorization`, `PROXY-AUTHORIZATION`, `:authority`, or one that
-  the host's client sets itself (`Content-Length`, `Transfer-Encoding`, `Accept-Encoding`; 19.4)
-  fails `forbidden-header`, and the scripted server counts no request.
+  the recorded stdin holds no `user` line for them. The legacy HTTPS stream
+  header case is gone. Removed in S574 (0.1.0 only). `wasi:http@0.3` and
+  `accounts.send` enforce their current header rules in host 19.4.
 - **HOST-S-67 Bare file-tool allow** (HOST-F-74). A launch with `allow` `Read`,
   `Write`, `Edit`, `Glob`, `Grep` or `NotebookEdit` (no parentheses) fails
   `bad-launch {field: "allow"}`; `Read(**)` passes. When `fake-claude` sends a

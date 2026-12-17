@@ -1,56 +1,71 @@
-package watane:host@0.1.0;
+package watane:host@0.2.0;
 
-/// Private storage of this mod. The writes of a call become visible to
-/// other calls only when the call succeeds.
-interface state {
-  get: func(key: string) -> option<list<u8>>;
-  put: func(key: string, value: list<u8>);
-  delete: func(key: string);
+/// A closed refusal code, returned by host-owned imports as a real WIT error.
+/// The caller receives the matching CallError even if guest code continues.
+interface refusal {
+  enum code {
+    bad-request, no-mod, no-function, disabled, not-granted, conflict,
+    cancelled, trap, internal,
+    limit-memory, limit-handles, limit-inbound, limit-depth,
+    limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls,
+  }
 }
 
-/// Who made the current call: "page", "agent:<handle>", "mod:<local name>" or "host".
+interface state {
+  use refusal.{code};
+  get: func(key: string) -> result<option<list<u8>>, state-error>;
+  put: func(key: string, value: list<u8>) -> result<_, state-error>;
+  delete: func(key: string) -> result<_, state-error>;
+  variant state-error { conflict, refused(code) }
+  commit: func() -> result<_, state-error>;
+}
+
 interface caller {
-  who: func() -> string;
+  use refusal.{code};
+  who: func() -> result<string, code>;
   /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
-  identity: func() -> string;
-  connection: func() -> option<string>;
+  identity: func() -> result<string, code>;
+  /// Identity of the mod executing this call, including a timer firing.
+  self-identity: func() -> result<string, code>;
+  connection: func() -> result<option<string>, code>;
   /// Scope approved for this caller's current Call, if any.
-  request-scope: func() -> option<string>;
+  request-scope: func() -> result<option<string>, code>;
+  cancelled: func() -> bool;
+  on-cancel: async func();
 }
 
-/// P22: the granted prefix of the host environment.
 interface env {
-  get: func(name: string) -> option<string>;
-  names: func() -> list<string>;
+  use refusal.{code};
+  get: func(name: string) -> result<option<string>, code>;
+  names: func() -> result<list<string>, code>;
 }
 
-/// P16: a granted read of followed channels' public keys and locations.
 interface followed-keys {
-  enum error { no-app, unavailable }
+  use refusal.{code};
+  variant error { no-app, unavailable, refused(code) }
   record followed-key { key: string, location: option<string>, compromised: bool }
   %list: func() -> result<list<followed-key>, error>;
 }
 
-/// P21: a bounded public GET from an explicitly followed channel's host.
 interface followed-read {
-  enum error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed }
+  use refusal.{code};
+  variant error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed, refused(code) }
   record response { status: u16, body: list<u8> }
   get: func(key: string, path: string) -> result<response, error>;
 }
 
-/// P17: a granted read of the person's public key, and one signature that the
-/// person confirms in the app. The host passes the asker; a mod cannot name it.
 interface identity-sign {
-  enum error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request }
+  use refusal.{code};
+  variant error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request, host-refused(code) }
   record signed { asker: string, signature: list<u8> }
   own-public-key: func() -> result<string, error>;
-  sign: func(purpose: string, bytes: list<u8>) -> result<signed, error>;
+  sign: async func(purpose: string, bytes: list<u8>) -> result<signed, error>;
 }
 
-/// P16: checked operations within the one host-made folder bound to this mod.
 interface picked-folder {
-  enum error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io }
+  use refusal.{code};
+  variant error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io, refused(code) }
   %list: func(path: string) -> result<list<string>, error>;
   read: func(path: string) -> result<list<u8>, error>;
   write: func(path: string, bytes: list<u8>) -> result<_, error>;
@@ -58,14 +73,11 @@ interface picked-folder {
   rename: func(%from: string, to: string) -> result<_, error>;
 }
 
-/// Step 10: the management of mods (W35). Importing it is the grant
-/// `manage`. Reads and reductions act when the call succeeds; anything
-/// more is a request that the participant decides in the consent view.
-/// A mod is named by its local name.
 interface manage {
+  use refusal.{code};
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -80,132 +92,116 @@ interface manage {
   }
   /// `code`: bad_request, no_mod, not_declared, request_open or refused.
   record failure { code: string, message: string }
+  variant manage-error { failure(failure), refused(code) }
   variant request-state { pending, approved, denied, failed(string) }
 
   /// Every installed mod, by local name.
-  mods: func() -> list<mod-info>;
+  mods: func() -> result<list<mod-info>, code>;
   /// Make things do less, at once.
-  disable: func(local: string) -> result<_, failure>;
-  withdraw: func(local: string, grant: grant) -> result<_, failure>;
-  close-page: func(local: string) -> result<_, failure>;
+  disable: func(local: string) -> result<_, manage-error>;
+  withdraw: func(local: string, grant: grant) -> result<_, manage-error>;
+  close-page: func(local: string) -> result<_, manage-error>;
   /// Open or focus the page of a mod (Q31). Gives no authority.
-  open-page: func(local: string) -> result<_, failure>;
+  open-page: func(local: string) -> result<_, manage-error>;
   /// Ask the participant. Each returns the id of the request.
-  request-install: func(release: string, link: option<string>) -> result<string, failure>;
-  request-update: func(local: string) -> result<string, failure>;
-  request-enable: func(local: string) -> result<string, failure>;
-  request-grant: func(local: string, grant: grant) -> result<string, failure>;
-  request-remove: func(local: string, delete-data: bool) -> result<string, failure>;
+  request-install: func(release: string, link: option<string>) -> result<string, manage-error>;
+  request-update: func(local: string) -> result<string, manage-error>;
+  request-enable: func(local: string) -> result<string, manage-error>;
+  request-grant: func(local: string, grant: grant) -> result<string, manage-error>;
+  request-remove: func(local: string, delete-data: bool) -> result<string, manage-error>;
   /// The state of a request of this mod; none for an unknown id.
-  request: func(id: string) -> option<request-state>;
+  request: func(id: string) -> result<option<request-state>, code>;
 }
 
-interface streams {                                  // no grant
-  type stream-id = string;                           // 128 random bits as 32 hex chars
-  record item { seq: u64, body: list<u8> }
-  enum sink-outcome { taken, defer }
-  record version-need { found: string, need: string }
-  /// How a stream ended. A producer's `close` may pass only `closed`, `replaced`, `lagging`
-  /// (the kernel's full owner stream, agentic-harness TECHNICAL 9.4) or `failed`; any other
-  /// case ends the stream `failed("<case> is the host's outcome")`.
-  variant outcome {
-    closed, cancelled, lagging, replaced, consumer-failed, idle-timeout,
-    gone,                       // disable, removal or update of either side, lost grant or consent, closed page connection, app quit
-    mismatch(string),           // claude disagreed with the launch: the field (19.3)
-    no-binary, version(version-need),
-    consent-refused(string),    // what (19.7)
-    no-app, no-account,         // 19.4
-    failed(string),
-  }
-  enum stream-error { not-yours, unknown-stream, full, too-large }
-  open: func() -> result<stream-id, stream-error>;
-  push: func(s: stream-id, item: list<u8>) -> result<_, stream-error>;
-  close: func(s: stream-id, outcome: outcome);
-  cancel: func(s: stream-id);
-  hand-off: func(s: stream-id) -> result<_, stream-error>;
-  /// Consumer only: lets a deferred stream go on (19.2).
-  resume: func(s: stream-id) -> result<_, stream-error>;
-}
-
-interface claude-types {                             // types only, no grant
-  record bad-launch { field: string, reason: string }
-  variant decision { allow(option<string>), deny(string), none }
-  /// `none` only for a check (19.3). `allow(some(json))`: a changed input.
-  variant start-error {
-    bad-launch(bad-launch), destination, forbidden-header(string), too-large, full,
-    not-owner, not-direct,   // the providers' (agentic-harness TECHNICAL 2.2, 10)
-  }
-  variant session-error {
-    not-yours, unknown-stream, slash-command, unknown-ask, not-allowed-here,
-    not-owner, not-direct,
-  }
-}
-interface claude-code {                              // grant: ClaudeCode
-  use claude-types.{start-error};  use streams.{stream-id};
-  start: func(launch: string) -> result<stream-id, start-error>;
-}
-interface claude-code-shell {                        // grant: ClaudeCodeShell
-  use claude-types.{start-error};  use streams.{stream-id};
-  start: func(launch: string) -> result<stream-id, start-error>;
-}
-interface claude-session {                           // no grant; the caller is the stream's consumer
-  use claude-types.{decision, session-error};  use streams.{stream-id};
-  say: func(s: stream-id, content: string) -> result<_, session-error>;
-  answer: func(s: stream-id, ask: string, d: decision) -> result<_, session-error>;
-  interrupt: func(s: stream-id) -> result<_, session-error>;
-  compact: func(s: stream-id) -> result<_, session-error>;
-}
-interface https-stream {                             // no grant; reaches only the hosts of the mod's Http grants
-  use claude-types.{start-error};  use streams.{stream-id};
-  start: func(request: string) -> result<stream-id, start-error>;
-}
-interface agent-tools {                              // no grant; a toolset needs consent (19.7)
-  use streams.{stream-id};
-  record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
-  variant tools-error { not-granted, unknown-handle, unknown-tool, consent-pending(string), consent-refused(string) }
-  open: func(toolsets: list<string>) -> result<string, tools-error>;
-  describe: func(handle: string) -> result<list<tool>, tools-error>;
-  call: func(handle: string, key: string, tool: string, args: string) -> result<stream-id, tools-error>;
-  close: func(handle: string);
-}
 interface timers {                                   // no grant
-  enum timer-error { too-many, bad-id, bad-delay }
+  use refusal.{code};
+  variant timer-error { too-many, bad-id, bad-delay, refused(code) }
   after: func(id: string, delay-ms: u64) -> result<_, timer-error>;
-  cancel: func(id: string);
+  cancel: func(id: string) -> result<_, code>;
   /// The identity resolved as this firing's origin, only in the top-level timer-sink.fired call
   /// of the timer's own mod; none in every other call, including calls nested under the firing.
   /// A read only: it grants no authority.
-  firing-origin: func() -> option<string>;
+  firing-origin: func() -> result<option<string>, code>;
 }
 
-/// Step 11 (19.1): the host's start number, raised by one at each open and
-/// the same for every call until the next. A pure read, no grant.
 interface host-info {
-  generation: func() -> u64;
+  use refusal.{code};
+  generation: func() -> result<u64, code>;
 }
 
-/// Profile consent requests (TECHNICAL 19.7), only for mods:agent.
-interface agent-access {
-  use streams.{stream-id};
-  enum access-error { not-page, no-mod, too-large, too-many }
-  variant question {
-    manage,
-    allow(tuple<string, string, string>),
-    store(tuple<string, string>),
-    remove(string),
+/// A provider's page reader and a bounded writer shared by its call instances.
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out,
+                  reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}
+
+interface timer-sink { fired: async func(id: string); }
+
+interface claude-types {
+  use refusal.{code};
+  record bad-launch { field: string, reason: string }
+  record version-need { found: string, need: string }
+  variant decision { allow(option<string>), deny(string), none }
+  variant progress { consent-pending(string) }
+  variant end { closed, cancelled, gone, mismatch(string), no-binary,
+                version(version-need), consent-refused(string), failed(string) }
+  variant start-error { bad-launch(bad-launch), destination, forbidden-header(string),
+                        too-large, not-owner, not-direct, gone, mismatch(string),
+                        no-binary, version(version-need), consent-refused(string), failed(string), refused(code) }
+  variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
+                          not-owner, not-direct, cancelled, refused(code) }
+}
+
+interface claude-session {
+  use claude-types.{decision, session-error, end};
+  resource session {
+    events: func() -> result<tuple<stream<list<u8>>, future<result<_, end>>>, session-error>;
+    say: async func(content: string) -> result<_, session-error>;
+    answer: async func(ask: string, d: decision) -> result<_, session-error>;
+    interrupt: async func() -> result<_, session-error>;
+    compact: async func() -> result<_, session-error>;
   }
-  ask: func(q: question) -> result<stream-id, access-error>;
 }
 
-// host-only exports: a mod exports them to receive; no page, tool or mod can call them
-interface stream-sink {
-  use streams.{item, sink-outcome, outcome};
-  items: func(s: string, items: list<item>) -> sink-outcome;
-  ended: func(s: string, outcome: outcome);
+interface claude-code {
+  use claude-types.{start-error, progress};
+  use claude-session.{session};
+  record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  start: func(launch: string) -> result<starting, start-error>;
 }
-interface stream-producer {
-  use streams.{outcome};
-  ready: func(s: string);
-  ended: func(s: string, outcome: outcome);
+
+interface claude-code-shell {
+  use claude-types.{start-error, progress};
+  use claude-session.{session};
+  record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  start: func(launch: string) -> result<starting, start-error>;
 }
-interface timer-sink { fired: func(id: string); }
+
+interface agent-tools {
+  use refusal.{code};
+  use claude-types.{progress};
+  record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
+  resource toolset {
+    describe: func() -> result<list<tool>, tools-error>;
+    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
+  }
+  record opening { progress: stream<progress>, toolset: future<result<toolset, tools-error>> }
+  open: func(toolsets: list<string>) -> result<opening, tools-error>;
+}
+
+interface agent-access {
+  use refusal.{code};
+  variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
+  variant question { manage, allow(tuple<string, string, string>),
+                     store(tuple<string, string>), remove(string) }
+  ask: async func(q: question) -> result<stream<list<u8>>, access-error>;
+}

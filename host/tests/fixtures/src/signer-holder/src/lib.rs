@@ -2,23 +2,23 @@
 wit_bindgen::generate!({ path: "../../mods/signer-holder/wit", world: "signer-holder", generate_all });
 struct Guest;
 impl exports::mods::signer_holder::api::Guest for Guest {
-    fn key() -> String {
+    async fn key() -> String {
         match watane::host::identity_sign::own_public_key() {
             Ok(key) => format!("{{\"ok\":\"{key}\"}}"),
             Err(error) => format!("{{\"err\":\"{}\"}}", error_text(error)),
         }
     }
-    fn sign(purpose: String, bytes: Vec<u8>) -> String {
-        show_signed(watane::host::identity_sign::sign(&purpose, &bytes))
+    async fn sign(purpose: String, bytes: Vec<u8>) -> String {
+        show_signed(watane::host::identity_sign::sign(purpose, bytes).await)
     }
     #[allow(clippy::empty_loop)]
-    fn spin() {
+    async fn spin() {
         loop {}
     }
     /// One signature, then a spin: the consent wait has its own bound.
     #[allow(clippy::empty_loop)]
-    fn sign_spin() {
-        let _ = watane::host::identity_sign::sign("attitudes/vote", b"yes");
+    async fn sign_spin() {
+        let _ = watane::host::identity_sign::sign("attitudes/vote".into(), b"yes".to_vec()).await;
         loop {}
     }
 }
@@ -33,6 +33,7 @@ fn error_text(error: watane::host::identity_sign::Error) -> &'static str {
         Error::Refused => "refused",
         Error::Unavailable => "unavailable",
         Error::InvalidRequest => "invalid-request",
+        Error::HostRefused(_) => "host-refused",
     }
 }
 fn show_signed(result: Result<watane::host::identity_sign::Signed, watane::host::identity_sign::Error>) -> String {

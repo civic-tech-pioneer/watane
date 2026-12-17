@@ -94,7 +94,7 @@ case-insensitive file system would merge the two. `deps sync` also refuses a mak
 project-owned `wit/deps/*` is copied. The lock file `<cache>/stages/<h16>.lock` is created when
 absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
 every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
-`watane_pkg::materialize_inputs(stage, direct, closure, HOST_WIT)`. A refusal of pkg is reported as
+`watane_pkg::materialize_inputs(stage, direct, closure, ASYNC_HOST_WIT)`. A refusal of pkg is reported as
 `mod.invalid` with its file. Last, when the stage reads as a mod, the `mods:*` interfaces its world
 calls, collects or subscribes to must be exactly `direct` by slug and version, else
 `deps.lock_invalid`.

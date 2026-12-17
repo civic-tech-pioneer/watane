@@ -864,11 +864,7 @@ fn ac2_fixture_host_wit_matches_host() {
         let path = entry.unwrap().path().join("wit/deps/watane-host/host.wit");
         if path.exists() {
             let wit = fs::read_to_string(&path).unwrap();
-            let expected = if wit.starts_with("package watane:host@0.2.0;") {
-                watane_host::ASYNC_HOST_WIT
-            } else {
-                watane_host::HOST_WIT
-            };
+            let expected = watane_host::ASYNC_HOST_WIT;
             assert_eq!(wit, expected, "{}", path.display());
             checked += 1;
         }

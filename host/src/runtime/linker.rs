@@ -12,19 +12,6 @@ use wasmtime::{AsContextMut, Engine, Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
-/// The imports of step 11 (19.1) that a mod may hold, besides `streams` and `timers`.
-pub(super) const AGENT_IMPORTS: [&str; 10] = [
-    "watane:host/streams@0.1.0",
-    "watane:host/timers@0.1.0",
-    "watane:host/claude-types@0.1.0",
-    "watane:host/claude-code@0.1.0",
-    "watane:host/claude-code-shell@0.1.0",
-    "watane:host/claude-session@0.1.0",
-    "watane:host/https-stream@0.1.0",
-    "watane:host/agent-tools@0.1.0",
-    "watane:host/host-info@0.1.0",
-    "watane:host/agent-access@0.1.0",
-];
 pub(super) const AGENT_IMPORTS_V2: [&str; 7] = [
     "watane:host/claude-types@0.2.0",
     "watane:host/claude-session@0.2.0",
@@ -164,8 +151,8 @@ fn refuse_inactive_concurrent(
         return Ok(false);
     };
     let refusal = Arc::clone(&frame.refusal);
-    super::call::abort_refused_frame(frame);
     refusal.reject(cause.clone());
+    super::call::abort_refused_frame(frame);
     for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
         *slot = refused_result(&result_ty, &cause)?;
     }
@@ -235,8 +222,8 @@ fn link_host_fn(
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                         refusal.reject(cause.clone());
+                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                         result_types
                             .iter()
                             .zip(results.iter_mut())
@@ -278,8 +265,8 @@ fn link_async_outlet_fn(
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        super::call::abort_refused_frame(store.data_mut().frame_mut());
                         refusal.reject(cause.clone());
+                        super::call::abort_refused_frame(store.data_mut().frame_mut());
                         result_types
                             .iter()
                             .zip(results.iter_mut())
@@ -314,6 +301,28 @@ impl WasiView for Ctx {
         }
     }
 }
+#[cfg(all(watane_dev_profile, debug_assertions))]
+fn refresh_test_http_net(
+    hooks: &mut crate::agent::http::HttpHooks,
+    frame: Option<&super::CallFrame>,
+) {
+    hooks.net = frame.and_then(|frame| {
+        frame.invocation.chain.host().ok().and_then(|host| {
+            host.test_net
+                .lock()
+                .expect("test network lock poisoned")
+                .clone()
+        })
+    });
+}
+
+#[cfg(not(all(watane_dev_profile, debug_assertions)))]
+fn refresh_test_http_net(
+    _hooks: &mut crate::agent::http::HttpHooks,
+    _frame: Option<&super::CallFrame>,
+) {
+}
+
 impl wasmtime_wasi_http::WasiHttpView for Ctx {
     fn http(&mut self) -> wasmtime_wasi_http::WasiHttpCtxView<'_> {
         let current = *self.current_group.lock().expect("task group lock poisoned");
@@ -321,11 +330,10 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|id| self.groups.get(&id))
             .or(self.legacy.as_ref());
         self.http_hooks.grants = frame.map_or_else(Vec::new, |frame| {
-            frame
-                .invocation
-                .chain
-                .host
-                .http_grants(&frame.invocation.local)
+            frame.invocation.chain.host().map_or_else(
+                |_| Vec::new(),
+                |host| host.http_grants(&frame.invocation.local),
+            )
         });
         self.http_hooks.harness = frame.is_some_and(|frame| frame.invocation.chain.fakes.is_some());
         self.http_hooks.fake = frame
@@ -333,17 +341,7 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|fakes| fakes.get("wasi:http/client"))
             .and_then(|interface| interface.get("send"))
             .cloned();
-        #[cfg(all(watane_dev_profile, debug_assertions))]
-        if let Some(frame) = frame {
-            self.http_hooks.net = frame
-                .invocation
-                .chain
-                .host
-                .test_net
-                .lock()
-                .expect("test network lock poisoned")
-                .clone();
-        }
+        refresh_test_http_net(&mut self.http_hooks, frame);
         wasmtime_wasi_http::WasiHttpCtxView {
             ctx: &mut self.http,
             table: &mut self.table,
@@ -437,94 +435,33 @@ pub(super) fn linker(
         linker.allow_shadowing(true);
         let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
         poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
-        let interrupt = Arc::clone(&cx.data().interrupt);
-        let ready = wasmtime_wasi::runtime::in_tokio(async {
-            tokio::select! {
-                result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
-                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
-            }
+            let interrupt = Arc::clone(&cx.data().interrupt);
+            let ready = wasmtime_wasi::runtime::in_tokio(async {
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }
+            })?;
+            Ok((ready,))
         })?;
-        Ok((ready,))
-    })?;
         poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
-        let interrupt = Arc::clone(&cx.data().interrupt);
-        wasmtime_wasi::runtime::in_tokio(async {
-            tokio::select! {
-                result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
-                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
-            }
+            let interrupt = Arc::clone(&cx.data().interrupt);
+            wasmtime_wasi::runtime::in_tokio(async {
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }
+            })?;
+            Ok(())
         })?;
-        Ok(())
-    })?;
         linker.allow_shadowing(false);
     }
-    let mut state = linker.instance("watane:host/state@0.1.0")?;
-    state.func_wrap(
-        "get",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().frame().invocation.storage()?;
-            Ok((ctx.data_mut().frame_mut().state.get(&key)?,))
-        },
-    )?;
-    state.func_wrap(
-        "put",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
-            ctx.data().frame().invocation.storage()?;
-            ctx.data_mut().frame_mut().state.put(key, value)?;
-            Ok(())
-        },
-    )?;
-    state.func_wrap(
-        "delete",
-        |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().frame().invocation.storage()?;
-            ctx.data_mut().frame_mut().state.delete(key);
-            Ok(())
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "who",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((preview_caller(ctx.data()).map_or_else(
-                || ctx.data().frame().caller.clone(),
-                |fixture| format!("mod:{}", fixture.caller),
-            ),))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "identity",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((preview_caller(ctx.data()).map_or_else(
-                || ctx.data().frame().identity.clone(),
-                |fixture| format!("local/{}", fixture.caller),
-            ),))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "connection",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((
-                if matches!(
-                    ctx.data().frame().who,
-                    super::call::Who::Caller(crate::Caller::Page)
-                ) {
-                    ctx.data().frame().invocation.chain.connection.clone()
-                } else {
-                    None
-                },
-            ))
-        },
-    )?;
-    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
-        "request-scope",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
-    )?;
     let ty = component.component_type();
     // WIT `use refusal.{code}` materializes a type-only component import.
     // It has no host-callable functions, but the linker still needs its name.
     linker.instance("watane:host/refusal@0.2.0")?;
     let v2 = async_model;
-    for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
+    for env_import in ["watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("env is not an interface".into()).into());
@@ -542,12 +479,8 @@ pub(super) fn linker(
                     env_import.ends_with("@0.2.0"),
                     move |ctx, ty, values, results| {
                         let inv = ctx.data().frame().invocation.clone();
-                        let catalog = inv
-                            .chain
-                            .host
-                            .catalog
-                            .lock()
-                            .expect("catalog lock poisoned");
+                        let host = inv.chain.host()?;
+                        let catalog = host.catalog.lock().expect("catalog lock poisoned");
                         let prefix = catalog
                             .mods
                             .iter()
@@ -581,7 +514,7 @@ pub(super) fn linker(
                                 {
                                     fake.clone()
                                 } else {
-                                    serde_json::json!(inv.chain.host.env_value(name))
+                                    serde_json::json!(inv.chain.host()?.env_value(name))
                                 }
                             }
                             "names" => {
@@ -608,7 +541,7 @@ pub(super) fn linker(
                                     names.dedup();
                                     serde_json::json!(names)
                                 } else {
-                                    serde_json::json!(inv.chain.host.env_names(&prefix))
+                                    serde_json::json!(inv.chain.host()?.env_names(&prefix))
                                 }
                             }
                             _ => return Err(CallError::internal("unknown env function").into()),
@@ -626,14 +559,8 @@ pub(super) fn linker(
             }
         }
     }
-    if !async_model {
-        link_agent(&mut linker, engine, component)?;
-    }
     link_agent_v2(&mut linker, engine, component)?;
-    for followed_read_import in [
-        "watane:host/followed-read@0.1.0",
-        "watane:host/followed-read@0.2.0",
-    ] {
+    for followed_read_import in ["watane:host/followed-read@0.2.0"] {
         if let Some(import) = ty.get_import(engine, followed_read_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-read is not an interface".into()).into());
@@ -669,10 +596,10 @@ pub(super) fn linker(
                                 .and_then(|functions| functions.get("get"))
                                 .cloned()
                                 .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
-                        } else if inv.chain.host.is_preview() {
+                        } else if inv.chain.host()?.is_preview() {
                             let rows = inv
                                 .chain
-                                .host
+                                .host()?
                                 .followed_read_fixture
                                 .lock()
                                 .expect("followed read fixture lock poisoned")
@@ -680,7 +607,7 @@ pub(super) fn linker(
                                 .unwrap_or_default();
                             crate::followed_read::fixture_get(&rows, key, path)
                         } else if let crate::Mode::Home { app: Some(app) } =
-                            &inv.chain.host.home.mode
+                            &inv.chain.host()?.home.mode
                         {
                             match app.followed_read() {
                                 Some(source) => match source.list() {
@@ -691,7 +618,7 @@ pub(super) fn linker(
                                             std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
                                             #[cfg(all(watane_dev_profile, debug_assertions))]
                                             inv.chain
-                                                .host
+                                                .host()?
                                                 .followed_read_net
                                                 .lock()
                                                 .expect("followed read net lock poisoned")
@@ -718,10 +645,7 @@ pub(super) fn linker(
             }
         }
     }
-    for followed_keys_import in [
-        "watane:host/followed-keys@0.1.0",
-        "watane:host/followed-keys@0.2.0",
-    ] {
+    for followed_keys_import in ["watane:host/followed-keys@0.2.0"] {
         if let Some(import) = ty.get_import(engine, followed_keys_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-keys is not an interface".into()).into());
@@ -744,10 +668,10 @@ pub(super) fn linker(
                                 .and_then(|functions| functions.get("list"))
                                 .cloned()
                                 .unwrap_or_else(|| serde_json::json!({"ok": []}))
-                        } else if inv.chain.host.is_preview() {
+                        } else if inv.chain.host()?.is_preview() {
                             let keys = inv
                                 .chain
-                                .host
+                                .host()?
                                 .followed_keys_fixture
                                 .lock()
                                 .expect("followed keys fixture lock poisoned")
@@ -755,7 +679,7 @@ pub(super) fn linker(
                                 .unwrap_or_default();
                             serde_json::json!({"ok": keys})
                         } else if let crate::Mode::Home { app: Some(app) } =
-                            &inv.chain.host.home.mode
+                            &inv.chain.host()?.home.mode
                         {
                             match app.followed_keys() {
                                 Some(source) => match source.list() {
@@ -781,7 +705,7 @@ pub(super) fn linker(
     }
     link_identity_sign(&mut linker, engine, &ty)?;
     link_picked_folder(&mut linker, engine, &ty)?;
-    for manage_name in [crate::manage::MANAGE, "watane:host/manage@0.2.0"] {
+    for manage_name in ["watane:host/manage@0.2.0"] {
         if m.world().manage
             && let Some(import) = ty.get_import(engine, manage_name)
         {
@@ -942,12 +866,12 @@ pub(super) fn linker(
                                             )?;
                                         }
                                         Err(error) => {
+                                            refusal.reject(error.clone());
                                             accessor.with(|mut store| {
                                                 super::call::abort_refused_frame(
                                                     store.data_mut().frame_mut(),
                                                 )
                                             });
-                                            refusal.reject(error.clone());
                                             results[0] = refused_result(&result_type, &error)?;
                                         }
                                     }
@@ -995,8 +919,8 @@ pub(super) fn linker(
                                         )?;
                                     }
                                     Err(error) => {
-                                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                                         refusal.reject(error.clone());
+                                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
                                         results[0] = refused_result(&result_type, &error)?;
                                     }
                                 }
@@ -1058,7 +982,8 @@ pub(super) fn linker(
                             .map_err(CallError::internal)?
                             .len();
                     let data = ctx.data_mut();
-                    let limits = &data.frame().invocation.chain.host.limits;
+                    let host = data.frame().invocation.chain.host()?;
+                    let limits = &host.limits;
                     if data.frame().outbox.len() >= limits.outbox_events
                         || data.frame().outbox_bytes.saturating_add(entry_bytes)
                             > limits.outbox_bytes
@@ -1281,7 +1206,7 @@ pub(super) fn linker(
                                         });
                                         return answer_or_park(faked, Arc::clone(&refusal)).await;
                                     }
-                                    let host = Arc::clone(&inv.chain.host);
+                                    let host = inv.chain.host()?;
                                     let cancel = Arc::new(crate::CallInterrupt::new());
                                     parent_cancel.add_child(&cancel);
                                     let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
@@ -1737,12 +1662,8 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
     let inv = &frame.invocation;
     match (&frame.who, &inv.via) {
         (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
-            let catalog = inv
-                .chain
-                .host
-                .catalog
-                .lock()
-                .expect("catalog lock poisoned");
+            let host = inv.chain.host().ok()?;
+            let catalog = host.catalog.lock().expect("catalog lock poisoned");
             if inv.fence_catalog(&catalog).is_err() {
                 return None;
             }
@@ -1764,7 +1685,7 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
                         m,
                         interface,
                         &inv.identity,
-                        inv.chain.host.is_preview(),
+                        inv.chain.host().ok()?.is_preview(),
                     ) {
                         let key = format!(
                             "{}:{}/{}",
@@ -1790,7 +1711,8 @@ fn preview_caller(ctx: &Ctx) -> Option<crate::preview_caller::PreviewCaller> {
     frame
         .invocation
         .chain
-        .host
+        .host()
+        .ok()?
         .preview_caller(&frame.invocation.local)
 }
 
@@ -1878,7 +1800,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let generation = if inv.chain.fakes.is_some() {
             1
         } else {
-            inv.chain.host.generation
+            inv.chain.host()?.generation
         };
         write_json_result(&ty, results, &serde_json::json!({"ok": generation}))
     })?;
@@ -1902,8 +1824,8 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             Ok((match answer {
                 Ok(()) => Ok(()),
                 Err(error) => {
-                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
                     cx.data().frame().refusal.reject(error.clone());
+                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
                     Err(StatePutError::Refused(error.code.into()))
                 }
             },))
@@ -2213,7 +2135,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = match frame
             .invocation
             .chain
-            .host
+            .host()?
             .reader_streams
             .open(&frame.invocation.identity, key)
         {
@@ -2230,7 +2152,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = match frame
             .invocation
             .chain
-            .host
+            .host()?
             .reader_streams
             .close(&frame.invocation.identity, key)
         {
@@ -2258,7 +2180,9 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 Some("harness")
             } else if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
                 inv.chain.connection.as_deref().filter(|connection| {
-                    inv.chain.host.page_connection_live(connection, &inv.local)
+                    inv.chain
+                        .host()
+                        .is_ok_and(|host| host.page_connection_live(connection, &inv.local))
                 })
             } else {
                 None
@@ -2268,7 +2192,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             };
             let answer = inv
                 .chain
-                .host
+                .host()?
                 .reader_streams
                 .attach(&inv.identity, key, connection);
             match answer {
@@ -2276,7 +2200,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     let stream =
                         StreamReader::new(&mut cx, source)?.try_into_stream_any(&mut cx)?;
                     if harness {
-                        inv.chain.host.reader_streams.finish_harness(
+                        inv.chain.host()?.reader_streams.finish_harness(
                             &inv.identity,
                             key,
                             generation,
@@ -2300,7 +2224,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         Box::pin(async move {
             let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
                 let frame = store.data_mut().frame_mut();
-                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                (frame.ensure_active(), frame.invocation.chain.host(),
                  frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
                  frame.invocation.chain.fakes.as_ref()
                     .and_then(|fakes| fakes.get("watane:host/reader-stream"))
@@ -2309,6 +2233,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             if let Err(error) = active {
                 return Ok((Err(ReaderWriteError::Refused(error.code.into())),));
             }
+            let host = host?;
             if let Some(fake) = fake {
                 return Ok((fake_reader_write(&fake)?,));
             }
@@ -2327,7 +2252,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         Box::pin(async move {
             let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
                 let frame = store.data_mut().frame_mut();
-                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                (frame.ensure_active(), frame.invocation.chain.host(),
                  frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
                  frame.invocation.chain.fakes.as_ref()
                     .and_then(|fakes| fakes.get("watane:host/reader-stream"))
@@ -2337,6 +2262,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 return write_json_result(&ty, results,
                     &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
             }
+            let host = host?;
             let (key, reader) = parsed?;
             if let Some(fake) = fake {
                 return write_json_result(&ty, results, &fake);
@@ -2354,119 +2280,6 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     })?;
     Ok(())
 }
-/// The WIT `stream-error` (19.1), for the typed `streams.push`.
-#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
-#[component(enum)]
-#[repr(u8)]
-enum PushError {
-    #[component(name = "not-yours")]
-    NotYours,
-    #[component(name = "unknown-stream")]
-    UnknownStream,
-    #[component(name = "full")]
-    Full,
-    #[component(name = "too-large")]
-    TooLarge,
-}
-
-/// `streams` and `timers` (19.2, 19.6) and the stubs of the interfaces that A2 to A4 build.
-fn link_agent(
-    linker: &mut Linker<Ctx>,
-    engine: &Engine,
-    component: &Component,
-) -> wasmtime::Result<()> {
-    let ty = component.component_type();
-    for name in AGENT_IMPORTS {
-        let Some(import) = ty.get_import(engine, name) else {
-            continue;
-        };
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal(format!("{name} is not an interface")).into());
-        };
-        let short = name
-            .trim_start_matches("watane:host/")
-            .trim_end_matches("@0.1.0")
-            .to_owned();
-        let mut interface = linker.instance(name)?;
-        if short == "streams" {
-            // A typed function avoids lifting a 4 MiB `list<u8>` into one `Val` per byte.
-            interface.func_wrap(
-                "push",
-                |ctx: wasmtime::StoreContextMut<'_, Ctx>, (id, body): (String, Vec<u8>)| {
-                    let invocation = ctx.data().frame().invocation.clone();
-                    Ok((match crate::agent::push(&invocation, &id, body) {
-                        Ok(()) => Ok(()),
-                        Err(crate::agent::streams::StreamError::NotYours) => {
-                            Err(PushError::NotYours)
-                        }
-                        Err(crate::agent::streams::StreamError::UnknownStream) => {
-                            Err(PushError::UnknownStream)
-                        }
-                        Err(crate::agent::streams::StreamError::Full) => Err(PushError::Full),
-                        Err(crate::agent::streams::StreamError::TooLarge) => {
-                            Err(PushError::TooLarge)
-                        }
-                    },))
-                },
-            )?;
-        }
-        for (function, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_))
-                || (short == "streams" && function == "push")
-            {
-                continue;
-            }
-            let (short, function_name) = (short.clone(), function.to_owned());
-            interface.func_new(function, move |ctx, ty, values, results| {
-                let invocation = ctx.data().frame().invocation.clone();
-                let value = match short.as_str() {
-                    "streams" | "timers" | "claude-session" | "agent-tools" | "https-stream"
-                    | "agent-access" => {
-                        let who = ctx.data().frame().who.clone();
-                        crate::agent::call(&invocation, &who, &short, &function_name, values)?
-                    }
-                    "host-info" => {
-                        // The harness fake returns 1 (19.1).
-                        let host = &invocation.chain.host;
-                        serde_json::json!(if invocation.chain.fakes.is_some() {
-                            1
-                        } else {
-                            host.generation
-                        })
-                    }
-                    "claude-code" | "claude-code-shell" => {
-                        let grant = if short == "claude-code" {
-                            watane_pkg::Grant::ClaudeCode
-                        } else {
-                            watane_pkg::Grant::ClaudeCodeShell
-                        };
-                        invocation.granted(&grant, &short)?;
-                        let who = ctx.data().frame().who.clone();
-                        crate::agent::call(&invocation, &who, &short, &function_name, values)?
-                    }
-                    other => {
-                        // An interface with no function of the host: a clear error at the call.
-                        return Err(CallError::internal(format!(
-                            "watane:host/{other}.{function_name} is not available in this host yet"
-                        ))
-                        .into());
-                    }
-                };
-                for (ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&ty, &value, "$").map_err(|error| {
-                        CallError::new(
-                            crate::CallCode::Trap,
-                            format!("watane:host/{short}.{function_name}: {error}"),
-                        )
-                    })?;
-                }
-                Ok(())
-            })?;
-        }
-    }
-    Ok(())
-}
-
 /// The first 0.2.0 agent resource: a Claude session keeps its host-side state
 /// across the instance's calls, and its source is read as component handles.
 fn link_agent_v2(
@@ -2501,7 +2314,7 @@ fn link_agent_v2(
                 "session",
                 ResourceType::host::<SessionMarker>(),
                 |ctx, rep| {
-                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    let host = ctx.data().frame().invocation.chain.host()?;
                     if let Some(bridge) = host.v2_sessions.get(rep) {
                         host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
                         host.v2_sessions.remove(rep);
@@ -2515,7 +2328,7 @@ fn link_agent_v2(
                 "toolset",
                 ResourceType::host::<ToolsetMarker>(),
                 |ctx, rep| {
-                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    let host = ctx.data().frame().invocation.chain.host()?;
                     if let Some(bridge) = host.v2_toolsets.remove(rep) {
                         host.close_handle(&bridge.id);
                     }
@@ -2600,16 +2413,20 @@ fn link_agent_v2(
                                         shell,
                                     } => (id, launch, shell),
                                 };
-                            let rep = inv.chain.host.v2_sessions.next();
+                            let rep = inv.chain.host()?.v2_sessions.next();
                             let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
                                 rep,
                                 id.clone(),
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            inv.chain
-                                .host
-                                .apply_claude_v2(&inv, id.clone(), launch, shell, bridge);
+                            inv.chain.host()?.apply_claude_v2(
+                                &inv,
+                                id.clone(),
+                                launch,
+                                shell,
+                                bridge,
+                            );
                             inv.chain.immediate(super::call::Immediate::Session {
                                 rep,
                                 id: id.clone(),
@@ -2618,7 +2435,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     id: id.clone(),
                                     session_rep: Some(rep),
                                 },
@@ -2628,7 +2445,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::SessionFuture {
                                     rx: session_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     rep,
                                     delivered: false,
                                 },
@@ -2668,7 +2485,7 @@ fn link_agent_v2(
                                             return Ok(());
                                         }
                                         let inv = frame.invocation.clone();
-                                        let bridge = match inv.chain.host.v2_sessions.get_owned(
+                                        let bridge = match inv.chain.host()?.v2_sessions.get_owned(
                                             rep,
                                             &inv.me(),
                                             &inv.origin,
@@ -2716,7 +2533,7 @@ fn link_agent_v2(
                             };
                             let rep = resource.try_into_resource::<SessionMarker>(&mut ctx)?.rep();
                             ctx.data().frame().ensure_active()?;
-                            let bridge = match inv.chain.host.v2_sessions.get_owned(
+                            let bridge = match inv.chain.host()?.v2_sessions.get_owned(
                                 rep,
                                 &inv.me(),
                                 &inv.origin,
@@ -2773,7 +2590,7 @@ fn link_agent_v2(
                                 return write_json_result(&ty, results, &answer);
                             };
                             let id = id.to_owned();
-                            let bridge = inv.chain.host.v2_toolsets.insert(
+                            let bridge = inv.chain.host()?.v2_toolsets.insert(
                                 id.clone(),
                                 inv.me(),
                                 inv.origin.clone(),
@@ -2784,7 +2601,7 @@ fn link_agent_v2(
                             });
                             let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
                             let (future_tx, future_rx) = tokio::sync::oneshot::channel();
-                            let host = Arc::clone(&inv.chain.host);
+                            let host = inv.chain.host()?;
                             let origin = inv.origin.clone();
                             let watch_id = id.clone();
                             let rep = bridge.rep;
@@ -2844,7 +2661,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     id: id.clone(),
                                     session_rep: None,
                                 },
@@ -2854,7 +2671,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ToolsetFuture {
                                     rx: future_rx,
-                                    host: Arc::clone(&inv.chain.host),
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     rep: bridge.rep,
                                     delivered: false,
                                 },
@@ -2896,7 +2713,7 @@ fn link_agent_v2(
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
                                         }
                                         let inv = frame.invocation.clone();
-                                        let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                                        let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         };
                                         if bridge.owner != inv.me() || bridge.origin != inv.origin {
@@ -2906,17 +2723,16 @@ fn link_agent_v2(
                                             (values.get(1), values.get(2), values.get(3)) else {
                                             return Err(CallError::internal("toolset.call arguments").into());
                                         };
-                                        Ok(Ok((Arc::clone(&inv.chain.host), bridge, tool.clone(), args.clone())))
+                                        Ok(Ok((inv.chain.host()?, bridge, tool.clone(), args.clone())))
                                     })?;
                                     let (host, bridge, tool, args) = match lookup {
                                         Ok(ready) => ready,
                                         Err(answer) => return accessor.with(|_store| write_json_result(&ty, results, &answer)),
                                     };
-                                    let answer = if bridge
+                                    let prior = bridge
                                         .calls
-                                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                        >= 32
-                                    {
+                                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                                    let answer = if prior >= 32 {
                                         bridge
                                             .calls
                                             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
@@ -2924,8 +2740,8 @@ fn link_agent_v2(
                                             let error = CallError::new(crate::CallCode::Limit(crate::Limit::ToolCalls), "toolset.call exceeds the 32-call limit");
                                             let frame = store.data_mut().frame_mut();
                                             let refusal = Arc::clone(&frame.refusal);
-                                            super::call::abort_refused_frame(frame);
                                             refusal.reject(error.clone());
+                                            super::call::abort_refused_frame(frame);
                                             for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
                                                 *slot = refused_result(&result_ty, &error)?;
                                             }
@@ -2966,7 +2782,7 @@ fn link_agent_v2(
                             };
                             let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
                             ctx.data().frame().ensure_active()?;
-                            let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                            let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
                                 return write_json_result(
                                     &ty,
                                     results,
@@ -3016,19 +2832,23 @@ fn link_agent_v2(
                                     }
                                     let who = frame.who.clone();
                                     let answer =
-                                        crate::agent::access::ask(&inv, &who, values, true)?;
+                                        crate::agent::access::ask(&inv, &who, values)?;
                                     let Some(id) =
                                         answer.get("ok").and_then(serde_json::Value::as_str)
                                     else {
                                         return write_json_result(&ty, results, &answer);
                                     };
                                     let id = id.to_owned();
-                                    let host = Arc::clone(&inv.chain.host);
+                                    let host = inv.chain.host()?;
                                     let rx = host.take_access_v2(&id).ok_or_else(||
                                         CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(
                                         &mut store,
-                                        v2::AccessStream { rx, host, id },
+                                        v2::AccessStream {
+                                            rx,
+                                            host: Arc::downgrade(&host),
+                                            id,
+                                        },
                                     )?
                                     .try_into_stream_any(&mut store)?;
                                     results[0] =
@@ -3175,10 +2995,7 @@ fn link_identity_sign(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for identity_sign_import in [
-        "watane:host/identity-sign@0.1.0",
-        "watane:host/identity-sign@0.2.0",
-    ] {
+    for identity_sign_import in ["watane:host/identity-sign@0.2.0"] {
         let Some(import) = ty.get_import(engine, identity_sign_import) else {
             continue;
         };
@@ -3303,7 +3120,7 @@ fn identity_sign(
     } else {
         (String::new(), Vec::new())
     };
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     let ask = || crate::IdentitySignAsk {
         asker: inv.identity.clone(),
         name: inv.local.to_string(),
@@ -3349,7 +3166,7 @@ fn identity_sign(
         );
     }
     let still_granted = {
-        let host = Arc::clone(host);
+        let host = Arc::clone(&host);
         let local = inv.local.clone();
         let identity = inv.identity.clone();
         Arc::new(move || {
@@ -3383,10 +3200,7 @@ fn link_picked_folder(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for folder_import in [
-        "watane:host/picked-folder@0.1.0",
-        "watane:host/picked-folder@0.2.0",
-    ] {
+    for folder_import in ["watane:host/picked-folder@0.2.0"] {
         let Some(import) = ty.get_import(engine, folder_import) else {
             continue;
         };
@@ -3425,7 +3239,7 @@ fn link_picked_folder(
                     } else {
                         let binding = inv
                             .chain
-                            .host
+                            .host()?
                             .catalog
                             .lock()
                             .expect("catalog lock poisoned")
@@ -3436,10 +3250,11 @@ fn link_picked_folder(
                             .ok_or_else(|| {
                                 HostError::Internal("granted folder has no binding".into())
                             })?;
-                        let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
-                            .map_err(|e| {
-                            HostError::Internal(format!("folder parent: {e:?}"))
-                        })?;
+                        let store =
+                            crate::picked_folder::FolderStore::new(inv.chain.host()?.home())
+                                .map_err(|e| {
+                                    HostError::Internal(format!("folder parent: {e:?}"))
+                                })?;
                         let root = store.root(&binding);
                         let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
                         let string =

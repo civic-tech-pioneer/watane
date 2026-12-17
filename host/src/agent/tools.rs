@@ -2,7 +2,7 @@
 //! tokens and the jobs that run a tool; the pure rules for the consents' function lists.
 
 use super::consent::{self, Asked};
-use super::streams::{Hub, MAX_ITEM, MAX_OPEN, StreamError};
+use super::streams::Hub;
 use super::{Effect, ModRef, live_mod};
 use crate::runtime::call::Invocation;
 use crate::tools::Tool;
@@ -10,7 +10,6 @@ use crate::{CallError, Consent, ConsentRequest, Handle, Host, LocalName, Mode};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
 use wasmtime::component::Val;
 
 /// Live handles per (origin client, opening mod) (19.5, Limits).
@@ -64,15 +63,6 @@ pub(crate) enum Denied {
     /// The tool is not in the handle's tools now, or its mod is not the install it resolved to.
     UnknownTool,
 }
-impl Denied {
-    /// The `code` of a job's `err` item.
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            Self::Gone => "gone",
-            Self::UnknownTool => "unknown-tool",
-        }
-    }
-}
 /// What an agent's call of a tool decided at the lookup (19.5): the handle by its caller name,
 /// the tool by its name, and the install of the tool's mod that the lookup resolved to.
 #[derive(Clone, Debug)]
@@ -117,8 +107,6 @@ struct Entry {
     )]
     token: String,
     token_id: crate::TokenId,
-    /// Live jobs: key to stream id.
-    jobs: HashMap<String, String>,
 }
 
 /// The live handles of a host, by handle (19.5).
@@ -160,17 +148,6 @@ impl Handles {
     }
     fn live(&self, id: &str) -> bool {
         self.lock().contains_key(id)
-    }
-    fn job(&self, id: &str, key: &str) -> Option<String> {
-        self.lock().get(id).and_then(|e| e.jobs.get(key).cloned())
-    }
-    /// The job of `key` is over, if it is still the one with this stream.
-    fn job_done(&self, id: &str, key: &str, stream: &str) {
-        if let Some(e) = self.lock().get_mut(id)
-            && e.jobs.get(key).is_some_and(|s| s == stream)
-        {
-            e.jobs.remove(key);
-        }
     }
     fn set_wait(&self, id: &str, wait: Wait) {
         if let Some(e) = self.lock().get_mut(id) {
@@ -246,8 +223,8 @@ fn text(args: &[Val], i: usize, what: &str) -> Result<String, CallError> {
     }
 }
 
-/// `agent-tools` at the call (19.5, 19.6): `open` and `call` are requests, `describe` a read,
-/// `close` acts at once.
+/// `agent-tools` at the call (19.5, 19.6): `open` is a request, `describe` a read, `close`
+/// acts at once. A 0.2.0 `call` goes through `direct_call`.
 pub(crate) fn call(inv: &Invocation, function: &str, args: &[Val]) -> Result<Value, CallError> {
     call_with_mode(inv, function, args, false)
 }
@@ -260,7 +237,7 @@ fn call_with_mode(
     args: &[Val],
     direct_open: bool,
 ) -> Result<Value, CallError> {
-    let host = &inv.chain.host;
+    let host = inv.chain.host()?;
     let me = inv.me();
     match function {
         "open" => {
@@ -316,7 +293,7 @@ fn call_with_mode(
             }
             // At most 32 live handles per (origin client, opening mod), counting those that
             // chains in flight have queued (19.5, Limits).
-            let gate = inv.gate();
+            let gate = inv.gate(&host);
             let mut log = inv.log();
             let mut queued = host.handles.count(&me, &inv.origin);
             let mut count = |e: &Effect| {
@@ -347,7 +324,7 @@ fn call_with_mode(
         }
         "describe" => {
             let handle = text(args, 0, function)?;
-            let toolsets = match usable(host, &handle, &me, &inv.origin) {
+            let toolsets = match usable(&host, &handle, &me, &inv.origin) {
                 Ok(t) => t,
                 Err(e) => return Ok(e),
             };
@@ -362,59 +339,6 @@ fn call_with_mode(
                     "idempotent": idempotent,
                 })
             }).collect::<Vec<_>>()}))
-        }
-        "call" => {
-            let (handle, key, tool, input) = (
-                text(args, 0, function)?,
-                text(args, 1, function)?,
-                text(args, 2, function)?,
-                text(args, 3, function)?,
-            );
-            let toolsets = match usable(host, &handle, &me, &inv.origin) {
-                Ok(t) => t,
-                Err(e) => return Ok(e),
-            };
-            let Some(found) = host.handle_tools(&toolsets, &inv.origin).remove(&tool) else {
-                return Ok(err("unknown-tool"));
-            };
-            // The gate holds the chains still: a key lives once, also across chains in flight.
-            let gate = inv.gate();
-            let mut log = inv.log();
-            let mut same = host.handles.job(&handle, &key);
-            let mut queued = |e: &Effect| {
-                if let Effect::AgentCall {
-                    handle: h,
-                    key: k,
-                    id,
-                    ..
-                } = e
-                    && *h == handle
-                    && *k == key
-                {
-                    same.get_or_insert_with(|| id.clone());
-                }
-            };
-            gate.each(&mut queued);
-            log.iter().for_each(&mut queued);
-            if let Some(id) = same {
-                return Ok(json!({"ok": id}));
-            }
-            let id = super::streams::random_id();
-            log.push(Effect::AgentCall {
-                handle,
-                key,
-                id: id.clone(),
-                local: found.local,
-                function: found.function,
-                tool,
-                tool_install: found.install,
-                args: input,
-                owner: me,
-                owner_gen: inv.package_of(&inv.local),
-                origin: inv.origin.clone(),
-                origin_gen: inv.origin_gen,
-            });
-            Ok(json!({"ok": id}))
         }
         "close" => {
             let handle = text(args, 0, function)?;
@@ -503,7 +427,7 @@ pub(crate) fn direct_call(
                 crate::CallCode::Limit(crate::Limit::CallBuffer) => "limit-call-buffer",
                 crate::CallCode::Limit(crate::Limit::ToolCalls) => "limit-tool-calls",
             };
-            json!({"err": {"refused": code}, "message": error.message})
+            json!({"err": {"refused": code}})
         }
     }
 }
@@ -579,7 +503,7 @@ impl Host {
         Some(self.handle_tools(&toolsets, &origin))
     }
 
-    /// Closes a handle (19.5): its token ends, its live jobs' streams end `gone`.
+    /// Closes a handle (19.5): its token ends.
     pub(crate) fn close_handle(&self, id: &str) {
         if let Some(entry) = self.handles.take(id) {
             self.ended_handle(&entry);
@@ -587,8 +511,6 @@ impl Host {
     }
     fn ended_handle(&self, entry: &Entry) {
         self.end_token(&entry.token_id);
-        let streams: Vec<String> = entry.jobs.values().cloned().collect();
-        self.hub.end_gone(&streams);
     }
     /// A consent was withdrawn: the handles of that origin client that hold the toolset close (19.7).
     pub(crate) fn close_handles_of_toolset(&self, origin: &str, toolset: &str) {
@@ -691,7 +613,6 @@ impl Host {
                 pending_history: Vec::new(),
                 token: token.as_str().to_owned(),
                 token_id: token.id(),
-                jobs: HashMap::new(),
             },
         );
         // The checks of the call are made again where the effect lands (19.6, At apply).
@@ -761,18 +682,17 @@ impl Host {
         }
     }
 
-    /// The consent of a handle was refused: its token and jobs end, the first use reports why.
+    /// The consent of a handle was refused: its token ends, the first use reports why.
     fn refuse_handle(&self, id: &str, what: &str) {
         let taken = {
             let mut live = self.handles.lock();
             live.get_mut(id).map(|e| {
                 e.wait = Wait::Refused(what.to_owned());
-                (e.token_id.clone(), std::mem::take(&mut e.jobs))
+                e.token_id.clone()
             })
         };
-        if let Some((token_id, jobs)) = taken {
+        if let Some(token_id) = taken {
             self.end_token(&token_id);
-            self.hub.end_gone(&jobs.into_values().collect::<Vec<_>>());
         }
     }
 
@@ -813,81 +733,6 @@ impl Host {
                 })
             });
         needs_consent(stored.as_deref(), &current)
-    }
-
-    /// Applies a `call` of a committed chain (19.5, Job): the stream, and the thread that runs the
-    /// tool as a top-level call of its own.
-    #[expect(clippy::too_many_arguments, reason = "the fields of one effect")]
-    pub(crate) fn agent_call(
-        &self,
-        handle: String,
-        key: String,
-        id: String,
-        tool: ToolRun,
-        input: String,
-        owner: ModRef,
-        origin: (String, Option<u64>),
-        valid: bool,
-    ) {
-        let hooked = {
-            let (handles, handle, key, id) = (
-                Arc::clone(&self.handles),
-                handle.clone(),
-                key.clone(),
-                id.clone(),
-            );
-            Box::new(move || handles.job_done(&handle, &key, &id))
-        };
-        self.hub
-            .open_host(id.clone(), owner.clone(), origin.clone(), hooked);
-        let name = {
-            let live = self.handles.lock();
-            live.get(&handle)
-                .filter(|e| {
-                    valid
-                        && e.owner == owner
-                        && e.origin == origin.0
-                        && e.wait == Wait::Ready
-                        && !e.jobs.contains_key(&key)
-                })
-                .map(|e| e.name.clone())
-        };
-        let Some(name) = name else {
-            self.hub.end_gone(&[id]);
-            return;
-        };
-        if self.hub.open_count(&owner.identity) > MAX_OPEN {
-            self.hub
-                .finish(&id, json!({"failed": "too many streams open"}));
-            return;
-        }
-        // A withdrawal, a close or a mod's end may have taken the handle since the check above:
-        // then the job is a dependent that nothing else will end, so it ends `gone` here (19.7).
-        if let Some(e) = self.handles.lock().get_mut(&handle) {
-            e.jobs.insert(key.clone(), id.clone());
-        } else {
-            self.hub.end_gone(&[id]);
-            return;
-        }
-        let job = Job {
-            weak: Weak::<Host>::clone(&self.weak),
-            handles: Arc::clone(&self.handles),
-            hub: Arc::clone(&self.hub),
-            handle,
-            key,
-            id: id.clone(),
-            name,
-            tool,
-            input,
-        };
-        let spawned = std::thread::Builder::new()
-            .name("watane-tool".into())
-            .stack_size(16 << 20)
-            .spawn(move || job.run());
-        if spawned.is_err() {
-            self.hub
-                .finish(&id, json!({"failed": "cannot start a thread for a tool"}));
-        }
     }
 }
 
@@ -1010,95 +855,6 @@ impl Question {
     }
 }
 
-/// The thread that runs one tool and gives its result as the one item of the job's stream.
-struct Job {
-    weak: Weak<Host>,
-    handles: Arc<Handles>,
-    hub: Arc<Hub>,
-    handle: String,
-    key: String,
-    id: String,
-    /// The caller name of the handle.
-    name: String,
-    tool: ToolRun,
-    input: String,
-}
-/// The tool of a job as the call resolved it: its mod, its function `<interface>.<function>`, its
-/// name and the install of its mod.
-pub(crate) struct ToolRun {
-    pub(crate) local: LocalName,
-    pub(crate) function: String,
-    pub(crate) name: String,
-    pub(crate) install: Option<u64>,
-}
-impl Job {
-    fn run(&self) {
-        let item = match serde_json::from_str::<Value>(&self.input) {
-            Err(e) => {
-                json!({"err": {"code": "bad_request", "message": format!("arguments are not JSON: {e}")}})
-            }
-            Ok(args) => {
-                let (Some(host), Ok(handle)) = (self.weak.upgrade(), Handle::parse(&self.name))
-                else {
-                    return;
-                };
-                // The tool runs as a top-level call with its own budget, the agent as caller and
-                // the handle's origin client as origin client; the host decides again whether it
-                // may run just before it starts (19.5, Authority at the run).
-                let run = AgentRun {
-                    handle: self.name.clone(),
-                    tool: self.tool.name.clone(),
-                    install: self.tool.install,
-                };
-                let result = crate::runtime::call::run_agent(
-                    &host,
-                    &run,
-                    handle,
-                    &self.tool.local,
-                    &self.tool.function,
-                    args,
-                );
-                match result {
-                    Ok(value) => json!({"ok": value}),
-                    // The handle, its opener or its origin client went before the tool could run:
-                    // the job's stream ends `gone`, as a live job's does (19.5, 19.7), no item.
-                    Err(AgentFailure::Denied(Denied::Gone)) => {
-                        self.handles.job_done(&self.handle, &self.key, &self.id);
-                        self.hub.end_gone(std::slice::from_ref(&self.id));
-                        return;
-                    }
-                    Err(AgentFailure::Denied(d)) => {
-                        json!({"err": {"code": d.code(), "message": "the tool may not run now"}})
-                    }
-                    Err(AgentFailure::Call(e)) => {
-                        let code = serde_json::to_value(&e)
-                            .ok()
-                            .and_then(|v| v["code"].as_str().map(str::to_owned))
-                            .unwrap_or_else(|| "internal".into());
-                        json!({"err": {"code": code, "message": e.message}})
-                    }
-                }
-            }
-        };
-        let mut body = item.to_string().into_bytes();
-        if body.len() > MAX_ITEM {
-            body = json!({"err": {"code": "too_large", "message": "the result is over 4 MiB"}})
-                .to_string()
-                .into_bytes();
-        }
-        // The key is free once the result is there: the same key then starts a new job.
-        self.handles.job_done(&self.handle, &self.key, &self.id);
-        loop {
-            match self.hub.host_push(&self.id, &body) {
-                Err(StreamError::Full) => std::thread::sleep(Duration::from_millis(10)),
-                Ok(()) => break,
-                Err(_) => return,
-            }
-        }
-        self.hub.finish(&self.id, json!("closed"));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1129,7 +885,6 @@ mod tests {
                 pending_history: Vec::new(),
                 token: token.as_str().into(),
                 token_id: token.id(),
-                jobs: HashMap::new(),
             },
         );
         host.handles
@@ -1141,6 +896,116 @@ mod tests {
         let (readiness, history) = host.handle_readiness_with_history("handle-1", "other-origin");
         assert!(matches!(readiness, Readiness::Gone));
         assert!(history.is_empty());
+    }
+
+    // S574 F1.4: the checks of the removed 0.1.0 `agent-tools.call`, as the 0.2.0
+    // `toolset.call` makes them in `direct_call`: the handle is the caller's and its origin
+    // client's, its consent is ready, and the tool is in the handle's tools now.
+    #[test]
+    fn s574_direct_call_checks_handle_consent_and_tool() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let token = host.issue_agent_token("h1").unwrap();
+        let owner = ModRef {
+            local: LocalName::parse("provider").unwrap(),
+            identity: "owner".into(),
+        };
+        host.handles.lock().insert(
+            "handle-1".into(),
+            Entry {
+                name: "h1".into(),
+                owner: owner.clone(),
+                owner_gen: None,
+                origin: "origin".into(),
+                origin_gen: None,
+                toolsets: vec!["u".into()],
+                wait: Wait::Ready,
+                pending_history: Vec::new(),
+                token: token.as_str().into(),
+                token_id: token.id(),
+            },
+        );
+        let other = ModRef {
+            local: LocalName::parse("other").unwrap(),
+            identity: "other".into(),
+        };
+        let call = |id: &str, owner: &ModRef, origin: &str| {
+            direct_call(&host, id, owner, origin, "no_such_tool", "{}")
+        };
+        assert_eq!(call("handle-1", &other, "origin"), err("not-yours"));
+        assert_eq!(call("handle-1", &owner, "other-origin"), err("not-yours"));
+        assert_eq!(call("handle-2", &owner, "origin"), err("not-yours"));
+        assert_eq!(call("handle-1", &owner, "origin"), err("unknown-tool"));
+        host.handles
+            .set_wait("handle-1", Wait::Pending("toolset:u".into()));
+        assert_eq!(
+            call("handle-1", &owner, "origin"),
+            err_with("consent-pending", "toolset:u")
+        );
+        host.handles
+            .set_wait("handle-1", Wait::Refused("toolset:u".into()));
+        assert_eq!(
+            call("handle-1", &owner, "origin"),
+            err_with("consent-refused", "toolset:u")
+        );
+        // A refusal is reported once and closes the handle.
+        assert_eq!(call("handle-1", &owner, "origin"), err("not-yours"));
+    }
+
+    // S574 r1 C2: a real tool the origin client consented to, in a toolset the handle does not
+    // hold, is unknown to the handle: `direct_call` refuses it before it reads the arguments.
+    #[test]
+    fn s574_direct_call_refuses_a_tool_outside_the_handles_toolsets() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(&[fixtures.join("async-provider")], 0)
+            .unwrap();
+        let origin = "local/async-provider";
+        let preview = vec!["preview".to_string()];
+        let functions = host.toolset_functions("preview");
+        let tool = functions
+            .first()
+            .expect("async-provider has a tool")
+            .clone();
+        host.catalog
+            .lock()
+            .unwrap()
+            .mods
+            .iter_mut()
+            .find(|m| m.identity == origin)
+            .unwrap()
+            .consents
+            .push(crate::Consent::Toolset {
+                toolset: "preview".into(),
+                functions,
+            });
+        // The tool is configured: through the toolset the origin consented to, it resolves.
+        assert!(host.handle_tools(&preview, origin).contains_key(&tool));
+        let token = host.issue_agent_token("h1").unwrap();
+        let owner = ModRef {
+            local: LocalName::parse("provider").unwrap(),
+            identity: "owner".into(),
+        };
+        host.handles.lock().insert(
+            "handle-1".into(),
+            Entry {
+                name: "h1".into(),
+                owner: owner.clone(),
+                owner_gen: None,
+                origin: origin.into(),
+                origin_gen: None,
+                toolsets: vec!["u".into()],
+                wait: Wait::Ready,
+                pending_history: Vec::new(),
+                token: token.as_str().into(),
+                token_id: token.id(),
+            },
+        );
+        assert_eq!(
+            direct_call(&host, "handle-1", &owner, origin, &tool, "not json"),
+            err("unknown-tool")
+        );
     }
 
     /// 19.7: a toolset asks when it is new, or when a current function is not in the stored list.

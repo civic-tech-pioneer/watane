@@ -369,10 +369,19 @@ enum Command {
     },
     Stop,
 }
-type PendingCalls =
-    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>>>;
-type PendingWireCalls =
-    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<WireReturn, CallError>>>>>;
+struct PendingReply<T> {
+    reply: tokio::sync::oneshot::Sender<Result<T, CallError>>,
+    refusal: Arc<super::Refusal>,
+}
+impl<T> PendingReply<T> {
+    fn fault(&self, store_fault: &CallError) -> CallError {
+        self.refusal
+            .current()
+            .unwrap_or_else(|| store_fault.clone())
+    }
+}
+type PendingCalls = Arc<Mutex<HashMap<u64, PendingReply<AsyncReturn>>>>;
+type PendingWireCalls = Arc<Mutex<HashMap<u64, PendingReply<WireReturn>>>>;
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
@@ -476,7 +485,7 @@ impl AsyncInstances {
         frame: CallFrame,
         commit: Commit,
     ) -> Result<WireReturn, CallError> {
-        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let host = std::sync::Weak::<Host>::clone(&frame.invocation.chain.host);
         let (reply, result) = tokio::sync::oneshot::channel();
         let sender = match self.actor_sender(engine, compiled, limits, &identity, interrupt, host) {
             Ok(sender) => sender,
@@ -636,7 +645,7 @@ impl AsyncInstances {
         commit: Commit,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>, CallError> {
         let (reply, result) = tokio::sync::oneshot::channel();
-        let host = Arc::downgrade(&frame.invocation.chain.host);
+        let host = std::sync::Weak::<Host>::clone(&frame.invocation.chain.host);
         let mut command = Command::Call {
             function,
             params,
@@ -863,6 +872,7 @@ struct Hook {
 #[derive(Clone)]
 struct FrameTracker {
     book: Arc<Mutex<FrameBook>>,
+    retire: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
 #[derive(Default)]
@@ -909,7 +919,24 @@ impl Drop for ActiveCall {
         let mut book = self.frames.book.lock().expect("frame book lock poisoned");
         book.active.remove(&self.id);
         book.parked.remove(&self.id);
+        drop(book);
+        // A group may already have finished while its return commit was active.
+        // The actor can retire that frame now, even if no new call arrives.
+        let _ = self.frames.retire.send(());
     }
+}
+
+fn retire_ready(store: &mut wasmtime::component::Access<'_, super::Ctx>, frames: &FrameTracker) {
+    let mut book = frames.book.lock().expect("frame book lock poisoned");
+    let mut finished = std::mem::take(&mut book.finished);
+    let active = book.active.clone();
+    retire_finished(
+        &mut store.data_mut().groups,
+        &mut finished,
+        &mut book.owners,
+        &active,
+    );
+    book.finished = finished;
 }
 
 fn with_call_frame<R>(
@@ -944,6 +971,8 @@ impl TaskGroupHook for Hook {
         if let Some(owner) = book.owners.get(&id).copied() {
             book.finished.push((id, owner));
         }
+        drop(book);
+        let _ = self.frames.retire.send(());
         Ok(())
     }
 }
@@ -976,8 +1005,10 @@ fn drive(
             .expect("relay lock poisoned")
             .advance_maker_epoch(&identity);
         drop(owner);
+        let (retire, mut retire_rx) = tokio::sync::mpsc::unbounded_channel();
         let frames = FrameTracker {
             book: Arc::new(Mutex::new(FrameBook::default())),
+            retire,
         };
         // Keep each reply sender outside Wasmtime's task tree. A store fault
         // drops its guest tasks, but the actor can still report the fault's
@@ -995,7 +1026,15 @@ fn drive(
         };
         let result = runtime.block_on(store.run_concurrent(async |accessor| {
             let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
-            while let Some(command) = commands.recv().await {
+            loop {
+                let command = tokio::select! {
+                    command = commands.recv() => command,
+                    _ = retire_rx.recv() => {
+                        accessor.with(|mut store| retire_ready(&mut store, &frames));
+                        continue;
+                    }
+                };
+                let Some(command) = command else { break };
                 match command {
                     Command::DropObject {
                         epoch,
@@ -1020,10 +1059,11 @@ fn drive(
                     } => {
                         let call_id = next_call;
                         next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        let refusal = Arc::clone(&frame.refusal);
                         pending_wire
                             .lock()
                             .expect("pending wire lock poisoned")
-                            .insert(call_id, reply);
+                            .insert(call_id, PendingReply { reply, refusal });
                         let pending_call = Arc::clone(&pending_wire);
                         let gate = Arc::clone(&sync_gate);
                         let frames = frames.clone();
@@ -1126,12 +1166,12 @@ fn drive(
                                 .as_ref()
                                 .err()
                                 .map(|(error, _)| error.message.clone());
-                            if let Some(reply) = pending_call
+                            if let Some(pending) = pending_call
                                 .lock()
                                 .expect("pending wire lock poisoned")
                                 .remove(&call_id)
                             {
-                                let _ = reply.send(outcome.map_err(|(error, _)| error));
+                                let _ = pending.reply.send(outcome.map_err(|(error, _)| error));
                             }
                             if trapped {
                                 return Err(wasmtime::Error::msg(
@@ -1151,10 +1191,11 @@ fn drive(
                     } => {
                         let call_id = next_call;
                         next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        let refusal = Arc::clone(&frame.refusal);
                         pending
                             .lock()
                             .expect("pending call lock poisoned")
-                            .insert(call_id, reply);
+                            .insert(call_id, PendingReply { reply, refusal });
                         let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
                         let frames = frames.clone();
@@ -1174,12 +1215,12 @@ fn drive(
                             let trap_message =
                                 outcome.as_ref().err().map(|(e, _)| e.message.clone());
                             let outcome = outcome.map_err(|(error, _)| error);
-                            if let Some(reply) = pending_call
+                            if let Some(pending) = pending_call
                                 .lock()
                                 .expect("pending call lock poisoned")
                                 .remove(&call_id)
                             {
-                                let _ = reply.send(outcome);
+                                let _ = pending.reply.send(outcome);
                             }
                             if trapped {
                                 return Err(wasmtime::Error::msg(
@@ -1253,15 +1294,17 @@ fn drive(
             }
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
-        for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
-            let _ = reply.send(Err(error.clone()));
+        for (_, pending) in pending.lock().expect("pending call lock poisoned").drain() {
+            let fault = pending.fault(&error);
+            let _ = pending.reply.send(Err(fault));
         }
-        for (_, reply) in pending_wire
+        for (_, pending) in pending_wire
             .lock()
             .expect("pending wire lock poisoned")
             .drain()
         {
-            let _ = reply.send(Err(error.clone()));
+            let fault = pending.fault(&error);
+            let _ = pending.reply.send(Err(fault));
         }
         // Hands are scoped to this store epoch, so a caller that retries after
         // the trap cannot have its new store's hands removed here.
@@ -1311,14 +1354,8 @@ async fn call_one(
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
     let func = accessor
         .with(|mut store| -> Result<_, CallError> {
-            // A finished task's frame is kept until the next call begins: its guest
-            // subtasks may outlive task.return and still need that same context.
-            let mut book = frames.book.lock().expect("frame book lock poisoned");
-            let mut finished = std::mem::take(&mut book.finished);
-            let active = book.active.clone();
-            let FrameBook { owners, .. } = &mut *book;
-            retire_finished(&mut store.data_mut().groups, &mut finished, owners, &active);
-            book.finished = finished;
+            // A finished group may have queued retirement before this call.
+            retire_ready(&mut store, &frames);
             let (_, interface) = instance
                 .get_export(&mut store, None, &function.interface)
                 .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
@@ -1651,5 +1688,36 @@ mod frame_tests {
         assert_eq!(groups.get(&1), Some(&"new frame"));
         assert_eq!(owners.get(&1), Some(&20));
         assert!(finished.is_empty());
+    }
+
+    #[test]
+    fn completed_call_wakes_actor_to_retire_finished_frame_without_next_call() {
+        let (retire, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let frames = FrameTracker {
+            book: Arc::new(Mutex::new(FrameBook {
+                active: HashSet::from([10]),
+                ..FrameBook::default()
+            })),
+            retire,
+        };
+        drop(ActiveCall::new(10, frames.clone()));
+        assert_eq!(receiver.try_recv(), Ok(()));
+        let book = frames.book.lock().unwrap();
+        assert!(!book.active.contains(&10));
+        assert!(book.finished.is_empty());
+    }
+
+    #[test]
+    fn store_fault_preserves_import_refusal_for_pending_call() {
+        let cancel = Arc::new(CallInterrupt::new());
+        let refusal = super::super::Refusal::new(cancel);
+        let (reply, _receiver) = tokio::sync::oneshot::channel::<Result<AsyncReturn, CallError>>();
+        let pending = PendingReply { reply, refusal };
+        let trap = CallError::new(CallCode::Trap, "guest trapped");
+        assert_eq!(pending.fault(&trap).code, CallCode::Trap);
+        pending
+            .refusal
+            .reject(CallError::new(CallCode::NotGranted, "env grant withdrawn"));
+        assert_eq!(pending.fault(&trap).code, CallCode::NotGranted);
     }
 }

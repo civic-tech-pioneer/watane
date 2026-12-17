@@ -15,7 +15,7 @@ None beyond those of the index and `spec/FUNCTIONAL.md`.
 
 ### 2.5 Preview (serves V3, V5)
 
-- **DEV-F-25** When the maker runs `serve`, dev must test the mod and its local providers, start the program `watane` (a host of `watane:host@0.2.0` that also serves mods of `0.1.0`) on a preview home of its own, install them there, and report the page address of each mod, the address of the toolset and its token. Traces: F-MAKE-4, F-AGENT-1, F-AGENT-2, J1.
+- **DEV-F-25** When the maker runs `serve`, dev must test the mod and its local providers, start the program `watane` (a host of `watane:host@0.2.0`) on a preview home of its own, install them there, and report the page address of each mod, the address of the toolset and its token. Traces: F-MAKE-4, F-AGENT-1, F-AGENT-2, J1.
 - **DEV-F-26** The preview must give each mod exactly the grants that the mod declares, and must hold no identity and no data of the participant. Traces: F-MAKE-4.
 - **DEV-F-27** When the maker runs `serve` while a preview of the same folder runs, dev must install the new revision in that preview and keep the data of the preview. Traces: J1.
 - **DEV-F-28** When the maker runs `serve --stop`, dev must stop the preview and delete its home. Traces: F-MAKE-4.

@@ -35,6 +35,23 @@ pub(crate) fn async_host_world(dir: &Path) -> bool {
     };
     // The WIT is not necessarily resolvable yet: check must choose which host
     // dependency to install before parsing the whole package graph.
+    let clean = clean_world(&world);
+    clean.split(';').any(|statement| {
+        statement
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| {
+                (matches!(pair[0], "import" | "use" | "export")
+                    && pair[1].starts_with("watane:workflow/"))
+                    || (matches!(pair[0], "import" | "use")
+                        && pair[1].starts_with("watane:host/")
+                        && (pair[1].ends_with("@0.2.0") || pair[1].contains("@0.2.0.")))
+            })
+    })
+}
+
+pub(crate) fn clean_world(world: &str) -> String {
     let mut clean = String::with_capacity(world.len());
     let (mut index, mut block) = (0, false);
     let bytes = world.as_bytes();
@@ -54,27 +71,11 @@ pub(crate) fn async_host_world(dir: &Path) -> bool {
             index += 1;
         }
     }
-    clean.split(';').any(|statement| {
-        statement
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .windows(2)
-            .any(|pair| {
-                (matches!(pair[0], "import" | "use" | "export")
-                    && pair[1].starts_with("watane:workflow/"))
-                    || (matches!(pair[0], "import" | "use")
-                        && pair[1].starts_with("watane:host/")
-                        && (pair[1].ends_with("@0.2.0") || pair[1].contains("@0.2.0.")))
-            })
-    })
+    clean
 }
 
-pub(crate) fn host_wit(dir: &Path) -> &'static str {
-    if async_host_world(dir) {
-        watane_host::ASYNC_HOST_WIT
-    } else {
-        watane_host::HOST_WIT
-    }
+pub(crate) fn host_wit(_dir: &Path) -> &'static str {
+    watane_host::ASYNC_HOST_WIT
 }
 
 pub const WORKFLOW_WIT: &str = include_str!("../durable/wit/workflow.wit");

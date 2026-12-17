@@ -1,4 +1,4 @@
 package mods:menu@0.1.0;
-interface menu { ask: func() -> list<string>; clicked: func(id: string); }
-interface api { items: func() -> list<string>; ping: func() -> string; click: func(id: string); }
+interface menu { use watane:host/refusal@0.2.0.{code}; ask: async func() -> result<list<string>, code>; clicked: async func(id: string) -> result<_, code>; }
+interface api { items: async func() -> list<string>; ping: async func() -> string; click: async func(id: string); }
 world shell { import menu; export api; }

@@ -1,14 +1,14 @@
 wit_bindgen::generate!({ path: "../../mods/menu/wit", world: "shell", generate_all });
 struct Guest;
 impl exports::mods::menu::api::Guest for Guest {
-    fn items() -> Vec<String> {
-        mods::menu::menu::ask()
+    async fn items() -> Vec<String> {
+        mods::menu::menu::ask().await.expect("collect")
     }
-    fn ping() -> String {
+    async fn ping() -> String {
         "pong".into()
     }
-    fn click(id: String) {
-        mods::menu::menu::clicked(&id);
+    async fn click(id: String) {
+        mods::menu::menu::clicked(id).await.expect("event delivery");
     }
 }
 export!(Guest);

@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 use watane_pkg::{Mod, ModError, Rule};
 
-const HOST: &str = "package watane:host@0.1.0;
-interface https-stream { start: func() -> u32; }";
+const HOST: &str = "package watane:host@0.2.0;
+interface accounts { start: func() -> u32; }";
 
 fn put(dir: &Path, file: &str, bytes: &str) {
     let path = dir.join(file);
@@ -26,7 +26,7 @@ fn build(extra: &str) -> tempfile::TempDir {
     put(
         dir.path(),
         "wit/world.wit",
-        "package mods:hello@0.1.0;\ninterface api { count: func() -> u32; }\nworld hello { import watane:host/https-stream@0.1.0; export api; }",
+        "package mods:hello@0.1.0;\ninterface api { count: func() -> u32; }\nworld hello { import watane:host/accounts@0.2.0; export api; }",
     );
     put(dir.path(), "wit/deps/watane-host/host.wit", HOST);
     dir

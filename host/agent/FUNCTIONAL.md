@@ -1,6 +1,6 @@
 # host agent: functional specification
 
-What the agent capability of `host` does: the agent layer apart from Claude Code: streams, requests and timers, callers and consents, HTTPS and accounts, agent tools. It offers streams, timers, consents and toolsets for mods and for the claude capability.
+What the agent capability of `host` does: the agent layer apart from Claude Code: component streams, requests and timers, callers and consents, HTTPS and accounts, agent tools. It offers timers, consents and toolsets for mods and for the claude capability.
 Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span capabilities are in
 [the index](../FUNCTIONAL.md). Fixtures are in TECHNICAL 13.1.
 
@@ -8,31 +8,25 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 | Term | Meaning here |
 |---|---|
-| stream | Numbered items from one producer to one consumer, in order, with backpressure. For a 0.2.0 mod: the component model's `stream<T>`. |
+| stream | The component model's `stream<T>`, read by its holder with backpressure. |
 | consent | A participant's answer, kept with the grants per origin client: a workspace, the account `openai`, a toolset. |
-| host request | A call whose outside effect the host applies only after the call's chain has committed durably. 0.2.0: an outside effect happens when the call makes it. |
+| host request | An outside effect happens when the call makes it. |
 
 ## 2. Requirements
 
 ### 2.1 Streams (serves V2)
 
-- **HOST-F-57** The host must number the items of each stream from 1 and deliver them to the one consumer in order, in batches of at most 256 items or 1 MiB, at least one item. Traces: F-AGENT-5, J11.
-  > For a 0.2.0 mod: there are no host streams; a stream is the component model's `stream<T>`, read by its holder, with one item in flight between mods; a producer numbers its items when a consumer replays.
-- **HOST-F-58** If a batch fails, then the host must deliver it once more with the same numbers, and must end the stream `consumer-failed` when the second delivery fails too. Traces: F-AGENT-5.
-  > For a 0.2.0 mod: a consumer that traps drops its end, and the producer's write returns `Dropped`.
-- **HOST-F-59** When a consumer answers `defer` to a batch, the host must drop that call's writes, keep the batch, deliver nothing more on the stream until the consumer calls `resume`, and then deliver the same batch with the same numbers; a deferral must not count as a failure, and a stream deferred for 5 minutes without `resume` must end `consumer-failed`; and a stream that the producer side ends while a batch is deferred must deliver the held and queued items after `resume` before `ended`, while an end `gone`, a page connection's `lagging`, the consumer's own `cancel` or `consumer-failed` must drop them and end at once. Traces: F-AGENT-5.
-  > For a 0.2.0 mod: a consumer that is not ready does not read; that is the backpressure.
-- **HOST-F-60** If a stream is full (256 items or 4 MiB in flight), then a `push` must fail `full`, and a stream that stays full for 10 s without its consumer deferring it must end `lagging`, both sides told. Traces: F-AGENT-5.
-  > For a 0.2.0 mod: an awaited write completes or returns `Dropped`; there is no in-flight limit and no lag clock.
-- **HOST-F-61** The host must refuse a `push` that would pass 128 MiB of queued items for an origin client or 512 MiB for the host with `full`, and must end the streams of a page connection that holds more than 16 MiB `lagging`. Traces: F-AGENT-5.
-  > For a 0.2.0 mod: there are no byte budgets and no aggregate replacement; each pipe and page reader holds one item.
+- **HOST-F-57** Component streams carry items in order. A page reader or pipe holds one item while awaiting its consumer (host 6.6). Numbered host batches are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-5.
+- **HOST-F-58** A consumer trap drops its stream end; the producer's write returns `Dropped`. Host batch retries are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-5.
+- **HOST-F-59** A consumer that is not ready does not read; this provides backpressure. Batch `defer` and `resume` are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-5.
+- **HOST-F-60** An awaited write completes or returns `Dropped`. The 256-item host queue and lag clock are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-5.
+- **HOST-F-61** Each pipe and page reader holds one item. Aggregate host stream byte budgets are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-5.
 - **HOST-F-62** A page must be the consumer of a stream only through the host-owned connection id of its own bidirectional `/channel`; a message cannot name another connection. The host must keep one lossless queue for each connection and end its streams `gone` when it closes. Ordinary `/call` carries no connection id. Traces: F-AGENT-5, W8.
   > For a 0.2.0 mod: A page reads a future or stream of a call through a page handle of its own connection, one read at a time; closing the connection closes its handles, and the host signals cancellation to the work that served them (host 6.6 step 7).
 
 ### 2.2 Requests and timers (serves V2, V5)
 
-- **HOST-F-63** The host must apply the requests of a call chain (a stream open, a timer, a start, a session function) and its stream pushes only after the chain's top-level call has succeeded and committed durably, and a call that fails or defers, together with every call nested in it, must send nothing to `claude`, push nothing, open no stream and leave no timer. Traces: F-AGENT-6.
-  > For a 0.2.0 mod: an outside effect happens when the call makes it. A timer must commit with the writes of the call that made it, also when a caller fails later; a call that fails drops its uncommitted writes and timers.
+- **HOST-F-63** An outside effect happens when the call makes it. A timer commits with the writes of the task that made it, also when a caller fails later; a failed task drops its uncommitted writes and timers. Deferred top-level request chains are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-6.
 - **HOST-F-64** The host must keep timers for each mod in its state: ids of at most 128 bytes, at most 256 live, delays up to 30 days; a timer must survive a restart, one due during downtime must fire soon after start, and `after` with a live id must replace it. Traces: F-AGENT-6.
   > For a 0.2.0 mod: a timer is written in the transaction of the task that made it (HOST-F-63); `timer-sink.fired` is `async`.
 - **HOST-F-73** The host must run an event delivery and a collect answer with the subscriber as origin client, never the emitter or the collector, and must check at apply and at each timer firing that the origin client is still installed and enabled with the identity it carried; removing a mod must leave no timer carrying it, so a later install with the same identity gains no authority from one. Traces: F-RUN-6, F-AGENT-7.
@@ -47,60 +41,30 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ### 2.4 HTTPS and accounts (serves V5)
 
-- **HOST-F-69** The host must send a mod's HTTPS stream only to a host that the mod's `Http` grants name, never with a credential header of the mod, and without redirects; the account `openai` must go only to the two OpenAI endpoints, and the account `judge` only to the provider it was entered for, with `POST`, to its entered origin. Traces: F-AGENT-9, W9.
-  > For a 0.2.0 mod: The host must send a request with `wasi:http@0.3` under the HTTPS, no-redirect, size, partial-read and early-stop checks, to exact named `Http` hosts or, under `HttpAny`, public addresses of any HTTPS host (6.8), and an account request only with `accounts.send`, which adds the credential itself; `https-stream` goes.
-- **HOST-F-72** When the app reports that an account changed (a sign-out, a judge key removed), the host must end every live stream that used that account `gone`. Traces: F-AGENT-9.
+- **HOST-F-69** The host must send `wasi:http@0.3` requests under the HTTPS, no-redirect, size, partial-read and early-stop checks, to exact named `Http` hosts or, under `HttpAny`, public addresses of any HTTPS host (6.8). Account requests use `accounts.send`, which adds the credential itself and confines `openai` and `judge` to their approved destinations. Legacy HTTPS stream imports are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-9, W9.
+- **HOST-F-72** When the app reports that an account changed (a sign-out, a judge key removed), the host must end every live request that used that account `gone`. Traces: F-AGENT-9.
   > For a 0.2.0 mod: The host must end every live `accounts.send` request and its response of that account at once, with `gone` as the cancellation error.
 
 ### 2.5 Agent tools (serves V3, V5)
 
-- **HOST-F-70** The host must give an agent's handle only the tools of its toolsets, with the annotations `@parallel` and `@idempotent` of the tool mod, return one stream for a live job of the same handle and key, and refuse the management functions in a toolset unless the participant named them. Traces: F-AGENT-1, F-AGENT-4.
+- **HOST-F-70** The host must give a `toolset` resource only the tools named by its consent, with the annotations `@parallel` and `@idempotent` of the tool mod, and refuse management functions unless the participant named them. `toolset.call` returns its result directly and checks the owner on each call. Keyed job streams are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-1, F-AGENT-4.
 
 ## 3. Scenarios
 
-The fixture `relay` (TECHNICAL 13.1) is the consumer and producer, with the
-test streams of TECHNICAL 19.9 (feature `test-streams`) as the producer of
-host streams: a test source, a held consumer that takes nothing, a clock the
-test moves, and the list of `items` calls per stream. Unless a scenario says
-otherwise `relay` holds no grant beyond storage and its call of `latch`.
+The legacy relay stream fixtures are gone. Removed in S574 (0.1.0 only). Current
+component stream and page-reader scenarios use the 0.2.0 fixtures of TECHNICAL 13.1.
 
-- **HOST-S-48 Failed batch** (HOST-F-57, 58). Given a host stream from the test
-  source to `relay` in mode `trap-once`. When the source pushes `"a"` and
-  `"b"`, then the stream's deliveries are `[1,2]` failed, then `[1,2]` taken;
-  `received` lists `["a","b"]` once. In mode `trap`, the deliveries are
-  `[1,2]` failed twice and `relay`'s `ended` line is `<s> consumer-failed`.
-- **HOST-S-49 Defer** (HOST-F-59). Given `relay` in mode `defer`. When the source
-  pushes `"a"`, the deliveries are `[1]` deferred, `received` is `[]` and the
-  source is `paused`; the source pushes `"b"` and no delivery follows. When
-  `relay`'s `mode("taken")` and `resume(s)` run, the next delivery is `[1,2]`
-  taken, `received` is `["a","b"]`, and the stream is not ended. Two defers
-  in a row do not end it. A stream left deferred for 5 minutes (the test
-  clock advanced) ends `consumer-failed`.
-- **HOST-S-50 Full and lag** (HOST-F-60). Given a host stream to the held consumer
-  (it never takes a batch and does not defer), the source's 257th push of 1
-  byte gets `full`; when the test clock passes 10 s after that push, the
-  source's `ended()` is `lagging`. With `relay` in mode `defer` as consumer,
-  no `lagging` comes, whatever the clock (until the 5-minute backstop).
-- **HOST-S-51 Budgets** (HOST-F-61). Given 33 held streams of one origin client
-  `o1`, the first 32 holding 4 MiB less 1 byte each, a push of 64 bytes to
-  the 33rd gets `full` (the origin client's 128 MiB, not the stream's 4 MiB);
-  given 4 origin clients each holding 128 MiB less 64 bytes, a push of 4 KiB
-  for a fifth origin client gets `full` (the host's 512 MiB). A page connection
-  that stops reading past 16 MiB ends, and each of its streams ends `lagging`.
-- **HOST-S-52 Page connection** (HOST-F-62). Given `relay` served with a page. When
-  `/channel` opens, then its first message is `{"type":"connection","id":"<32 hex>"}`;
-  a call of `api.open` on that socket, then `api.push(s, "x")`, gives the page
-  `{"type":"stream","stream":"<s>","items":[{"seq":1,"body":"x"}]}`; an ordinary `/call`
-  gets `not-yours` from `open`, and a supplied connection field is refused;
-  when the channel closes, `relay`'s
-  `ended` line for the stream is `gone`.
-- **HOST-S-53 Rollback** (HOST-F-63). When `api.after-then-fail("t", 10)` runs, then
-  it fails with `trap`, the `timers` table has no `t`, and `fired` stays `[]`
-  after 100 ms. When `relay-front`'s `after-then-fail("t", 10)` runs (its
-  nested `relay.after` succeeds, then `relay-front` traps), the same holds;
-  when its `push-then-fail(s, "x")` runs on a stream of `relay`, the consumer
-  gets no item. In a harness, the same call records no request; `api.after`
-  records `timers.after {"id":"t","delay-ms":10}`.
+- **HOST-S-48** Removed in S574 (0.1.0 only). Component stream behavior is covered by host 6.6 and 19.2.
+- **HOST-S-49** Removed in S574 (0.1.0 only). Component stream behavior is covered by host 6.6 and 19.2.
+- **HOST-S-50** Removed in S574 (0.1.0 only). Component stream behavior is covered by host 6.6 and 19.2.
+- **HOST-S-51** Removed in S574 (0.1.0 only). Component stream behavior is covered by host 6.6 and 19.2.
+- **HOST-S-52 Page connection** (HOST-F-62). A page reads a call's future or stream
+  through a handle belonging to its own `/channel` connection, one item at a time.
+  Closing that connection closes the handle and cancels its serving work. A call
+  cannot supply another connection's handle (host 6.6).
+- **HOST-S-53 Rollback** (HOST-F-63). A failed task leaves no uncommitted timer
+  or state write. A nested callee's committed timer remains committed if its
+  caller later fails. Deferred top-level request rollback is gone. Removed in S574 (0.1.0 only).
 - **HOST-S-54 Timers** (HOST-F-64). When `api.after("t", 50)` runs, `fired` is `["t"]`
   after 100 ms, once. `api.after("t", 5000)` then `api.after("t", 50)` fires
   once, at 50 ms. `api.after("t", 5000)` then `api.cancel-timer("t")` fires
@@ -112,20 +76,19 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
 - **HOST-S-56 Identity** (HOST-F-65). `api.who` of `relay`, called by a page, reports
   the identity `page`; through `relay-front`'s `who`, published by K,
   `<K>/relay-front`; by a local `relay-front`, `local/relay-front`; by an agent of handle `h1`,
-  `agent:h1`; in an item call of a host stream, `host` (the state key `who/<s>` of
-  `relay`, read from `state/state.redb` after `drop(host)`). A `/call` body with a field `caller` is
+  `agent:h1`. A `/call` body with a field `caller` is
   400 (HOST-S-12 unchanged).
 - **HOST-S-58 Consent** (HOST-F-68). Given a launch with `"profile":"coder"` and a
   workspace new for the origin client, and a fake app that holds the answer,
   the fake app's `ConsentRequest` names the origin client, `via` the provider,
-  the folder and `profile` `"coder"`; the stream's first item is
-  `{"type":"consent-pending","what":"workspace:<via>:<folder>"}`, once, and
+  the folder and `profile` `"coder"`; the start's `progress` stream carries
+  `consent-pending("workspace:<via>:<folder>")`, once, and
   `fake-claude` is not started; after `Granted`, `initialized` follows, a second
   start in the folder asks nothing and pushes no `consent-pending`, and
   `installed.json` holds `{"kind":"workspace","via":"<provider identity>","folder":"<folder>"}` for the
-  origin client; after `withdraw_consent`, a live stream in the folder (also one with it
-  in `extra-workspaces`) ends `gone` within 1 s, also mid-turn, and a stream in another
-  folder goes on. `Refused`, a dropped answer or 600 s end the stream
+  origin client; after `withdraw_consent`, a live session in the folder (also one with it
+  in `extra-workspaces`) ends `gone` within 1 s, also mid-turn, and a session in another
+  folder goes on. `Refused`, a dropped answer or 600 s resolve the `session` future to
   `consent-refused("workspace:<via>:<folder>")` and the next start asks again.
 - **HOST-S-59 Accounts** (HOST-F-69, 71, 72). A request with `account: "judge"` ends
   `no-account` without a key for the executing mod's exact identity or in a
@@ -134,25 +97,19 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   scripted judge server (dev 18) counts no request in these cases. A URL
   `https://JUDGE.example:443/v` for the entered origin `https://judge.example`
   is sent, a redirect is not followed, and `account_changed(Judge)` ends a
-  live judge stream `gone`. `judge_origin("https://Judge.Example:443/")` is
+  live judge request `gone`. `judge_origin("https://Judge.Example:443/")` is
   `"https://judge.example"`, and with `/v1` or `?q` it fails `bad_request`. In
   a preview with `--fake-claude`, a `claude-code` start runs that program; with
   none it ends `no-binary`; `account: "openai"` ends `no-account`.
-- **HOST-S-60 Tools** (HOST-F-70). Two `agent-tools.call` of one handle with key
-  `k1` while the job lives return one stream id; `describe` lists
-  `parallel: true` for a tool whose WIT doc comment holds `@parallel`; the one
-  item of a job's stream is `{"ok": <json>}` or `{"err": {"code", "message"}}`, and the
-  tool's mod sees `caller.identity()` `agent:h<30 hex>`, not the handle; a
-  handle of a toolset that names a `manage` function lists it only when the
-  consent named it.
+- **HOST-S-60 Tools** (HOST-F-70). `agent-tools.open` returns a `toolset` resource after consent. `describe` lists `parallel: true` for a tool whose WIT doc comment holds `@parallel`; `toolset.call` is async and returns the result directly. The tool's mod sees `caller.identity()` `agent:h<30 hex>`, and a toolset names a `manage` function only when the consent named it. Keyed job streams are gone. Removed in S574 (0.1.0 only).
 - **HOST-S-61 Subscriber is its own origin** (HOST-F-73). Given `notes` holding a
   workspace consent for folder `F` and the account consent `openai`, and a
   mod `z` with `claude-code` granted, `Http` `api.openai.com` granted, and a
   granted subscription to an event of `notes` whose export calls
-  `claude-code.start` with workspace `F` and `https-stream.start` with
+  `claude-code.start` with workspace `F` and `accounts.send` with
   `account: "openai"`. When `notes` emits the event, then the fake app's
   `ConsentRequest`s name `origin` `z` (not `notes`), `fake-claude` is not
-  started before `Granted`, and with `Refused` both streams end
+  started before `Granted`, and with `Refused` both progress streams report
   `consent-refused("workspace:<z identity>:F")` and `consent-refused("account:<z identity>:openai")`.
   The same holds when `notes` collects from `z` (9.4).
 - **HOST-S-62 Origin gone** (HOST-F-73). Given `z`, called by `notes`, that sets
@@ -165,10 +122,10 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   removed and a local mod is installed under the local name `notes` and given
   a consent for `F`, then `z`'s fired timer still asks with `origin` `z`.
 - **HOST-S-65 Toolset grows** (HOST-F-75). Given `notes` with a granted consent
-  for toolset `t` = `["tool:api"]` while `api` has `a`, and a handle of `t`.
+  for toolset `t` = `["tool:api"]` while `api` has `a`, and a `toolset` resource for `t`.
   When `tool` is updated so `api` also has `b`, then `describe` lists only
-  `tool_api_a`, `call(.., "tool_api_b", ..)` fails `unknown-tool`, and
-  `/mcp/agent` `tools/list` lists only `tool_api_a`; `installed.json` holds
+  `tool_api_a` and `call(.., "tool_api_b", ..)` fails `unknown-tool` (no 0.2.0
+  `claude` gets the toolset on `/mcp/agent`, host 19.5); `installed.json` holds
   `{"kind":"toolset","toolset":"t","functions":["tool_api_a"]}`. A new
   `open(["t"])` asks with `functions` `["tool_api_a","tool_api_b"]`; after
   `Granted` both are listed.
@@ -186,24 +143,9 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   consent for toolset `t` = `["tool:api"]` storing `["tool_api_a"]`. When
   `tool` is removed and another mod (another slug, local name `tool`, export
   `api` with `a`) is installed, then `installed.json` holds
-  `{"kind":"toolset","toolset":"t","functions":[]}`, a handle of `t` lists no
+  `{"kind":"toolset","toolset":"t","functions":[]}`, a `toolset` resource for `t` lists no
   tool in `describe`, `call(.., "tool_api_a", ..)` fails `unknown-tool`, and a
   new `open(["t"])` asks with `functions` `["tool_api_a"]`. Likewise, with the
   first `tool` installed, when the participant grants it `Manage` (no update), the stored list
   becomes `[]` and `tool_api_a` is `unknown-tool` until a new consent.
-- **HOST-S-69 A stream ends while deferred** (HOST-F-59; agentic-harness HOST-S-32, R7). Given `relay` in
-  mode `defer` and a host stream from the test source, with `"a"` held as
-  deferred batch `[1]` and `"b"` queued behind it. When the producer ends the
-  stream (its `close`, its `cancel`, or the source ending with an outcome such
-  as `idle-timeout`; `cancelled` here is the producer's cancel), then `relay`
-  gets no `ended` yet and no further `items`; when `relay`'s `mode("taken")`
-  and `resume(s)` run, the deliveries are `[1,2]` taken, `received` is
-  `["a","b"]`, and only then `relay`'s `ended` line is `<s> <outcome>`. When
-  instead the consumer's own `cancel`, a disable of either side, a withdrawn
-  consent or a closed page connection ends it (`gone`), or a page connection
-  past its 16 MiB ends it (`lagging`, HOST-S-51), the held items are
-  dropped and `ended` comes at once (no item reaches a consumer after its
-  consent is withdrawn, HOST-S-58). A consumer that never calls `resume` gets its
-  held items dropped and `ended` `consumer-failed` after the 5 minutes of HOST-S-49
-  (the test clock advanced), also when a producer end is pending; the items
-  count against the budgets of HOST-S-51 until delivered or dropped.
+- **HOST-S-69** Removed in S574 (0.1.0 only). Component stream behavior is covered by host 6.6 and 19.2.

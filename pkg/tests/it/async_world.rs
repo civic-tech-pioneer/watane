@@ -54,6 +54,74 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
     );
 }
 
+#[test]
+fn s574_legacy_host_import_and_export_name_the_move() {
+    let host = "package watane:host@0.1.0; interface state { get: func(); }";
+    for (direction, rule) in [("import", Rule::Import), ("export", Rule::Export)] {
+        let world = format!(
+            "package mods:asyncmod@0.1.0; world asyncmod {{ {direction} watane:host/state@0.1.0; }}"
+        );
+        let Err(ModError::Invalid(violations)) = read_with_host(&world, Some(host), None) else {
+            panic!("legacy host interface must be refused")
+        };
+        assert!(
+            violations.iter().any(|v| {
+                v.rule == rule
+                    && v.message
+                        == "watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0"
+            }),
+            "{violations:?}"
+        );
+    }
+}
+
+#[test]
+fn s574_unused_legacy_host_package_is_refused() {
+    let main = "package mods:asyncmod@0.1.0; interface api { run: async func(); } world asyncmod { export api; }";
+    let host = "package watane:host@0.1.0; interface state { get: func(); }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("unused legacy host WIT must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Wit
+            && v.message == "watane:host@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn regress_s574_mixed_legacy_host_export_names_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host")).unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host-old")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'Mixed'\nsummary = 'A mod.'\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(dir.path().join("wit/deps/watane-host/host.wit"), HOST).unwrap();
+    fs::write(
+        dir.path().join("wit/deps/watane-host-old/host.wit"),
+        "package watane:host@0.1.0; interface timer-sink { fired: func(id: string); }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("wit/world.wit"),
+        "package mods:mixed@0.1.0; interface api { run: async func(); } world mixed { import watane:host/state@0.2.0; export api; export watane:host/timer-sink@0.1.0; }",
+    ).unwrap();
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("mixed host versions must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
 fn read_http(main: &str) -> Result<Mod, ModError> {
     read_http_with_provider(main, None)
 }
@@ -350,7 +418,7 @@ world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
             "0.1.0",
             Rule::Import,
             "wit/world.wit",
-            "remove the unsupported interface watane:host/reader-stream@0.1.0",
+            "watane:host/reader-stream@0.1.0 is not accepted; move to watane:host@0.2.0",
         ),
         (
             "0.3.0",
@@ -374,7 +442,7 @@ world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
 }
 
 #[test]
-fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
+fn s574_legacy_agent_imports_are_refused_in_every_world() {
     for (name, body) in [
         ("streams", "open: func() -> u32;"),
         ("claude-session", "say: func(text: string);"),
@@ -389,24 +457,27 @@ fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
         let legacy = format!(
             "package mods:asyncmod@0.1.0; interface api {{ run: func(); }} world asyncmod {{ import watane:host/{name}@0.1.0; export api; }}"
         );
-        // The 0.1.0 world remains valid until release R.
-        let legacy_read = read_with_host(&legacy, Some(&host), None);
-        assert!(legacy_read.is_ok(), "{name}: {legacy_read:?}");
-        let mixed = legacy.replace("run: func()", "run: async func()");
-        let Err(ModError::Invalid(v)) = read_with_host(&mixed, Some(&host), None) else {
-            panic!("expected a refusal for {name}")
-        };
-        assert!(
-            v.iter().any(|v| v.rule == Rule::Import
-                && v.file == "wit/world.wit"
-                && v.message == format!("watane:host/{name}@0.1.0: a 0.1.0 agent import cannot be used in the async model")),
-            "{name}: {v:?}"
-        );
+        for world in [
+            legacy.clone(),
+            legacy.replace("run: func()", "run: async func()"),
+        ] {
+            let Err(ModError::Invalid(v)) = read_with_host(&world, Some(&host), None) else {
+                panic!("expected a refusal for {name}")
+            };
+            assert!(
+                v.iter().any(|v| v.rule == Rule::Import
+                    && v.message
+                        == format!(
+                            "watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                        )),
+                "{name}: {v:?}"
+            );
+        }
     }
 }
 
 #[test]
-fn s449_async_model_refuses_legacy_host_sink_exports() {
+fn s574_legacy_host_sink_exports_are_refused() {
     for sink in ["stream-sink", "stream-producer", "timer-sink"] {
         let host = format!("package watane:host@0.1.0; interface {sink} {{ f: func(); }}");
         let main = format!(
@@ -415,21 +486,35 @@ fn s449_async_model_refuses_legacy_host_sink_exports() {
         let Err(ModError::Invalid(v)) = read_with_host(&main, Some(&host), None) else {
             panic!("expected a refusal for {sink}")
         };
-        assert!(v.iter().any(|v| v.rule == Rule::Export
-            && v.message == format!("watane:host/{sink}@0.1.0: a 0.1.0 sink export cannot be used in the async model")), "{sink}: {v:?}");
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Export
+                && v.message
+                    == format!(
+                        "watane:host/{sink}@0.1.0 is not accepted; move to watane:host@0.2.0"
+                    )),
+            "{sink}: {v:?}"
+        );
     }
 }
 
 #[test]
-fn s449_async_model_keeps_non_agent_legacy_host_imports() {
+fn s574_non_agent_legacy_host_imports_are_refused() {
     let host = "package watane:host@0.1.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
 interface caller { identity: func() -> string; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: async func(); }
 world asyncmod { import watane:host/state@0.1.0; import watane:host/caller@0.1.0; export api; }";
-    let m = read_with_host(main, Some(host), None).unwrap();
-    assert!(m.world().storage);
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("expected legacy host imports to be refused")
+    };
+    for name in ["state", "caller"] {
+        assert!(
+            v.iter().any(|v| v.message
+                == format!("watane:host/{name}@0.1.0 is not accepted; move to watane:host@0.2.0")),
+            "{v:?}"
+        );
+    }
 }
 
 #[test]
@@ -837,12 +922,12 @@ world asyncmod {{ export api; }}"
             "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
         );
     }
-    let old = "package watane:host@0.1.0;
+    let host = "package watane:host@0.2.0;
 interface state { type blob = list<u8>; }";
     let main = "package mods:asyncmod@0.1.0;
-interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
+interface api { use watane:host/state@0.2.0.{blob}; send: async func() -> stream<blob>; }
 world asyncmod { export api; }";
-    let Err(ModError::Invalid(v)) = read_with_host(main, Some(old), None) else {
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
         panic!("expected refusal")
     };
     assert!(

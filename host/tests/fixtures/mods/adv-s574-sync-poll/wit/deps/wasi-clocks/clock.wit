@@ -1,0 +1,6 @@
+package wasi:clocks@0.2.0;
+interface monotonic-clock {
+  use wasi:io/poll@0.2.12.{pollable};
+  type duration = u64;
+  subscribe-duration: func(when: duration) -> pollable;
+}

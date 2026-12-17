@@ -8,15 +8,15 @@ use watane::host::state;
 struct Mod;
 
 impl Guest for Mod {
-    fn add() -> u32 {
-        let count = next(decode(state::get("count").as_deref()));
-        state::put("count", &encode(count));
-        changes::counted(count);
+    async fn add() -> u32 {
+        let count = next(decode(state::get("count").expect("read state").as_deref()));
+        state::put("count", &encode(count)).expect("write state");
+        changes::counted(count).await.expect("emit count");
         count
     }
 
-    fn get() -> u32 {
-        decode(state::get("count").as_deref())
+    async fn get() -> u32 {
+        decode(state::get("count").expect("read state").as_deref())
     }
 }
 

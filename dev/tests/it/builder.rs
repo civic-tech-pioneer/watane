@@ -282,17 +282,32 @@ fn component_importing_an_undeclared_interface_is_refused_dev_f_17() {
         }
     }
     copy(&from, temp.path());
-    // The committed component imports `mods:ratings/changes`; the world no longer does.
+    // The committed component imports host state; the world no longer does.
     let world = temp.path().join("wit/world.wit");
     let text = fs::read_to_string(&world).unwrap();
-    assert_eq!(text.matches("  import changes;\n").count(), 1);
-    fs::write(&world, text.replace("  import changes;\n", "")).unwrap();
+    assert_eq!(
+        text.matches("  import watane:host/state@0.2.0;\n").count(),
+        1
+    );
+    fs::write(
+        &world,
+        text.replace("  import watane:host/state@0.2.0;\n", ""),
+    )
+    .unwrap();
     let problems = watane_dev::builder::check_built_component(temp.path()).unwrap_err();
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert_eq!(problems[0].code.as_str(), "build.imports");
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems
+            .iter()
+            .all(|problem| problem.code.as_str() == "build.imports")
+    );
     assert_eq!(
         problems[0].message,
-        "[component] logic.wasm imports `mods:ratings/changes@0.1.0`, which wit/world.wit does not declare"
+        "[component] logic.wasm imports `watane:host/refusal@0.2.0`, which wit/world.wit does not declare"
+    );
+    assert_eq!(
+        problems[1].message,
+        "[component] logic.wasm imports `watane:host/state@0.2.0`, which wit/world.wit does not declare"
     );
 }
 

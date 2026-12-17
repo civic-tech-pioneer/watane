@@ -39,24 +39,27 @@ async fn ac13_a_preview_with_fake_claude_runs_it_for_a_claude_code_start() {
     .unwrap();
     std::fs::write(
         fake.path().join("init"),
-        "{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[],\"permissionMode\":\"default\",\"plugins\":[]}\n",
+        format!("{}\n", crate::claude::INIT),
     )
     .unwrap();
     std::fs::write(fake.path().join("exit"), "0").unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/claude");
+    let provider = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/s448-provider");
+    let client_mod = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/s448-client");
     let mut preview = Preview::start_with(
         home.path(),
         &[
             "--install".as_ref(),
-            claude.as_os_str(),
+            provider.as_os_str(),
+            "--install".as_ref(),
+            client_mod.as_os_str(),
             "--fake-claude".as_ref(),
             program.as_os_str(),
         ],
     );
-    let client = preview.client("claude.localhost", "127.0.0.1");
-    let origin = format!("http://claude.localhost:{}", preview.ready.port);
+    let client = preview.client("s448-client.localhost", "127.0.0.1");
+    let origin = format!("http://s448-client.localhost:{}", preview.ready.port);
     let url = format!("{origin}/call");
     let call = |function: &str, args: Value| {
         let client = client.clone();
@@ -78,22 +81,18 @@ async fn ac13_a_preview_with_fake_claude_runs_it_for_a_claude_code_start() {
             r["value"].clone()
         }
     };
-    let s = call(
-        "api.start",
+    let result = call(
+        "api.begin",
         json!({"launch": r#"{"version":1,"workspace":"scratch"}"#}),
     )
     .await;
-    let s = s.as_str().unwrap().to_owned();
-    assert_eq!(s.len(), 32, "{s}");
-    let mut ended = Value::Null;
-    for _ in 0..200 {
-        ended = call("api.ended", Value::Null).await;
-        if ended != json!([]) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert_eq!(ended, json!([format!("{s} closed")]));
+    let result = result.as_str().unwrap();
+    assert!(
+        result.contains("initialized") && result.contains("NotYours"),
+        "{result}"
+    );
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    assert!(log.lines().any(|line| line.starts_with("PID ")), "{log}");
     preview.stop();
 }
 
@@ -170,22 +169,31 @@ window.watane.on((m) => { if (m.type === 'connection') { seen.push(m); calls.pus
 
 #[cfg(windows)] // The platform cannot provide the Unix process-group controls.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn s110_refuses_start_and_shell_without_process_group_controls() {
+async fn s110_refuses_claude_start_without_process_group_controls() {
     let home = tempfile::tempdir().unwrap();
-    let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/claude");
-    let preview = Preview::start_with(home.path(), &["--install".as_ref(), claude.as_os_str()]);
-    let client = preview.client("claude.localhost", "127.0.0.1");
-    let origin = format!("http://claude.localhost:{}", preview.ready.port);
-    for function in ["api.start", "api.start-shell"] {
-        let response = client.post(format!("{origin}/call")).header("Origin", &origin)
-            .json(&json!({"fn": function, "args": {"launch": r#"{"version":1,"workspace":"scratch"}"#}}))
-            .send().await.unwrap();
-        assert_eq!(response.status(), 200);
-        let body: Value = response.json().await.unwrap();
-        assert_eq!(
-            body["value"],
-            "bad-launch:runtime:Claude sessions require Unix process-group controls"
-        );
-    }
+    let provider = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/s448-provider");
+    let client_mod = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/s448-client");
+    let preview = Preview::start_with(
+        home.path(),
+        &[
+            "--install".as_ref(),
+            provider.as_os_str(),
+            "--install".as_ref(),
+            client_mod.as_os_str(),
+        ],
+    );
+    let client = preview.client("s448-client.localhost", "127.0.0.1");
+    let origin = format!("http://s448-client.localhost:{}", preview.ready.port);
+    let response = client.post(format!("{origin}/call")).header("Origin", &origin)
+        .json(&json!({"fn": "api.begin", "args": {"launch": r#"{"version":1,"workspace":"scratch"}"#}}))
+        .send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.unwrap();
+    assert!(
+        body["value"]
+            .as_str()
+            .is_some_and(|s| s.contains("Unix process-group controls")),
+        "{body}"
+    );
     assert!(!home.path().join("runs/pids").exists());
 }

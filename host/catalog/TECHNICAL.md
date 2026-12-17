@@ -523,15 +523,14 @@ component against `mod.world()`. Allowed imports:
 - `wasi:cli`, `wasi:io`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`,
   `wasi:sockets` interfaces at `0.2.x`;
 - `wasi:http/*@0.2.x` is not linked; pkg refuses the import at `Mod::read`;
-- `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
-  `watane:host/manage@0.1.0` only if `world().manage`;
-  `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
-  `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
-  `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
-  `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
-- an interface in `world().events` whose functions each return nothing or a
-  `list` in the legacy sync world, or a `result<_, code>` (event) or
-  `result<list<T>, code>` (collect) in the async model (pkg 4.5, 4.7).
+- `watane:host/state@0.2.0` only if `world().storage`; `watane:host/caller@0.2.0`;
+  `watane:host/manage@0.2.0` only if `world().manage`;
+  `watane:host/followed-keys@0.2.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
+  `watane:host/followed-read@0.2.0` only if `world()` holds `Grant::FollowedRead` (6.14);
+  `watane:host/env@0.2.0` only if `world()` holds `Grant::Env` (6.15);
+  `watane:host/identity-sign@0.2.0` only if `world()` holds `Grant::IdentitySign` (6.12);
+- an interface in `world().events` whose functions return a `result<_, code>` (event) or
+  `result<list<T>, code>` (collect) (pkg 4.5, 4.7).
   Here `code` is `watane:host/refusal@0.2.0.code`; the host checks the
   compiled result shape and refusal code again at load, also when pkg
   admitted the folder: pkg compares only the async flag;
@@ -547,14 +546,14 @@ component against `mod.world()`. Allowed imports:
   including a different named host resource, fails link computation with
   `no_function` (404); an unbound link remains `not_granted` at call time
   (6.6, 6.7);
-- `watane:host/streams`, `claude-types`, `claude-session`,
-  `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
+- `watane:host/claude-types`, `claude-session`,
+  `agent-tools`, `timers`, `reader-stream`, `host-info` and `refusal` always; `accounts` only with an `Http` grant; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
   `world()` holds `Grant::ClaudeCode`, `claude-code-shell` only if it holds
   `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity` and
   `connection` (the host-owned id for a call on its own page channel).
 
-For 0.2.0, the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above), the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports, `wasi:http@0.3` only if `world()` holds an `Http` grant, and `watane:workflow@0.1.0` under a provider-specific Call grant.
+The allowed imports include the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports, `wasi:http@0.3` only with an `Http` grant, and `watane:workflow@0.1.0` under a provider-specific Call grant. Every `watane:host` import must be at 0.2.0.
 
 For each callable 0.2.0 host-owned import, host load checks that its compiled
 result has the canonical error shape and all `refusal.code` cases of 19.1.
@@ -563,8 +562,7 @@ linker callback can run; pkg's component check also compares the decoded
 async ABI with the declared WIT (pkg 4.9).
 
 Allowed exports: the interfaces in `world().exports` (its calls),
-`world().subscriptions`, and the host-only `watane:host/stream-sink`,
-`stream-producer` and `timer-sink` (19.1). Anything else is `invalid_mod` with the name. A
+`world().subscriptions`, and the host-only `watane:host/timer-sink@0.2.0` (19.1). Anything else is `invalid_mod` with the name. A
 world-level function (not in an interface) is never a call.
 
 ## 6.10 Manage
@@ -590,9 +588,8 @@ does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
-The no-payload `http-any` case of the existing `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case was added in place to the 0.1.0 and 0.2.0 WIT copies; the interface versions remain unchanged.
+The no-payload `http-any` case of `manage.grant` WIT maps to `Grant::HttpAny` in `mods`, `withdraw` and `request-grant`. Its manager JSON is `"http-any"`. A give request uses the app's stronger words. An older manager missing this case has the same decode limit while any installed mod holds `HttpAny`. The case is in the 0.2.0 WIT.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
-Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with the `claude-code` cases.
 
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|

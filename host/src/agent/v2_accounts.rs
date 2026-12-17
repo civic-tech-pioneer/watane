@@ -150,7 +150,7 @@ pub(crate) fn start(
         Err(_) if plain_http => return Ok(Err(Error::Destination)),
         Err(error) => return Err(error.into()),
     };
-    let host = Arc::clone(&inv.chain.host);
+    let host = inv.chain.host()?;
     let grants = host.named_http_grants(&inv.local);
     if let Some(name) = request.headers().keys().find(|name| {
         *name != http::header::HOST

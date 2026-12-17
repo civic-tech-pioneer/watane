@@ -9,9 +9,8 @@ number to its capability.
 
 Realises: DEV-F-25, DEV-F-26, DEV-F-27, DEV-F-28, DEV-F-29, DEV-F-31, DEV-F-32, DEV-F-33, DEV-F-34, DEV-F-35, DEV-F-54
 
-`serve` starts a preview of the 0.2.0 host, and a mod built for
-`watane:host@0.2.0` runs in it, async exports and all. A preview also
-serves 0.1.0 mods, and dev builds them as 6.1 says.
+`serve` starts a preview of the 0.2.0 host. A mod built for
+`watane:host@0.2.0` runs in it, async exports and all.
 
 The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` is `bad_request`; a missing, invalid or duplicate-key file makes `Host::set_followed_keys_fixture` return `HostError::BadRequest`. A contract fake for `list` is `{"ok":[...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`. The serve fixture itself remains a bare array. Preview reuse compares the fixture's absolute path and content hash, or the absence of one. A content change restarts the preview.
 

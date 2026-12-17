@@ -27,7 +27,7 @@ pub(crate) struct Ctx {
     interrupt: Arc<crate::CallInterrupt>,
     /// Wakes moved HTTP bodies when this store ends, including after a trap.
     body_stop: tokio::sync::watch::Sender<bool>,
-    /// Old 0.1.0 calls still have a private store and one frame.
+    /// Synchronous calls without a host import still use a private store and one frame.
     legacy: Option<CallFrame>,
     /// Async calls share the store, but not their authority or transaction.
     pub(super) groups: HashMap<TaskGroupId, CallFrame>,
@@ -60,13 +60,8 @@ impl CallFrame {
         if self.cancel.load() {
             return Err(CallError::new(CallCode::Cancelled, "call was cancelled"));
         }
-        let catalog = self
-            .invocation
-            .chain
-            .host
-            .catalog
-            .lock()
-            .expect("catalog lock poisoned");
+        let host = self.invocation.chain.host()?;
+        let catalog = host.catalog.lock().expect("catalog lock poisoned");
         self.invocation.fence_catalog(&catalog)
     }
 }
@@ -137,8 +132,7 @@ pub(crate) struct Compiled {
     host_exports: Vec<String>,
     /// Mod-defined resource types exported by this component, before any store is entered.
     resource_exports: Vec<(wasmtime::component::ResourceType, String)>,
-    /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
-    /// per-call store until the clean-break release.
+    /// Async guests run in one concurrent instance; synchronous guests use a per-call store.
     async_model: bool,
 }
 
@@ -645,7 +639,7 @@ fn has_refusal_code(ty: &Type) -> bool {
 
 /// Dynamic linker callbacks accept the component's declared result type.
 /// Reject a local 0.2.0 WIT copy that cannot encode every host refusal before
-/// any call reaches a callback. The 0.1.0 ABI is unaffected.
+/// any call reaches a callback.
 fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), String> {
     for (interface_name, import) in component.component_type().imports(engine) {
         if !interface_name.starts_with("watane:host/")
@@ -722,6 +716,16 @@ fn async_import(name: &str) -> bool {
         || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
 }
 
+fn reject_legacy_host_names(engine: &Engine, component: &Component) -> Result<(), String> {
+    let ty = component.component_type();
+    for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
+        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
+            return Err(format!("{name} is not accepted; move to watane:host@0.2.0"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -733,6 +737,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     };
     let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
     check_refusal_shapes(engine, &component).map_err(invalid)?;
+    reject_legacy_host_names(engine, &component).map_err(invalid)?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -773,7 +778,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         let allowed = base
             || p3_base
             || p3_http
-            || name == "watane:host/caller@0.1.0"
             || name == "watane:host/caller@0.2.0"
             || (name == "watane:host/refusal@0.2.0"
                 && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
@@ -782,32 +786,18 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || (name == "watane:host/reader-stream@0.2.0")
             || (name == "watane:host/manage@0.2.0" && m.world().manage)
             || (name == "watane:host/state@0.2.0" && m.world().storage)
-            || (matches!(
-                name,
-                "watane:host/followed-keys@0.1.0" | "watane:host/followed-keys@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
-            || (matches!(
-                name,
-                "watane:host/followed-read@0.1.0" | "watane:host/followed-read@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
-            || (matches!(name, "watane:host/env@0.1.0" | "watane:host/env@0.2.0")
+            || (matches!(name, "watane:host/followed-keys@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (matches!(name, "watane:host/followed-read@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (name == "watane:host/env@0.2.0"
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
-            || (matches!(
-                name,
-                "watane:host/picked-folder@0.1.0" | "watane:host/picked-folder@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
-            || (matches!(
-                name,
-                "watane:host/identity-sign@0.1.0" | "watane:host/identity-sign@0.2.0"
-            ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
-            || (linker::AGENT_IMPORTS.contains(&name)
-                && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
-                && (name != "watane:host/claude-code@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
-                && (name != "watane:host/claude-code-shell@0.1.0"
-                    || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
+            || (matches!(name, "watane:host/picked-folder@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::PickedFolder))
+            || (matches!(name, "watane:host/identity-sign@0.2.0")
+                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS_V2.contains(&name)
                 && (name != "watane:host/accounts@0.2.0" || m.world().http)
                 && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")
@@ -815,8 +805,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
                 && (name != "watane:host/claude-code-shell@0.2.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
-            || (name == "watane:host/state@0.1.0" && m.world().storage)
-            || (name == crate::manage::MANAGE && m.world().manage)
             || m.world()
                 .events
                 .iter()
@@ -1315,6 +1303,52 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn compiled_legacy_host_import_and_export_names_are_refused() {
+        let engine = super::engine().unwrap();
+        let imported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.1.0" (instance)))"#,
+        )
+        .unwrap();
+        let exported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/timer-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &imported)
+                .unwrap_err()
+                .contains("watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0")
+        );
+        assert!(
+            super::reject_legacy_host_names(&engine, &exported)
+                .unwrap_err()
+                .contains(
+                    "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
+        );
+        let current = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.2.0" (instance)))"#,
+        )
+        .unwrap();
+        // S574 r1 C3: a compiled 0.1.0 stream-sink export alone, with no legacy import.
+        let sink = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/stream-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &sink)
+                .unwrap_err()
+                .contains(
+                    "watane:host/stream-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
+        );
+        super::reject_legacy_host_names(&engine, &current).unwrap();
+    }
+
+    #[test]
     fn s466_subscription_link_keeps_compatible_outlet_growth_and_refuses_async_mismatch() {
         let engine = super::engine().unwrap();
         let comp = |src: &str| wasmtime::component::Component::new(&engine, src).unwrap();
@@ -1371,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn s449_async_linker_does_not_link_legacy_agent_import() {
+    fn s574_linker_does_not_link_legacy_agent_import() {
         let engine = super::engine().unwrap();
         let component = wasmtime::component::Component::new(
             &engine,
@@ -1384,10 +1418,10 @@ mod tests {
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/counter");
         let m = watane_pkg::Mod::read(&fixture).unwrap();
-        let sync = super::linker::linker(&engine, &component, &m, false).unwrap();
-        let _pre = sync.instantiate_pre(&component).unwrap();
-        let async_linker = super::linker::linker(&engine, &component, &m, true).unwrap();
-        assert!(async_linker.instantiate_pre(&component).is_err());
+        for async_model in [false, true] {
+            let linker = super::linker::linker(&engine, &component, &m, async_model).unwrap();
+            assert!(linker.instantiate_pre(&component).is_err());
+        }
     }
 
     #[test]

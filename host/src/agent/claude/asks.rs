@@ -366,12 +366,11 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LocalName;
-    use crate::agent::ModRef;
+    use crate::agent::Consumer;
     use crate::agent::streams::TestClock;
     use serde_json::json;
 
-    /// A host stream `s`, a session on it with its queue read, and a clock the test moves.
+    /// A test stream, a session on it with its queue read, and a clock the test moves.
     fn rig() -> (
         std::sync::Arc<Hub>,
         Session,
@@ -381,16 +380,10 @@ mod tests {
         let hub = Hub::new();
         let clock = TestClock::new();
         hub.set_clock(&clock);
-        hub.open_host(
-            "s".into(),
-            ModRef {
-                local: LocalName::parse("m").unwrap(),
-                identity: "i".into(),
-            },
-            ("o".into(), None),
-            Box::new(|| {}),
-        );
-        let session = Session::new("s".into(), "o".into(), None);
+        let s = hub
+            .test_open(Consumer::Held { origin: "o".into() }, "o".into())
+            .unwrap();
+        let session = Session::new(s, "o".into(), None);
         let rx = session.started(0);
         rx.try_recv().unwrap(); // `initialize`
         (hub, session, rx, clock)
@@ -689,7 +682,6 @@ mod tests {
         std::sync::mpsc::Receiver<Out>,
         TestClock,
     ) {
-        use crate::agent::streams::Consumer;
         let hub = Hub::new();
         let clock = TestClock::new();
         hub.set_clock(&clock);

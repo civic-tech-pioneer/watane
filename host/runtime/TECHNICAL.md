@@ -145,7 +145,7 @@ Components are compiled from `logic.wasm` at open and at install. No
 compiled artefact is written to disk. A component using component-model async,
 including an async export, future or stream, is refused as `invalid_mod` at load.
 
-The engine rule above is for 0.1.0 mods; the 0.2.0 engine below is for 0.2.0 mods.
+The async engine below runs 0.2.0 mods. Host-free synchronous components may still use the per-call store.
 
 **0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
@@ -236,7 +236,14 @@ result ends, waitables, buffers) is its own to bound with the component model's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
 `effect_entries` and
-`effect_bytes` apply to 0.1.0 mods only (19.6).
+`effect_bytes` cap the effect log of one call chain: the `agent-tools.open` and
+`claude-session` writes that the host applies after the chain's durable commit
+(19.6). Past either cap a synchronous export's call fails `limit`/`call_buffer`
+when it returns. A 0.2.0 import queues nothing there in the normal path: it opens
+its `toolset` and writes to a live session at the call (19.5, 19.3), and its
+timers commit with the task's transaction (19.6). It queues a `claude-session`
+write only for a session that is no longer live, so under 0.2.0 the log stays
+almost empty and the caps are a backstop.
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
@@ -282,97 +289,10 @@ accepted under V5 and spec/LOG O-1.
 
 ### 6.4 Host interfaces and the linker
 
-`wit/host.wit`:
-
-```wit
-package watane:host@0.1.0;
-
-/// Private storage of this mod. The writes of a call become visible to
-/// other calls only when the call succeeds.
-interface state {
-  get: func(key: string) -> option<list<u8>>;
-  put: func(key: string, value: list<u8>);
-  delete: func(key: string);
-}
-
-/// Who made the current call: "page", "agent:<handle>" or "mod:<local name>"
-/// ("host" for the host's own calls).
-interface caller {
-  who: func() -> string;
-  /// the caller's identity: "<publisher>/<slug>", "local/<slug>",
-  /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
-  identity: func() -> string;
-  connection: func() -> option<string>;
-  /// P22: exact approved scope of the active inbound Call; none otherwise.
-  request-scope: func() -> option<string>;
-}
-
-/// P22: live Env grant, filtered process or fixture source (6.15).
-interface env {
-  get: func(name: string) -> option<string>;
-  names: func() -> list<string>;
-}
-
-/// the management of mods (W35). Importing it is the grant
-/// `manage`. Reads and reductions act when the call succeeds; anything
-/// more is a request that the participant decides in the consent view.
-/// A mod is named by its local name.
-interface manage {
-  /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
-  record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
-  record grant-state { grant: grant, granted: bool }
-  enum link-kind { call, subscribe }
-  /// `provider` is the local name of the linked mod; none while unbound.
-  record link { kind: link-kind, %interface: string, provider: option<string>, provider-interface: option<string> }
-  /// Identities: the consumer, the provider that deps.json names, the picked mod.
-  record bind { consumer: string, provider: string, to: string }
-  record mod-info {
-    local: string, identity: string, slug: string, name: string, summary: string,
-    version: string, publisher: option<string>, release: option<string>, origin: option<string>,
-    enabled: bool, has-page: bool, has-logic: bool,
-    grants: list<grant-state>, links: list<link>, binds: list<bind>, error: option<string>,
-  }
-  /// `code`: bad_request, no_mod, not_declared, request_open or refused.
-  record failure { code: string, message: string }
-  variant request-state { pending, approved, denied, failed(string) }
-
-  /// Every installed mod, by local name.
-  mods: func() -> list<mod-info>;
-  /// Make things do less, at once.
-  disable: func(local: string) -> result<_, failure>;
-  withdraw: func(local: string, grant: grant) -> result<_, failure>;
-  close-page: func(local: string) -> result<_, failure>;
-  /// Open or focus the page of a mod. Gives no authority.
-  open-page: func(local: string) -> result<_, failure>;
-  /// Ask the participant. Each returns the id of the request.
-  request-install: func(release: string, link: option<string>) -> result<string, failure>;
-  request-update: func(local: string) -> result<string, failure>;
-  request-enable: func(local: string) -> result<string, failure>;
-  request-grant: func(local: string, grant: grant) -> result<string, failure>;
-  request-remove: func(local: string, delete-data: bool) -> result<string, failure>;
-  /// The state of a request of this mod; none for an unknown id.
-  request: func(id: string) -> option<request-state>;
-}
-```
-
-The agent layer adds the interfaces `streams`, `claude-types`, `claude-code`,
-`claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `agent-access`,
-`timers` and the host-only exports `stream-sink`, `stream-producer` and
-`timer-sink` to this package, written in 19.1; the `grant` variant above
-gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
-
-`delete` is a proposal to spec §4. `manage` is 6.10. It joins the package at `0.1.0`: an interface added to a
-package that mods already copy changes no import of an existing mod,
-and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
-`manage` on a host without it is refused at its plan by pkg (rule
-`import`), so it never half-runs.
-
-> For a 0.2.0 mod, the table below holds; the table above links `watane:host@0.1.0` mods.
+`wit/v0.2.0/host.wit` is the canonical host contract. The linker accepts only its `watane:host@0.2.0` interfaces; pkg and the host refuse an older host interface before any guest call.
 
 **0.2.0 package** (C1). The contract is `watane:host@0.2.0`, a clean
-break. The host accepts components that import `watane:host@0.2.0`, async included, beside
-`0.1.0` (spec 4; pkg 4.7). The interfaces (the WIT of the
+break. The host accepts components that import `watane:host@0.2.0` (spec 4; pkg 4.7). The interfaces (the WIT of the
 agent ones is in 19.1):
 
 | Interface | In 0.2.0 |
@@ -382,54 +302,11 @@ agent ones is in 19.1):
 | `caller`, `host-info`, `env`, `manage`, `picked-folder`, `followed-keys`, `followed-read` | kept |
 | `identity-sign` | kept; `sign` becomes `async` (it waits for the person) |
 | `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
-| `streams`, exports `stream-sink`, `stream-producer` | none for a 0.2.0 mod (19.2) |
+| Legacy `streams@0.1.0`, `stream-sink@0.1.0`, `stream-producer@0.1.0` | not accepted; 0.2.0 uses component-model stream and future values instead (6.6, 19.2) |
 | `claude-code`, `claude-code-shell`, `claude-session`, `claude-types` | `start` returns `starting`; `resource session` (19.1) |
-| `https-stream` | none for a 0.2.0 mod; `wasi:http@0.3` `send` for granted hosts, `accounts.send` for accounts (19.4) |
+| `wasi:http@0.3`, `accounts.send` | granted hosts and account-bound requests (19.4) |
 | `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
 | `agent-access` | `ask` is `async` and returns a `stream<list<u8>>` (19.1) |
-
-The linker of a mod is built once per registry and kept as an
-`InstancePre`. It holds:
-
-| Import | Linked to |
-|---|---|
-| base WASI | `wasmtime_wasi::p2::add_to_linker_sync`, with the empty context of 6.5 |
-| `wasi:http/*` | not linked; pkg refuses it at `Mod::read` |
-| `watane:host/refusal@0.2.0` | empty type-only linker instance; no callable function or grant (19.1) |
-| `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
-| `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
-| agent interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
-| `watane:host/manage` | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
-| `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
-| `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
-| `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
-| `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
-| `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new` for legacy sync, `func_new_async` for a sync WIT function in the async model, `func_new_concurrent` for an async WIT function: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
-| call import | `func_new`: nested call (6.6) |
-
-For a 0.2.0 mod-defined resource in a linked interface, the linker registers
-a run-time host stand-in type for each defining interface and resource name.
-It compares the resource's methods by name and exact signature at the maker's
-link; a mismatch is `no_function`. Resource identity includes the exact
-versioned interface, so a semver-compatible export under another version does
-not bind to the old import.
-
-For 0.2.0, the linker returns a real WIT error from every host-owned import
-that refuses, including a stub, rather than fabricating a success value. The
-`refusal.code` of 19.1 carries the same code the host reports to the task's
-caller. An admitted async `mods:*` nested call or async collect outlet may use a pending import
-(6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
-| in a `Harness`, a call import | `func_new`: the fake |
-
-The link and the grant are not baked into the closure. The closure reads
-authority from the current catalog at every nested call and storage access.
-Event delivery checks current subscriptions. Compiled code stays in the
-chain snapshot. A revoked grant cannot authorize a later host import in
-an already running chain.
-
-> For a 0.2.0 mod, the text below holds; the table above is for a 0.1.0 mod.
 
 **0.2.0 linker** (`spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
@@ -439,9 +316,10 @@ nested call to an async export, an async own outlet) is linked with
 import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: the wasmtime probe (`spec/design/A1.md`) shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
-blocked there still holds its instance. The grant checks, the catalog reads at
-every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the table
-above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
+blocked there still holds its instance. Pkg checks the component first (pkg 4.7).
+The host then runs `reject_legacy_host_names` as a second check over compiled
+imports and exports, refusing every `watane:host/*@0.1.0` name. The grant checks, the catalog reads at
+every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the 0.2.0 package table above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
@@ -505,8 +383,8 @@ Top-level `call(caller, local, "<interface>.<function>", args)`:
    enabled (`disabled`) and have a logic part (`no_function`).
 2. Find the function: `<interface>` is the short name
    (`InterfaceName::interface()`) of an interface in `world().exports`; a
-   subscription export, a host-only export (`stream-sink`, `stream-producer`,
-   `timer-sink`, 19.1) or a function with a resource type is `no_function`.
+   subscription export, the host-only `timer-sink` export (19.1), or a
+   function with a resource type is `no_function`.
 3. Convert `args` (section 6.9); a mismatch is `bad_request` with the path.
 4. Create the chain context: depth 0, hop 0, empty effects.
 5. Invoke (below). Convert the result to JSON.
@@ -556,7 +434,7 @@ A nested call (the `func_new` of a call import of consumer C):
 The writes of P commit when P's call succeeds, even if C fails later
 
 
-> For a 0.2.0 mod, the 0.2.0 call algorithm below holds; the algorithm above, with one call at a time per mod, is for a 0.1.0 mod.
+The async call algorithm below holds for 0.2.0 host imports. The preceding per-call algorithm remains for host-free synchronous components.
 
 **0.2.0 call algorithm** (I2, C2). Steps 1 to 3 of the
 top-level call stay (a host-only export is now `timer-sink` alone). Then:
@@ -823,9 +701,9 @@ mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `co
 
 ### 6.8 Network grant
 
-> 0.2.0: `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4. `https-stream` remains for 0.1.0 compatibility only.
+`wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4.
 
-For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks a live `Http` exact-host grant or separate `HttpAny` grant and HTTPS destination (19.4). A mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection` on either granted direct path; account-bound requests refuse them (19.4). The `HttpAny` path rejects local names and addresses using the full 6.14 predicate: resolve once, refuse all answers if any is local, and dial only a checked answer without another resolution. TLS and HTTP authority use the original URL host. A preview uses only a scoped fake and cannot take this path to a real transport. Named-host behavior is unchanged. The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
+For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks a live `Http` exact-host grant or separate `HttpAny` grant and HTTPS destination (19.4). A mod may set its own `Authorization`, `Cookie` and `Proxy-*` headers except `Proxy-Connection` on either granted direct path; account-bound requests refuse them (19.4). The `HttpAny` path rejects local names and addresses using the full 6.14 predicate: resolve once, refuse all answers if any is local, and dial only a checked answer without another resolution. TLS and HTTP authority use the original URL host. A preview uses only a scoped fake and cannot take this path to a real transport. Named-host behavior is unchanged. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -883,7 +761,7 @@ App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.c
 
 ### 6.12 Identity signing (P17)
 
-`watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
+`watane:host/identity-sign@0.2.0` has `own-public-key() -> result<string, error>` and async `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
 
 The W9 stub fails an ungranted import with `not_granted`. The host checks `IdentitySign` before asking and gives the source a `still_granted` callback that dist calls before the prompt and again after yes. `still_granted` is true when the registry holds an enabled mod under the caller's local name, with the same asker identity, that holds `IdentitySign`. A removal and reinstall under the same local name during a prompt may pass that grant recheck; the old call is interrupted and cannot commit its own writes or return normally. The host obtains the asker identity, the installed name, the origin and the origin client from the call transport and the catalog, never from mod arguments. `name` is the installed local name; `origin` is the publisher key for a release and `local` for a folder mod. The whole `IdentitySigner::sign` call may wait for dist's mutex or earlier prompts. A yes returns the signed result to the guest, and a nested caller or collector of the signer returns it too; after denial or prompt timeout the import returns `refused`. No signature is made on a timeout or denied answer. A later guest trap can still discard its own return value, but the wait itself does not impose a call deadline. `own-public-key` waits for no person.
 
@@ -911,9 +789,9 @@ pub trait IdentitySigner: Send + Sync + 'static {
 // Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
 ```
 
-> For a 0.2.0 mod: `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The 0.1.0 path below still calls the signer on its calling thread. The trait, the errors and the checks stay.
+> For a 0.2.0 mod: `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The trait, the errors and the checks stay.
 
-App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
+App 9.2 implements this trait in process; the host moves the blocking signature wait off the store thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
 
 | Dist error | `IdentitySignError` | WIT result |
 |---|---|---|
@@ -932,7 +810,7 @@ P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, 
 
 ### 6.13 Host-made folder (P16)
 
-`PickedFolder` binds one new, empty root per installed identity, or reattaches its kept root. The grant is allowed only for a logic world import of `watane:host/picked-folder@0.1.0`, derived by pkg 4.5; there is no mod.toml path. The import is linked only to checked operations, never to a WASI preopen. A root retained after a dropped import is unreachable until a later approved re-import. At host-home initialization the host creates a private parent at `<home>/folders/` (0700), outside `mods/`, `state/`, `app/`, `dist/` and user projects. A root is generated by the host using an unpredictable 128-bit name and created exclusively with 0700 on Unix or an owner-only ACL on Windows. The parent has the same owner-only rule. The path is never accepted from a page, picker, mod, CLI, local API or manager. The host records only the generated name and file identity in `installed.json`; another install cannot claim it. It opens the saved root by descriptor and checks identity before each operation. A missing, replaced, linked or non-directory root fails closed. No process may resolve a path from the grant to the wider home. A malicious local actor with write access to the parent or mount control is outside this confinement claim.
+`PickedFolder` binds one new, empty root per installed identity, or reattaches its kept root. The grant is allowed only for a logic world import of `watane:host/picked-folder@0.2.0`, derived by pkg 4.5; there is no mod.toml path. The import is linked only to checked operations, never to a WASI preopen. A root retained after a dropped import is unreachable until a later approved re-import. At host-home initialization the host creates a private parent at `<home>/folders/` (0700), outside `mods/`, `state/`, `app/`, `dist/` and user projects. A root is generated by the host using an unpredictable 128-bit name and created exclusively with 0700 on Unix or an owner-only ACL on Windows. The parent has the same owner-only rule. The path is never accepted from a page, picker, mod, CLI, local API or manager. The host records only the generated name and file identity in `installed.json`; another install cannot claim it. It opens the saved root by descriptor and checks identity before each operation. A missing, replaced, linked or non-directory root fails closed. No process may resolve a path from the grant to the wider home. A malicious local actor with write access to the parent or mount control is outside this confinement claim.
 
 ```wit
 interface picked-folder {
@@ -970,11 +848,11 @@ Teredo (`2001::/32`) and other IPv6 transition forms are not covered by the addr
 
 ### 6.15 Environment prefix (P22)
 
-`watane:host/env@0.1.0` defines `get: func(name: string) -> option<string>` and `names: func() -> list<string>`. `Host::env_names(&self, prefix: &str) -> Vec<String>` uses the identical filtered inventory for app consent and manager details. On each invocation the host checks the active mod's live `Env { prefix }`; no grant reaches the W9 `not_granted` stub. A name outside the prefix, invalid, protected, or absent returns the same `none`, with no existence signal. `names` returns bytewise sorted, unique matching names only, never values. The host chooses `EnvSource::Process` for a home or `EnvSource::Fixture(BTreeMap<String,String>)` for a preview once at start; every read and inventory uses that source. `Host::set_env_fixture(&self, path: &Path) -> Result<(), HostError>` reads a UTF-8 JSON object into a fixture map before serving; malformed JSON, duplicate or invalid names, a missing file, or a call after serving returns `HostError::BadRequest`. A participant home refuses it with `HostError::BadRequest` even for a valid file. Preview never falls back to process environment. The host exports `EnvFixture` as its strict JSON decoder so maker tools validate the same object before spawning; `set_env_fixture` decodes it again from the supplied file. `Host::env_value` is called only after the linker checks the live prefix and protected-name registry.
+`watane:host/env@0.2.0` defines `get: func(name: string) -> option<string>` and `names: func() -> list<string>`. `Host::env_names(&self, prefix: &str) -> Vec<String>` uses the identical filtered inventory for app consent and manager details. On each invocation the host checks the active mod's live `Env { prefix }`; no grant reaches the W9 `not_granted` stub. A name outside the prefix, invalid, protected, or absent returns the same `none`, with no existence signal. `names` returns bytewise sorted, unique matching names only, never values. The host chooses `EnvSource::Process` for a home or `EnvSource::Fixture(BTreeMap<String,String>)` for a preview once at start; every read and inventory uses that source. `Host::set_env_fixture(&self, path: &Path) -> Result<(), HostError>` reads a UTF-8 JSON object into a fixture map before serving; malformed JSON, duplicate or invalid names, a missing file, or a call after serving returns `HostError::BadRequest`. A participant home refuses it with `HostError::BadRequest` even for a valid file. Preview never falls back to process environment. The host exports `EnvFixture` as its strict JSON decoder so maker tools validate the same object before spawning; `set_env_fixture` decodes it again from the supplied file. `Host::env_value` is called only after the linker checks the live prefix and protected-name registry.
 
 The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
 
-`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls.
+`watane:host/caller@0.2.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls.
 
 ## 7. State
 
@@ -1094,7 +972,7 @@ Order: events of one emitter arrive in emission order. The emitter never
 learns its subscribers. The queue is in memory; a crash loses undelivered
 events.
 
-> For a 0.2.0 mod, the text below holds; a 0.1.0 mod gets the synchronous delivery above, before the top-level call returns.
+The async delivery rule below holds for 0.2.0 host imports.
 
 **0.2.0 delivery** (C10). The events of a commit, at a task's return or
 at `state.commit` (7), are delivered after that commit, each as a new task in the

@@ -327,14 +327,11 @@ One `tokio::sync::broadcast` channel per host, capacity 1024, of
 `(LocalName, Arc<str>)` messages. Each `/events` stream subscribes and
 filters by its local name.
 
-stream items for a page do not use the bus, which loses messages
-for a lagging receiver. Each `/events` connection has its own lossless
-queue (19.2), written to the same response in order with the bus messages;
-a batch counts as taken when its write completes. The queue holds at most
-16 MiB of items; past it the connection's streams end `lagging` and the
-connection ends. A closed connection ends its streams `gone`.
-
-> For a 0.2.0 mod: there is no page queue and no 16 MiB limit; the page adapter (6.6 step 9) serves futures and streams one read at a time; a closed connection closes its page handles (6.6 step 7). The bus of this section stays.
+Async results for a page (the reads of its futures and streams, 6.6 step 9) do not
+use the bus, which loses messages for a lagging receiver. Each `/channel` connection
+has its own lossless queue of them (19.2), written in order; it holds at most 16 MiB,
+and past it the host closes the connection. A closed connection closes its page
+handles (6.6 step 7).
 
 ## 10. Tools and MCP
 
@@ -378,7 +375,9 @@ keeps only `blake3(token)` in memory, mapped to (toolset, handle).
 participant home, only the app issues toolset tokens, in its process (W6);
 the host also issues a token for each handle that `agent-tools.open` opens,
 when it opens; `/mcp/agent` answers it 401 until the toolset consents are held (19.5, 19.7;
-W6 as changed in spec §7). `issue_token` for the name `agent` fails `no_toolset`, also when
+W6 as changed in spec §7). Only a launch's `agent-handle` hands that token to `claude`, on
+fd 3, and no 0.2.0 launch carries one (19.3, The run, MCP), so today a handle token
+reaches no 0.2.0 `claude`. `issue_token` for the name `agent` fails `no_toolset`, also when
 a legacy toolset of that name is held (10.1): the only tokens bound to `agent` are handle tokens. In a
 preview, the program `watane` issues one token for `preview` with handle
 `preview` at start.

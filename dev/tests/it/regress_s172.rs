@@ -23,13 +23,13 @@ fn regress_s172_serve_without_answers_does_not_inherit_fake_answers() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("agent");
     copy(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/agent"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/s448-agent"),
         &dir,
     );
     std::fs::create_dir_all(dir.join("tests")).unwrap();
     std::fs::write(
-        dir.join("tests/ask.json"),
-        r#"{"fakes":{"watane:host/agent-access":{"ask":{"ok":"s1"}}},"steps":[{"call":"api.manage","returns":{"ok":"s1"}}]}"#,
+        dir.join("tests/ready.json"),
+        r#"{"steps":[{"call":"api.post-cancel-started","returns":false}]}"#,
     )
     .unwrap();
     let run = |args: &[&str]| -> Value {

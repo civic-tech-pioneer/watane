@@ -15,22 +15,12 @@ fn fixture() -> std::path::PathBuf {
 }
 
 #[test]
-fn regress_s319_linker_table_has_followed_keys_row() {
-    // The linker table (6.4) is in runtime; the allowed-import list in catalog.
-    let doc = ["/runtime/TECHNICAL.md", "/catalog/TECHNICAL.md"]
-        .map(|p| std::fs::read_to_string(format!("{}{p}", env!("CARGO_MANIFEST_DIR"))).unwrap())
-        .join("\n\n");
-    let table = doc
-        .split("| Import | Linked to |")
-        .nth(1)
-        .unwrap()
-        .split("\n\n")
-        .next()
-        .unwrap();
-    assert!(
-        table.contains("followed-keys"),
-        "6.4 linker table has no followed-keys row"
-    );
+fn regress_s319_followed_keys_stays_in_allowed_imports() {
+    let doc = std::fs::read_to_string(format!(
+        "{}/catalog/TECHNICAL.md",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
     let allowed = doc
         .split("Allowed imports:")
         .nth(1)
@@ -39,7 +29,7 @@ fn regress_s319_linker_table_has_followed_keys_row() {
         .next()
         .unwrap();
     assert!(
-        allowed.contains("followed-keys"),
+        allowed.contains("watane:host/followed-keys@0.2.0"),
         "allowed-import list has no followed-keys entry"
     );
 }

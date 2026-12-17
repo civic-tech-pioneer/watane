@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use watane_pkg::{Mod, ModError, PublisherKey, Rule, materialize_inputs};
 
-const HOST: &str = "package watane:host@0.1.0;\ninterface state {}\n";
+const HOST: &str = "package watane:host@0.2.0;\ninterface state {}\n";
 
 fn key() -> PublisherKey {
     PublisherKey::from_bytes([1; 32])
@@ -157,7 +157,7 @@ fn ac4_host_snapshot_differing_is_refused() {
         "a",
         &[(
             "watane-host",
-            "package watane:host@0.1.0;\ninterface other {}\n",
+            "package watane:host@0.2.0;\ninterface other {}\n",
         )],
         &[],
     );

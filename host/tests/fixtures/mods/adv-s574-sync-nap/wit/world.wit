@@ -1,0 +1,7 @@
+package mods:adv-s574-sync-nap@0.1.0;
+interface api { nap: func() -> u32; quick: func() -> u32; }
+world adv-s574-sync-nap {
+  import wasi:io/poll@0.2.12;
+  import wasi:clocks/monotonic-clock@0.2.0;
+  export api;
+}

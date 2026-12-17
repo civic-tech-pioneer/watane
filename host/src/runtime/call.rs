@@ -8,7 +8,7 @@ use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, Loc
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 #[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
@@ -51,7 +51,7 @@ struct Effects {
     manages: Vec<crate::manage::Effect>,
 }
 pub(crate) struct Chain {
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
     effects: Mutex<Effects>,
@@ -88,6 +88,11 @@ pub(crate) enum Immediate {
     Access { id: String },
 }
 impl Chain {
+    pub(crate) fn host(&self) -> Result<Arc<Host>, CallError> {
+        self.host
+            .upgrade()
+            .ok_or_else(|| CallError::new(CallCode::Cancelled, "host closed"))
+    }
     pub(crate) fn immediate(&self, effect: Immediate) {
         self.immediate
             .lock()
@@ -95,6 +100,7 @@ impl Chain {
             .push(effect);
     }
     fn rollback_immediate(&self, from: usize) {
+        let Ok(host) = self.host() else { return };
         let removed = self
             .immediate
             .lock()
@@ -103,15 +109,15 @@ impl Chain {
         for effect in removed {
             match effect {
                 Immediate::Session { rep, id } => {
-                    self.host.stop_v2_session(&id, serde_json::json!("gone"));
-                    self.host.v2_sessions.remove(rep);
+                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                    host.v2_sessions.remove(rep);
                 }
                 Immediate::Toolset { rep, id } => {
-                    self.host.v2_toolsets.remove(rep);
-                    self.host.close_handle(&id);
+                    host.v2_toolsets.remove(rep);
+                    host.close_handle(&id);
                 }
                 Immediate::Access { id } => {
-                    self.host.finish_access_v2(&id);
+                    host.finish_access_v2(&id);
                 }
             }
         }
@@ -123,12 +129,13 @@ pub(crate) struct LogGuard<'a> {
 }
 impl LogGuard<'_> {
     pub(crate) fn push(&mut self, effect: Effect) {
+        let Ok(host) = self.chain.host() else { return };
         // Debug form includes the owned strings, payloads and shared launch/request data.
         // Charge at least the inline enum size as well as that representation.
         let bytes = format!("{effect:?}")
             .len()
             .max(std::mem::size_of::<Effect>());
-        let limits = &self.chain.host.limits;
+        let limits = &host.limits;
         let used = self.chain.log_bytes.load(Ordering::Relaxed);
         if self.entries.len() >= limits.effect_entries
             || used.saturating_add(bytes) > limits.effect_bytes
@@ -209,7 +216,7 @@ pub(crate) struct Start {
     pub args: Args,
     pub publish: bool,
     pub subscription: bool,
-    /// A host-only export (`stream-sink`, `stream-producer`, `timer-sink`).
+    /// A host-only export: `watane:host/timer-sink@0.2.0` (the only one 0.2.0 has).
     pub internal: bool,
     pub origin: Option<String>,
     /// The install generation that the origin client had when the chain's first effect named it
@@ -281,7 +288,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     frame.ensure_active()?;
     let inv = &frame.invocation;
     let chain = &inv.chain;
-    let host = &chain.host;
+    let host = chain.host()?;
     let events = std::mem::take(&mut frame.outbox)
         .into_iter()
         .map(|event| {
@@ -343,7 +350,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         chain.firing_consumed.store(true, Ordering::Release);
     }
     if has_timers {
-        host.timers.reload(host);
+        host.timers.reload(&host);
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
@@ -357,7 +364,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     // The root call may already have drained this job. One background worker
     // per emitter handles its later commits, away from the guest actor thread.
     if start_drainer {
-        let worker_host = Arc::clone(host);
+        let worker_host = Arc::clone(&host);
         let emitter = inv.local.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("watane-detached-delivery".into())
@@ -925,8 +932,13 @@ pub(crate) fn test_rollback(host: &Host, chain: &Chain) {
 /// A chain in flight that holds `effects` and commits nothing, for the tests of the budgets.
 #[cfg(test)]
 pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
+    test_chain_with_publish(host, effects, false)
+}
+
+#[cfg(test)]
+fn test_chain_with_publish(host: &Host, effects: Vec<Effect>, publish: bool) -> Arc<Chain> {
     let chain = Arc::new(Chain {
-        host: host.weak.upgrade().expect("host open"),
+        host: std::sync::Weak::clone(&host.weak),
         snapshot: Arc::new(
             host.catalog
                 .lock()
@@ -935,7 +947,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         ),
         fakes: None,
         effects: Mutex::new(Effects::default()),
-        publish: false,
+        publish,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(effects),
@@ -1014,7 +1026,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     let link =
         !subscription && !internal && matches!(who, Who::Caller(Caller::Mod(_) | Caller::Page));
     let chain = Arc::new(Chain {
-        host: strong,
+        host: Arc::downgrade(&strong),
         snapshot: Arc::clone(&snapshot),
         fakes: host
             .fakes
@@ -1166,9 +1178,8 @@ impl Invocation {
     }
 
     pub(super) fn storage(&self) -> Result<(), CallError> {
-        let catalog = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let catalog = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
@@ -1189,9 +1200,8 @@ impl Invocation {
     }
     /// The mod of this invocation holds the grant, else `not_granted` (the stub of W9).
     pub(super) fn granted(&self, grant: &Grant, interface: &str) -> Result<(), CallError> {
-        let catalog = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let catalog = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
@@ -1214,7 +1224,8 @@ impl Invocation {
         function: &str,
         args: Value,
     ) -> Result<Value, CallError> {
-        let serial = self.chain.host.manage_serial.load(Ordering::Acquire);
+        let host = self.chain.host()?;
+        let serial = host.manage_serial.load(Ordering::Acquire);
         let fake = self.chain.fakes.as_ref().map(|fakes| {
             (
                 fakes.get("watane:host/manage").cloned().unwrap_or_default(),
@@ -1228,7 +1239,7 @@ impl Invocation {
             .expect("lock poisoned: another thread panicked while holding it")
             .manages
             .clone();
-        self.chain.host.manage_call(
+        host.manage_call(
             &self.local,
             fake.as_ref().map(|(fakes, serial)| (fakes, *serial)),
             queued,
@@ -1285,9 +1296,8 @@ impl Invocation {
         )
     }
     fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
-        let current = self
-            .chain
-            .host
+        let host = self.chain.host()?;
+        let current = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
@@ -1324,12 +1334,7 @@ impl Invocation {
             ));
         }
         if !target.is_some_and(|target| {
-            call_granted_for(
-                consumer,
-                interface,
-                &target.identity,
-                self.chain.host.is_preview(),
-            )
+            call_granted_for(consumer, interface, &target.identity, host.is_preview())
         }) {
             return Err(CallError::new(
                 CallCode::NotGranted,
@@ -1366,6 +1371,7 @@ impl Invocation {
         args: Value,
         expected: Option<&wasmtime::component::Type>,
     ) -> Result<(Value, Vec<super::limits::InboundGuard>), CallError> {
+        let host = self.chain.host()?;
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -1380,9 +1386,7 @@ impl Invocation {
                 .unwrap_or_else(|| Value::Array(Vec::new()));
             return Ok((value, Vec::new()));
         }
-        let current = self
-            .chain
-            .host
+        let current = host
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
@@ -1439,15 +1443,13 @@ impl Invocation {
                         // A typed collect returns bytes from S to C. Reserve
                         // before those bytes are lowered into C's store.
                         answer_inbound.push(
-                            self.chain
-                                .host
-                                .inbound
+                            host.inbound
                                 .reserve_value(
                                     m.identity.clone(),
                                     self.identity.clone(),
                                     &answer,
                                     expected,
-                                    &self.chain.host.limits,
+                                    &host.limits,
                                 )
                                 .map_err(|mut error| {
                                     error.message = format!(
@@ -1520,6 +1522,7 @@ impl Invocation {
         internal: bool,
         call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<Value, CallError> {
+        let host = self.chain.host()?;
         let mark = self
             .chain
             .log
@@ -1565,7 +1568,7 @@ impl Invocation {
                 if self.chain.fakes.is_some() {
                     return match values.pop() {
                         Some(value) => harness_value::read(
-                            &self.chain.host,
+                            &host,
                             &identity,
                             value,
                             name == "workflow.start",
@@ -1579,16 +1582,14 @@ impl Invocation {
                     Some(wasmtime::component::Val::Stream(value)) => {
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            self.chain
-                                .host
-                                .async_instances
+                            host.async_instances
                                 .close_value(&identity, wasmtime::component::Val::Stream(value))?;
                             return Err(CallError::new(
                                 CallCode::NoFunction,
                                 "stream result requires a page channel",
                             ));
                         };
-                        self.chain.host.page_stream_result(
+                        host.page_stream_result(
                             connection,
                             &identity,
                             wasmtime::component::Val::Stream(value),
@@ -1601,23 +1602,21 @@ impl Invocation {
                         {
                             let value = wasmtime::component::Val::Future(value);
                             return if name == "workflow.start" {
-                                self.chain.host.tool_workflow_value(&identity, value)
+                                host.tool_workflow_value(&identity, value)
                             } else {
-                                self.chain.host.tool_value(&identity, value)
+                                host.tool_value(&identity, value)
                             };
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            self.chain
-                                .host
-                                .async_instances
+                            host.async_instances
                                 .close_value(&identity, wasmtime::component::Val::Future(value))?;
                             return Err(CallError::new(
                                 CallCode::NoFunction,
                                 "future result requires a page channel",
                             ));
                         };
-                        self.chain.host.page_future_result(
+                        host.page_future_result(
                             connection,
                             &identity,
                             wasmtime::component::Val::Future(value),
@@ -1626,12 +1625,9 @@ impl Invocation {
                         )
                     }
                     Some(value) => match self.chain.connection.as_deref() {
-                        Some(connection) => self
-                            .chain
-                            .host
-                            .page_value(connection, &identity, value, cancel),
+                        Some(connection) => host.page_value(connection, &identity, value, cancel),
                         None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
-                            self.chain.host.tool_value(&identity, value)
+                            host.tool_value(&identity, value)
                         }
                         None => json::encode(&value),
                     },
@@ -1666,7 +1662,7 @@ impl Invocation {
         call_cancel: Option<Arc<crate::CallInterrupt>>,
     ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
-        let host = &chain.host;
+        let host = chain.host()?;
         if self.depth > host.limits.depth {
             return Err(CallError::limit(Limit::Depth, "nested call depth exceeded"));
         }
@@ -1785,13 +1781,13 @@ impl Invocation {
                         "mod was removed or updated",
                     ))
                 })?;
-            self.fence_catalog(&current).map_err(unavailable)?;
             if !active.enabled {
                 return Err(unavailable(CallError::new(
                     CallCode::Disabled,
                     "mod is disabled",
                 )));
             }
+            self.fence_catalog(&current).map_err(unavailable)?;
             // The origin client must still be there when the call starts, after the lock
             // (19, Terms): else the call carries the called mod's own identity. A firing also
             // reads its row again: one cancelled or replaced meanwhile is ignored (19.6).
@@ -1860,7 +1856,7 @@ impl Invocation {
                                         consumer,
                                         &link.interface,
                                         &active.identity,
-                                        self.chain.host.is_preview(),
+                                        host.is_preview(),
                                     )
                             })
                         })
@@ -2334,7 +2330,7 @@ impl Deliveries {
 
 fn process(delivery: &Delivery) {
     let chain = &delivery.chain;
-    let host = &chain.host;
+    let Ok(host) = chain.host() else { return };
     let job = &chain.job;
     let emitter = &delivery.emitter;
     let event = &delivery.event;
@@ -2372,7 +2368,7 @@ fn process(delivery: &Delivery) {
             }
             job.deliveries.store(count + 1, Ordering::Relaxed);
             let subscriber = Arc::new(Chain {
-                host: Arc::clone(host),
+                host: Arc::downgrade(&host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
@@ -2392,7 +2388,7 @@ fn process(delivery: &Delivery) {
                 agent: None,
                 denied: Mutex::new(None),
             });
-            register(host, &subscriber);
+            register(&host, &subscriber);
             let invocation = Invocation {
                 chain: Arc::clone(&subscriber),
                 local: m.local.clone(),
@@ -2411,7 +2407,7 @@ fn process(delivery: &Delivery) {
                 true,
                 false,
             );
-            take_and_apply(host, &subscriber, result.is_ok());
+            take_and_apply(&host, &subscriber, result.is_ok());
             // The effects of a delivery apply after its invoke (6.10).
             let manages = std::mem::take(
                 &mut subscriber
@@ -2444,6 +2440,36 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    #[test]
+    fn s574_v2_pipe_fence_stops_only_the_withdrawn_call_link() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let owner = LocalName::parse("consumer").unwrap();
+        let other_owner = LocalName::parse("other").unwrap();
+        let link: InterfaceName = "mods:provider/api@0.1.0".parse().unwrap();
+        let other_link: InterfaceName = "mods:other/api@0.1.0".parse().unwrap();
+        let withdrawn = Arc::new(crate::CallInterrupt::new());
+        let different_owner = Arc::new(crate::CallInterrupt::new());
+        let different_link = Arc::new(crate::CallInterrupt::new());
+        host.register_async_pipe(owner.clone(), link.clone(), &withdrawn);
+        host.register_async_pipe(other_owner, link.clone(), &different_owner);
+        host.register_async_pipe(owner.clone(), other_link, &different_link);
+        host.fence_async_pipes(&owner, &link);
+        assert!(withdrawn.load(), "the withdrawn link kept delivering");
+        assert!(!different_owner.load(), "a different owner was fenced");
+        assert!(!different_link.load(), "a different link was fenced");
+    }
+
+    #[test]
+    fn retained_call_chain_does_not_keep_home_locked_after_host_drop() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        drop(host);
+        assert_eq!(chain.host().err().unwrap().code, CallCode::Cancelled);
+        Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    }
 
     #[test]
     fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {
@@ -4151,7 +4177,7 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                host,
+                host: Arc::downgrade(&host),
                 snapshot,
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
@@ -4193,7 +4219,7 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let chain = |agent: Option<AgentRun>| {
             Arc::new(Chain {
-                host: Arc::clone(&host),
+                host: Arc::downgrade(&host),
                 snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
                 fakes: None,
                 effects: Mutex::new(Effects::default()),
@@ -4281,8 +4307,52 @@ mod tests {
         assert_eq!(committed_origin(&catalog), "local/counter");
     }
 
+    /// 6.6 step 6: withdrawing a `Call` grant through `Host::revoke` stops the 0.2.0 pipes that
+    /// run through that link, and no other. This is the path that took over from the 0.1.0
+    /// `end_lost_streams`: it fails if `set_grant` stops fencing.
     #[test]
-    fn ac7_s12a_subscription_rechecks_grant_after_waiting_for_its_lock() {
+    fn s574_revoking_a_call_grant_fences_its_live_async_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
+            .unwrap();
+        let recs = LocalName::parse("recs").unwrap();
+        let shelf = LocalName::parse("shelf").unwrap();
+        let grant = host
+            .get(&recs)
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|g| g.granted && matches!(g.grant, Grant::Call { .. }))
+            .expect("recs holds its Call grant on shelf")
+            .grant;
+        let Grant::Call { interface, .. } = &grant else {
+            unreachable!("matched above");
+        };
+        assert_eq!(interface.to_string(), "mods:shelf/items@0.1.0");
+        let other: InterfaceName = "mods:shelf/other@0.1.0".parse().unwrap();
+        let through = Arc::new(crate::CallInterrupt::new());
+        let other_link = Arc::new(crate::CallInterrupt::new());
+        let other_owner = Arc::new(crate::CallInterrupt::new());
+        host.register_async_pipe(recs.clone(), interface.clone(), &through);
+        host.register_async_pipe(recs.clone(), other, &other_link);
+        host.register_async_pipe(shelf, interface.clone(), &other_owner);
+        host.revoke(&recs, &grant).unwrap();
+        assert!(
+            through.load(),
+            "a pipe through the withdrawn link kept running"
+        );
+        assert!(!other_link.load(), "a pipe through another link was fenced");
+        assert!(!other_owner.load(), "another mod's pipe was fenced");
+    }
+
+    #[test]
+    fn ac7_s12a_subscription_rechecks_grant_after_selection() {
         let dir = tempfile::tempdir().unwrap();
         // Preview avoids consent here: this unit test isolates runtime delivery.
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
@@ -4302,34 +4372,32 @@ mod tests {
             .find(|g| matches!(g.grant, Grant::Subscribe { .. }))
             .unwrap()
             .grant;
-        let lock = Arc::new(crate::CallLock::default());
-        host.call_locks
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .insert("local/recs".into(), Arc::clone(&lock));
-        let guard = lock.hold();
-        let emitter = Arc::clone(&host);
-        let thread = std::thread::Builder::new()
-            .stack_size(16 << 20)
-            .spawn(move || {
-                emitter.call(
-                    &Caller::Page,
-                    &LocalName::parse("shelf").unwrap(),
-                    "items.add",
-                    serde_json::json!({"title":"X"}),
-                )
-            })
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        // The map and this test own two references. The third is the
-        // subscriber invocation waiting at its call lock, after grant selection.
-        while Arc::strong_count(&lock) < 3 {
-            assert!(Instant::now() < deadline, "delivery did not start");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        // This chain snapshots the selected subscriber before the grant changes.
+        // Async 0.2.0 exports do not wait on a per-mod call lock; admission must
+        // still consult the live catalog when this invocation starts.
+        let chain = test_chain_with_publish(&host, Vec::new(), true);
+        let invocation = Invocation {
+            chain,
+            local: recs.clone(),
+            identity: "local/recs".into(),
+            depth: 0,
+            hop: 0,
+            link: false,
+            origin: "local/recs".into(),
+            origin_gen: None,
+            via: None,
+        };
         host.revoke(&recs, &grant).unwrap();
-        drop(guard);
-        assert_eq!(thread.join().unwrap().unwrap(), Value::Null);
+        let error = invocation
+            .invoke(
+                &Who::Caller(Caller::Mod(LocalName::parse("shelf").unwrap())),
+                "mods:shelf/events@0.1.0.added",
+                Args::Json(serde_json::json!({"title":"X"})),
+                true,
+                false,
+            )
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::NotGranted);
         let reader = Arc::clone(&host);
         let received = std::thread::Builder::new()
             .stack_size(16 << 20)
@@ -4361,8 +4429,8 @@ mod tests {
                         .call(
                             &Caller::Page,
                             &LocalName::parse("advo-front").unwrap(),
-                            "api.cancel-then-sleep",
-                            serde_json::json!({"s": "x", "ms": 1_000_000_000u64}),
+                            "api.try-after-then-sleep",
+                            serde_json::json!({"id": "x", "ms": 1_000_000_000u64, "sleep": 1_000_000_000u64}),
                         )
                         .map_err(|e| e.code),
                 );
@@ -4388,8 +4456,8 @@ mod tests {
                             .call(
                                 &Caller::Page,
                                 &LocalName::parse("advo-front").unwrap(),
-                                "api.cancel-then-sleep",
-                                serde_json::json!({"s":"x", "ms":1_000_000_000u64}),
+                                "api.try-after-then-sleep",
+                                serde_json::json!({"id":"x", "ms":1_000_000_000u64, "sleep":1_000_000_000u64}),
                             )
                             .map_err(|e| e.code),
                     )
@@ -4466,8 +4534,8 @@ mod tests {
         drop(held);
     }
 
-    /// 19.6 (Timers): `Done.unavailable` says the call's own mod was disabled while it waited,
-    /// not a nested call's: a firing keeps its row for the first only.
+    /// 19.6 (Timers): a disabled call's own mod marks the chain unavailable;
+    /// a disabled nested target does not. Async exports start without CallLock.
     #[test]
     fn unavailable_is_the_own_mods_not_a_nested_calls() {
         let dir = tempfile::tempdir().unwrap();
@@ -4476,44 +4544,45 @@ mod tests {
         let names = ["latch", "relay", "advo", "advo-front"];
         host.install_folders(&names.map(|n| fixtures.join(n)), 0)
             .unwrap();
-        // Each case: the mod whose lock is held while the call waits, then disabled.
-        for (waits, own) in [("relay", false), ("advo-front", true)] {
-            let lock = Arc::new(crate::CallLock::default());
-            host.call_locks
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .insert(format!("local/{waits}"), Arc::clone(&lock));
-            let guard = lock.hold();
-            let caller = Arc::clone(&host);
-            let thread = std::thread::Builder::new()
-                .stack_size(16 << 20)
-                .spawn(move || {
-                    let mut start = Start::internal(
-                        Who::Caller(Caller::Page),
-                        LocalName::parse("advo-front").unwrap(),
-                        "api.cancel-then-sleep".into(),
-                        Args::Json(serde_json::json!({"s": "x", "ms": 0})),
-                        "local/advo-front".into(),
-                    );
-                    start.internal = false;
-                    run_start(&caller, start)
-                })
-                .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Arc::strong_count(&lock) < 3 {
-                assert!(
-                    Instant::now() < deadline,
-                    "the call did not wait for {waits}"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+        // Build each call from a snapshot taken before disable. Admission
+        // must check the current catalog, even for a previously selected mod.
+        for (waits, depth, function, args, own) in [
+            ("advo", 1, "api.done", serde_json::Value::Null, false),
+            (
+                "advo-front",
+                0,
+                "api.try-after-then-sleep",
+                serde_json::json!({"id":"x", "ms":0, "sleep":0}),
+                true,
+            ),
+        ] {
+            let chain = test_chain(&host, Vec::new());
             let local = LocalName::parse(waits).unwrap();
+            let invocation = Invocation {
+                chain: Arc::clone(&chain),
+                local: local.clone(),
+                identity: format!("local/{waits}"),
+                depth,
+                hop: 0,
+                link: false,
+                origin: "local/advo-front".into(),
+                origin_gen: None,
+                via: None,
+            };
             host.disable(&local).unwrap();
-            drop(guard);
-            let done = thread.join().unwrap();
-            let code = done.result.as_ref().map_err(|e| e.code).err();
-            assert_eq!(code, Some(CallCode::Disabled), "{waits}");
-            assert_eq!(done.unavailable, own, "{waits}");
+            let error = invocation
+                .invoke_inner(
+                    &Who::Caller(Caller::Page),
+                    function,
+                    Args::Json(args),
+                    false,
+                    false,
+                    None,
+                )
+                .err()
+                .expect("disabled call refused");
+            assert_eq!(error.code, CallCode::Disabled, "{waits}");
+            assert_eq!(chain.unavailable.load(Ordering::Acquire), own, "{waits}");
             host.enable(&local).unwrap();
         }
     }

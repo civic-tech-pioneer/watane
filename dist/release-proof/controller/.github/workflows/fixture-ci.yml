@@ -13,7 +13,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Fetch digest-pinned release tool
         run: python3 download_tools.py dev fetch
-      - run: rustup target add wasm32-wasip2
+      - run: rustup target add wasm32-wasip2 wasm32-wasip3
       - name: Test provider and consumer from their exact inputs
         run: |
           set -euo pipefail

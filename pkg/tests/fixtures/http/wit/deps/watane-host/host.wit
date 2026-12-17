@@ -1,2 +1,2 @@
-package watane:host@0.1.0;
-interface https-stream { start: func() -> u32; }
+package watane:host@0.2.0;
+interface accounts { start: func() -> u32; }
