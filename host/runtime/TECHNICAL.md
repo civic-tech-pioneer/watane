@@ -374,8 +374,8 @@ Top-level `call(caller, local, "<interface>.<function>", args)`:
    enabled (`disabled`) and have a logic part (`no_function`).
 2. Find the function: `<interface>` is the short name
    (`InterfaceName::interface()`) of an interface in `world().exports`; a
-   subscription export, a host-only export (`stream-sink`, `stream-producer`,
-   `timer-sink`, 19.1) or a function with a resource type is `no_function`.
+   subscription export, the host-only `timer-sink` export (19.1), or a
+   function with a resource type is `no_function`.
 3. Convert `args` (section 6.9); a mismatch is `bad_request` with the path.
 4. Create the chain context: depth 0, hop 0, empty effects.
 5. Invoke (below). Convert the result to JSON.

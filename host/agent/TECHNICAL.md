@@ -887,91 +887,23 @@ impl Host {
 pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }
 ```
 
-- **Test streams** (feature `test-streams`, off by default; host 1). The stream tests (13.2)
-  need a producer of host streams without `claude`, HTTPS or agent tools, a consumer that takes nothing, a clock they control, and the
-  writer's numbers for the budgets. The feature gives them; no mod, page or
-  tool reaches it, and the release builds never hold it (`cargo tree -e features -i
-  watane-host --workspace --edges normal` names no
-  `test-streams`). Host's own tests enable it by a
-  dev-dependency of the crate on itself:
-  `watane-host = { path = ".", features = ["test-streams"] }`.
-  - `Host::test_stream(consumer)` opens a host stream as a host start does
-    (19.2: the consumer's limit of 32, `full`; origin client the consumer
-    mod), applied at once (no chain). `TestConsumer::Mod(local)` makes the
-    mod its consumer (it must export `stream-sink`, else `not-yours`);
-    `TestConsumer::Held { origin }` makes a host-side consumer that takes no
-    batch until `TestStream::take` (a consumer that "never takes and does not
-    defer"); each held stream is a consumer of its own (no limit of 32), and
-    its queued bytes count against the origin client named by `origin` (an
-    identity text, 19, Terms) and the host, so a test can fill an origin
-    client's 128 MiB and the host's 512 MiB without a mod per origin.
-  - `TestStream::push` queues one item under every rule of 19.2 (in flight,
-    byte budgets, `too-large`); `paused()` is true while the host has stopped
-    reading this source (in flight past its limit, or deferred), the "stops
-    reading its source" of 19.2; `close(outcome)` closes it as a producer;
-    `ended()` is the outcome the producer side got, once it ended.
-  - `TestStream::deliveries()` lists every `items` call made for the stream,
-    in order: the numbers of its batch and how it came back (`Taken`,
-    `Deferred`, `Failed`). It is the oracle of "counted deliveries".
-  - `Host::test_stream_deferred_and_full(id)` reads whether the stream is
-    deferred and its writer is waiting for room. The loopback HTTPS test
-    uses it to synchronize resume with backpressure.
-  - `Host::test_pending_hand_off(id)` reads whether an in-flight chain has
-    queued that stream's hand-off. The disable test waits for this effect
-    instead of guessing when a spawned call reaches it.
-  - `Host::set_test_clock(TestClock)` replaces the clock of the lag clock and
-    the deferral backstop of 19.2 (not the
-    timers of 19.6, which tests wait for in real time); `TestClock::advance`
-    moves it, and the host checks the stream clocks at each advance.
-  - `Host::test_stats()` reads the counters of the state writer (7) since
-    open: commits, the wall time spent in them (redb commit, fsync included), and
-    the part of both that the host's own writes made (every commit of `state.rs` that is not a
-    mod's transaction: timer writes, the scratch rows added, deleted or removed, the generation, a removed mod's state;
-    the rest are the mods' transactions),
-    and the state bytes read and written by calls (keys and values through
-    `state`, host tables excluded). The load test takes the writer
-    busy share and the state bytes written per item from two readings.
+- **Test hooks** (feature `test-streams`, off by default; host 1). Host tests enable this feature through a dev-dependency on `watane-host`. The hooks are unavailable to a guest mod and are excluded from normal release builds. `TestClock` advances the host's stream lag and deferral clock; timer firings use real time. `TestStats` reports state writer commits, host commits, and call state bytes. `AgentHold` pauses agent tool runs at the authority check and reports waiting and completed runs. These hooks support the host's quota and lifecycle tests; the removed `TestStream` and `TestConsumer` guest-sink fixtures are not part of the 0.2.0 contract.
 
 ```rust
 #[cfg(feature = "test-streams")]
 impl Host {
-    pub fn test_stream(&self, consumer: TestConsumer) -> Result<TestStream, StreamError>;
-    pub fn test_stream_deferred_and_full(&self, id: &str) -> bool;
-    pub fn test_pending_hand_off(&self, id: &str) -> bool;
     pub fn set_test_clock(&self, clock: TestClock);
     pub fn test_stats(&self) -> TestStats;
+    pub fn hold_agent_runs(&self) -> AgentHold;
 }
 #[cfg(feature = "test-streams")]
-pub enum TestConsumer { Mod(LocalName), Held { origin: String } }
-#[cfg(feature = "test-streams")]
-/// Debug, Clone, PartialEq: the WIT `stream-error` (19.1).
-pub enum StreamError { NotYours, UnknownStream, Full, TooLarge }
-#[cfg(feature = "test-streams")]
-/// Debug, Clone (shares the clock); starts at the real now.
 pub struct TestClock { /* private */ }
 #[cfg(feature = "test-streams")]
 impl TestClock { pub fn new() -> TestClock; pub fn advance(&self, by: Duration); }
 #[cfg(feature = "test-streams")]
-pub struct TestStream { /* private: the stream id and a Weak of the host */ }
+pub struct TestStats { /* writer counters */ }
 #[cfg(feature = "test-streams")]
-impl TestStream {
-    pub fn id(&self) -> &str;                               // 32 hex chars
-    pub fn push(&self, body: &[u8]) -> Result<(), StreamError>;
-    pub fn paused(&self) -> bool;
-    pub fn close(&self, outcome: &str);                     // the outcome in the JSON of 6.9, e.g. "closed"
-    pub fn ended(&self) -> Option<serde_json::Value>;       // the outcome in the JSON of 6.9
-    pub fn take(&self) -> Vec<(u64, Vec<u8>)>;              // `Held` only: takes every queued item
-    pub fn deliveries(&self) -> Vec<Delivery>;
-}
-#[cfg(feature = "test-streams")]
-#[derive(Debug, Clone, PartialEq)]
-pub struct Delivery { pub seqs: Vec<u64>, pub answer: DeliveryAnswer }
-#[cfg(feature = "test-streams")]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DeliveryAnswer { Taken, Deferred, Failed }
-#[cfg(feature = "test-streams")]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TestStats { pub commits: u64, pub commit_time: Duration, pub host_commits: u64, pub host_commit_time: Duration, pub state_bytes_read: u64, pub state_bytes_written: u64 }
+impl AgentHold { pub fn waiting(&self) -> usize; pub fn finished(&self) -> usize; pub fn release(&self); }
 ```
 
 ## Not designed yet
