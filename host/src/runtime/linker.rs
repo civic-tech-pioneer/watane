@@ -328,8 +328,8 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
                         .expect("test network lock poisoned")
                         .clone()
                 })
-            });
-        }
+            })
+        };
         wasmtime_wasi_http::WasiHttpCtxView {
             ctx: &mut self.http,
             table: &mut self.table,

@@ -485,7 +485,7 @@ impl AsyncInstances {
         frame: CallFrame,
         commit: Commit,
     ) -> Result<WireReturn, CallError> {
-        let host = frame.invocation.chain.host.clone();
+        let host = std::sync::Weak::<Host>::clone(&frame.invocation.chain.host);
         let (reply, result) = tokio::sync::oneshot::channel();
         let sender = match self.actor_sender(engine, compiled, limits, &identity, interrupt, host) {
             Ok(sender) => sender,
@@ -645,7 +645,7 @@ impl AsyncInstances {
         commit: Commit,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>, CallError> {
         let (reply, result) = tokio::sync::oneshot::channel();
-        let host = frame.invocation.chain.host.clone();
+        let host = std::sync::Weak::<Host>::clone(&frame.invocation.chain.host);
         let mut command = Command::Call {
             function,
             params,
