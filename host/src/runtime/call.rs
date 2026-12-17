@@ -2442,6 +2442,26 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn s574_v2_pipe_fence_stops_only_the_withdrawn_call_link() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let owner = LocalName::parse("consumer").unwrap();
+        let other_owner = LocalName::parse("other").unwrap();
+        let link: InterfaceName = "mods:provider/api@0.1.0".parse().unwrap();
+        let other_link: InterfaceName = "mods:other/api@0.1.0".parse().unwrap();
+        let withdrawn = Arc::new(crate::CallInterrupt::new());
+        let different_owner = Arc::new(crate::CallInterrupt::new());
+        let different_link = Arc::new(crate::CallInterrupt::new());
+        host.register_async_pipe(owner.clone(), link.clone(), &withdrawn);
+        host.register_async_pipe(other_owner, link.clone(), &different_owner);
+        host.register_async_pipe(owner.clone(), other_link, &different_link);
+        host.fence_async_pipes(&owner, &link);
+        assert!(withdrawn.load(), "the withdrawn link kept delivering");
+        assert!(!different_owner.load(), "a different owner was fenced");
+        assert!(!different_link.load(), "a different link was fenced");
+    }
+
+    #[test]
     fn retained_call_chain_does_not_keep_home_locked_after_host_drop() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();

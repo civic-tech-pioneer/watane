@@ -734,6 +734,31 @@ fn sum_pending(logs: Vec<Pending>) -> Pending {
 mod tests {
     use super::*;
 
+    #[test]
+    fn s574_v2_start_generation_check_rejects_replaced_install() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        let provider = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mods/s448-provider");
+        host.install_folders(&[provider], 0).unwrap();
+        let local = LocalName::parse("s448-provider").unwrap();
+        let mut catalog = host.catalog.lock().unwrap();
+        let generation = catalog.install_of(&local);
+        assert!(live_mod(
+            &catalog,
+            Some(&local),
+            "local/s448-provider",
+            generation
+        ));
+        catalog.bump_install(&local);
+        assert!(!live_mod(
+            &catalog,
+            Some(&local),
+            "local/s448-provider",
+            generation
+        ));
+    }
+
     /// 19.3 step 5 (review r7, F7.1): the pending of the chains in flight counts each stream's
     /// own items and bytes, summed over the chains, beside the origin's and host's bytes.
     #[test]
