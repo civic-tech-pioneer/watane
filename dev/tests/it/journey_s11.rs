@@ -64,7 +64,7 @@ impl exports::mods::reading_list::books::Guest for Mod {
     async fn add(title: String) -> u32 {
         let mut titles = books(); titles.push(title.clone());
         state::put("books", &serde_json::to_vec(&titles).unwrap()).expect("state put");
-        mods::reading_list::events::added(&title).await.expect("event added"); titles.len() as u32
+        mods::reading_list::events::added(title).await.expect("event added"); titles.len() as u32
     }
     async fn all() -> Vec<String> { books() }
     async fn list() -> Vec<String> { books() }
