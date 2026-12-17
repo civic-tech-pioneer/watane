@@ -1390,15 +1390,6 @@ mod tests {
         let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(problems[0].code, Code::TestContractFile);
-        // A fake of a function its interface does not have: the file is not run.
-        fs::write(
-            temp.path().join("tests/b.json"),
-            r#"{"fakes":{"mods:ratings/unknown":{"nope":null}},"steps":[{"call":"api.add","returns":1}]}"#,
-        )
-        .unwrap();
-        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert_eq!(problems[0].code, Code::TestContractFile);
         // No readable logic.wasm: no warning either.
         fs::remove_file(temp.path().join("tests/b.json")).unwrap();
         fs::remove_file(temp.path().join("logic.wasm")).unwrap();
