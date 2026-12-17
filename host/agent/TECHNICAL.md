@@ -865,7 +865,7 @@ impl Host {
   check of 19.4 stay those of the URL. Every check of 19.4 runs on the URL as the mod wrote it,
   unchanged: the `Http` grants, the `openai` endpoints, the judge binding and its parse. With no
   `set_test_net` a name connects to the real name, by the
-  system's resolver (a unit test of `https_stream.rs` shows it). `set_test_net` again replaces
+  system's resolver. The route validation tests live in `http.rs`. `set_test_net` again replaces
   the routes. A route belongs to the streams that start after it.
   `ScriptedResponses` gives the addresses (`responses_addr`, `judge_addr`)
   and the root (`ca_pem`). `dev/tests/it/scripted_host.rs` is the example: a home with a `Confirm` whose
