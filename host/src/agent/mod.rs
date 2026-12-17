@@ -57,11 +57,6 @@ pub(crate) enum Effect {
         /// The install generation of `to` at the call (19.6, At apply).
         to_gen: Option<u64>,
     },
-    Resume {
-        id: String,
-        by: Consumer,
-        handoffs: u32,
-    },
     TimerAfter {
         owner: ModRef,
         id: String,
