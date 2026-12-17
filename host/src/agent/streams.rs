@@ -1,6 +1,5 @@
-//! H1: the stream table, FIFO delivery to consumers, batches, `taken`/`defer`, the lag
-//! clock, the deferral backstop, byte budgets, ends and page connections
-//! (TECHNICAL 19.2, 8.4, 9.3).
+//! H1: page connections, and the host-stream table that only tests open since 0.1.0 left:
+//! byte budgets, the lag clock, the deferral backstop and ends (TECHNICAL 19.2, 8.4, 9.3).
 
 #![cfg_attr(
     not(feature = "test-streams"),
@@ -8,20 +7,16 @@
 )]
 
 use super::ModRef;
-use crate::runtime::call::{Args, Start, Who, run_start};
 use crate::{Host, LocalName};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::task::Waker;
 use std::time::{Duration, Instant};
-use wasmtime::component::Val;
 
 pub(crate) const MAX_ITEMS: usize = 256;
 pub(crate) const MAX_BYTES: usize = 4 << 20;
 pub(crate) const MAX_ITEM: usize = 4 << 20;
-const BATCH_ITEMS: usize = 256;
-const BATCH_BYTES: usize = 1 << 20;
 const ORIGIN_BUDGET: usize = 128 << 20;
 const HOST_BUDGET: usize = 512 << 20;
 /// The most a close item (`ask-resolved`) can take: a decimal `u64` id, `by` and `outcome` from
@@ -31,7 +26,6 @@ const CONN_BUDGET: usize = 16 << 20;
 pub(crate) const MAX_OPEN: usize = 32;
 const LAG: Duration = Duration::from_secs(10);
 const BACKSTOP: Duration = Duration::from_secs(300);
-pub(crate) const STREAM_SINK: &str = "watane:host/stream-sink@0.1.0";
 
 /// The WIT `stream-error` (19.1).
 #[derive(Debug, Clone, PartialEq)]
@@ -70,32 +64,17 @@ impl Consumer {
         }
     }
 }
-#[derive(Clone, Debug)]
-struct Item {
-    seq: u64,
-    body: Vec<u8>,
-    hop: u8,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum State {
-    Idle,
-    Queued,
-    Running,
-}
+/// A queued item: its `seq` and its body.
+type Item = (u64, Vec<u8>);
 #[derive(Debug)]
 struct Stream {
     consumer: Consumer,
     origin: String,
-    /// The install generation of the origin client when the stream opened (19, Terms).
-    origin_gen: Option<u64>,
     next_seq: u64,
     queue: VecDeque<Item>,
     bytes: usize,
     /// Bytes held in the budgets for the closes of the asks and checks that are open (19.2).
     reserved: usize,
-    state: State,
-    retry_len: Option<usize>,
-    failed_once: bool,
     deferred: Option<Instant>,
     full_since: Option<Instant>,
     /// The refused push or open: its item bytes, and the reserve it asked for (19.2, In flight).
@@ -105,18 +84,16 @@ struct Stream {
     test: bool,
 }
 impl Stream {
-    fn new(consumer: Consumer, (origin, origin_gen): (String, Option<u64>), test: bool) -> Self {
+    /// Only the tests open a stream: no 0.2.0 path does (S574).
+    #[cfg(test)]
+    fn new(consumer: Consumer, origin: String, test: bool) -> Self {
         Self {
             consumer,
             origin,
-            origin_gen,
             next_seq: 1,
             queue: VecDeque::new(),
             bytes: 0,
             reserved: 0,
-            state: State::Idle,
-            retry_len: None,
-            failed_once: false,
             deferred: None,
             full_since: None,
             needs_ready: None,
@@ -140,35 +117,6 @@ struct Conn {
     async_bytes: usize,
     waker: Option<Waker>,
     ended: bool,
-}
-
-#[derive(Debug)]
-enum Notify {
-    SinkEnded(Value),
-}
-#[derive(Debug)]
-enum Task {
-    Items(String),
-    Notify {
-        sid: String,
-        origin: String,
-        origin_gen: Option<u64>,
-        what: Notify,
-    },
-}
-
-/// How an `items` call came back (19.9).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum DeliveryAnswer {
-    Taken,
-    Deferred,
-    Failed,
-}
-/// One `items` call of a test stream (19.9).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Delivery {
-    pub seqs: Vec<u64>,
-    pub answer: DeliveryAnswer,
 }
 
 #[derive(Debug)]
@@ -231,18 +179,13 @@ struct Inner {
     host_bytes: usize,
     conns: HashMap<String, Conn>,
     used_conn_ids: HashSet<String>,
-    tasks: BTreeMap<LocalName, VecDeque<Task>>,
-    busy: HashSet<LocalName>,
     waiting: BTreeSet<String>,
     /// A ready scan found the chains gate or a log busy: the worker owes it (19.2, In flight).
     scan_owed: bool,
     clock: Clock,
     ended_host: HashMap<String, Value>,
-    deliveries: HashMap<String, Vec<Delivery>>,
     /// The host, once `start` ran: the chains in flight whose pending bytes a ready scan counts.
     host: Option<Weak<Host>>,
-    /// Run when a host stream ends: the claude session kills its process group (19.3).
-    on_end: HashMap<String, Box<dyn FnOnce() + Send>>,
 }
 
 pub(crate) struct Hub {
@@ -270,18 +213,6 @@ fn case_of(outcome: &Value) -> String {
         Value::Object(o) => o.keys().next().cloned().unwrap_or_default(),
         _ => String::new(),
     }
-}
-fn batch_len(queue: &VecDeque<Item>) -> usize {
-    let mut bytes = 0;
-    let mut n = 0;
-    for item in queue {
-        if n >= BATCH_ITEMS || (n > 0 && bytes + item.body.len() > BATCH_BYTES) {
-            break;
-        }
-        bytes += item.body.len();
-        n += 1;
-    }
-    n
 }
 
 impl Hub {
@@ -324,32 +255,11 @@ impl Hub {
                 inner = self.lock();
                 continue;
             }
-            let next = inner.next_task();
-            let Some((local, task)) = next else {
-                inner = self
-                    .cv
-                    .wait_timeout(inner, Duration::from_millis(50))
-                    .expect("lock poisoned: another thread panicked while holding it")
-                    .0;
-                continue;
-            };
-            drop(inner);
-            if let Some(host) = weak.upgrade() {
-                let hub = Arc::clone(self);
-                let spawned = std::thread::Builder::new()
-                    .name("watane-delivery".into())
-                    .stack_size(16 << 20)
-                    .spawn(move || {
-                        hub.exec(&host, &local, task);
-                        drop(host);
-                        hub.lock().busy.remove(&local);
-                        hub.cv.notify_all();
-                    });
-                if spawned.is_err() {
-                    eprintln!("watane: cannot start a stream delivery thread");
-                }
-            }
-            inner = self.lock();
+            inner = self
+                .cv
+                .wait_timeout(inner, Duration::from_millis(50))
+                .expect("lock poisoned: another thread panicked while holding it")
+                .0;
         }
     }
 
@@ -472,197 +382,15 @@ impl Hub {
         ConnPoll::Pending
     }
 
-    // ---- execution of deliveries --------------------------------------------------------
-
-    fn exec(self: &Arc<Self>, host: &Arc<Host>, local: &LocalName, task: Task) {
-        match task {
-            Task::Items(sid) => self.exec_items(host, local, &sid),
-            Task::Notify {
-                sid,
-                origin,
-                origin_gen,
-                what,
-            } => {
-                let (function, args) = match what {
-                    Notify::SinkEnded(outcome) => (
-                        format!("{STREAM_SINK}.ended"),
-                        json!({"s": sid, "outcome": outcome}),
-                    ),
-                };
-                let mut start =
-                    Start::internal(Who::Host, local.clone(), function, Args::Json(args), origin);
-                start.origin_gen = origin_gen;
-                let done = run_start(host, start);
-                if let Err(error) = done.result {
-                    eprintln!(
-                        "watane: stream {sid} notification to {local} failed: {:?}: {}",
-                        error.code, error.message
-                    );
-                }
-            }
-        }
-    }
-    fn exec_items(self: &Arc<Self>, host: &Arc<Host>, local: &LocalName, sid: &str) {
-        let prepared = {
-            let mut inner = self.lock();
-            let Some(s) = inner.streams.get_mut(sid) else {
-                return;
-            };
-            match &s.consumer {
-                Consumer::Mod(m) if &m.local == local => {}
-                Consumer::Mod(m) => {
-                    // Handed off while queued: go to the new consumer's queue.
-                    let to = m.local.clone();
-                    inner
-                        .tasks
-                        .entry(to)
-                        .or_default()
-                        .push_back(Task::Items(sid.to_owned()));
-                    return;
-                }
-                #[cfg(test)]
-                Consumer::Held { .. } => {
-                    s.state = State::Idle;
-                    return;
-                }
-            }
-            if s.deferred.is_some() || s.queue.is_empty() {
-                s.state = State::Idle;
-                return;
-            }
-            let n = s
-                .retry_len
-                .unwrap_or_else(|| batch_len(&s.queue))
-                .min(s.queue.len());
-            s.state = State::Running;
-            let items: Vec<Item> = s.queue.iter().take(n).cloned().collect();
-            (n, items, (s.origin.clone(), s.origin_gen))
-        };
-        let (n, items, (origin, origin_gen)) = prepared;
-        let hop = items
-            .iter()
-            .map(|i| i.hop)
-            .max()
-            .unwrap_or(0)
-            .saturating_add(1);
-        let who = Who::Host;
-        let seqs: Vec<u64> = items.iter().map(|i| i.seq).collect();
-        let vals = Val::List(
-            items
-                .iter()
-                .map(|i| {
-                    Val::Record(vec![
-                        ("seq".into(), Val::U64(i.seq)),
-                        (
-                            "body".into(),
-                            Val::List(i.body.iter().map(|b| Val::U8(*b)).collect()),
-                        ),
-                    ])
-                })
-                .collect(),
-        );
-        let mut start = Start::internal(
-            who,
-            local.clone(),
-            format!("{STREAM_SINK}.items"),
-            Args::Vals(vec![Val::String(sid.to_owned()), vals]),
-            origin,
-        );
-        start.hop = hop;
-        start.origin_gen = origin_gen;
-        start.defers = true;
-        let done = run_start(host, start);
-        let taken = matches!(&done.result, Ok(Value::String(v)) if v == "taken");
-        let mut inner = self.lock();
-        let now = inner.clock.now();
-        let Some(s) = inner.streams.get_mut(sid) else {
-            return;
-        };
-        let record = |answer| Delivery {
-            seqs: seqs.clone(),
-            answer,
-        };
-        let test = s.test;
-        if taken {
-            s.failed_once = false;
-            s.retry_len = None;
-            s.state = State::Idle;
-            if test {
-                inner
-                    .deliveries
-                    .entry(sid.to_owned())
-                    .or_default()
-                    .push(record(DeliveryAnswer::Taken));
-            }
-            inner.pop(sid, n);
-            inner.schedule(sid);
-        } else if done.deferred {
-            s.deferred = Some(now);
-            s.full_since = None;
-            s.failed_once = false;
-            s.retry_len = None;
-            s.state = State::Idle;
-            if test {
-                inner
-                    .deliveries
-                    .entry(sid.to_owned())
-                    .or_default()
-                    .push(record(DeliveryAnswer::Deferred));
-            }
-        } else {
-            if let Err(error) = &done.result {
-                eprintln!(
-                    "watane: items of stream {sid} to {local} failed: {:?}: {}",
-                    error.code, error.message
-                );
-            }
-            let first_failure = !s.failed_once;
-            if test {
-                inner
-                    .deliveries
-                    .entry(sid.to_owned())
-                    .or_default()
-                    .push(record(DeliveryAnswer::Failed));
-            }
-            if first_failure {
-                if let Some(s) = inner.streams.get_mut(sid) {
-                    s.failed_once = true;
-                    s.retry_len = Some(n);
-                    s.state = State::Queued;
-                }
-                inner
-                    .tasks
-                    .entry(local.clone())
-                    .or_default()
-                    .push_front(Task::Items(sid.to_owned()));
-            } else {
-                inner.end(sid, json!("consumer-failed"), false);
-            }
-        }
-        drop(inner);
-        self.cv.notify_all();
-    }
-
     // ---- host streams of `claude` (19.3) -----------------------------------------------
 
-    /// Opens a host stream whose consumer is a mod; `on_end` runs once when it ends.
-    pub fn open_host(
-        &self,
-        id: String,
-        consumer: ModRef,
-        origin: (String, Option<u64>),
-        on_end: Box<dyn FnOnce() + Send>,
-    ) {
-        let mut inner = self.lock();
-        inner.create(id.clone(), Consumer::Mod(consumer), origin, false);
-        inner.on_end.insert(id, on_end);
-    }
     /// The hub's clock: real, or the one a test moves (19.9).
     pub(crate) fn now(&self) -> Instant {
         self.lock().clock.now()
     }
     /// A push by the host as producer (19.2): `full` when the stream, the origin client or the
     /// host is at its limit, so that the source waits.
+    #[cfg(test)]
     pub fn host_push(&self, id: &str, body: &[u8]) -> Result<(), StreamError> {
         self.push_as_host(id, body, 0, false)
     }
@@ -785,7 +513,7 @@ impl Hub {
                 .map(|s| s.reserved -= reserve);
             if taken.is_some() {
                 inner.free(&origin, reserve);
-                inner.enqueue(id, body.to_vec(), 0);
+                inner.enqueue(id, body.to_vec());
                 // The close turned its reserve into one item: the net charge went down.
                 inner.scan_ready();
                 drop(inner);
@@ -803,9 +531,9 @@ impl Hub {
         )?;
         if close {
             // A close item is no producer push: the refusal and the lag clock stay (19.3 step 5).
-            inner.enqueue(id, body.to_vec(), 0);
+            inner.enqueue(id, body.to_vec());
         } else {
-            inner.commit_push(id, body.to_vec(), 0);
+            inner.commit_push(id, body.to_vec());
         }
         if reserve > 0 {
             if let Some(s) = inner.streams.get_mut(id) {
@@ -852,7 +580,7 @@ impl Hub {
             return Err(StreamError::Full);
         }
         let id = random_id();
-        inner.create(id.clone(), consumer, (origin, None), true);
+        inner.create(id.clone(), consumer, origin, true);
         Ok(id)
     }
     /// A push by the host as producer, applied at once.
@@ -903,7 +631,7 @@ impl Hub {
         if !s.consumer.held() {
             return vec![];
         }
-        let taken: Vec<(u64, Vec<u8>)> = s.queue.iter().map(|i| (i.seq, i.body.clone())).collect();
+        let taken: Vec<(u64, Vec<u8>)> = s.queue.iter().cloned().collect();
         let n = taken.len();
         inner.pop(id, n);
         taken
@@ -922,13 +650,8 @@ fn producer_outcome(outcome: Value) -> Value {
 }
 
 impl Inner {
-    fn create(
-        &mut self,
-        id: String,
-        consumer: Consumer,
-        origin: (String, Option<u64>),
-        test: bool,
-    ) {
+    #[cfg(test)]
+    fn create(&mut self, id: String, consumer: Consumer, origin: String, test: bool) {
         if let Some(key) = consumer.key() {
             *self.open.entry(key).or_default() += 1;
         }
@@ -942,43 +665,9 @@ impl Inner {
             }
         }
     }
-    fn next_task(&mut self) -> Option<(LocalName, Task)> {
-        let local = self
-            .tasks
-            .iter()
-            .find(|(local, q)| !q.is_empty() && !self.busy.contains(*local))
-            .map(|(local, _)| local.clone())?;
-        let task = self.tasks.get_mut(&local)?.pop_front()?;
-        self.busy.insert(local.clone());
-        Some((local, task))
-    }
     fn wake(&mut self, conn: &str) {
         if let Some(waker) = self.conns.get_mut(conn).and_then(|c| c.waker.take()) {
             waker.wake();
-        }
-    }
-    /// Queues a batch delivery for a consumer mod, or wakes a page connection.
-    fn schedule(&mut self, id: &str) {
-        let Some(s) = self.streams.get_mut(id) else {
-            return;
-        };
-        if s.queue.is_empty() {
-            return;
-        }
-        match &s.consumer {
-            Consumer::Mod(m) => {
-                if s.state != State::Idle || s.deferred.is_some() {
-                    return;
-                }
-                s.state = State::Queued;
-                let local = m.local.clone();
-                self.tasks
-                    .entry(local)
-                    .or_default()
-                    .push_back(Task::Items(id.to_owned()));
-            }
-            #[cfg(test)]
-            Consumer::Held { .. } => {}
         }
     }
     /// The one admission check, on the stream `s`: `len` item bytes and `reserve` more must fit
@@ -1026,15 +715,15 @@ impl Inner {
     }
     /// A producer's push committed: the refusal before it ends, and its lag timer (19.2, Lag
     /// clock). A close item and a rollback end nothing.
-    fn commit_push(&mut self, id: &str, body: Vec<u8>, hop: u8) {
-        self.enqueue(id, body, hop);
+    fn commit_push(&mut self, id: &str, body: Vec<u8>) {
+        self.enqueue(id, body);
         if let Some(s) = self.streams.get_mut(id) {
             s.needs_ready = None;
             s.full_since = None;
         }
         self.waiting.remove(id);
     }
-    fn enqueue(&mut self, id: &str, body: Vec<u8>, hop: u8) {
+    fn enqueue(&mut self, id: &str, body: Vec<u8>) {
         let Some(s) = self.streams.get_mut(id) else {
             return;
         };
@@ -1045,13 +734,13 @@ impl Inner {
         let seq = s.next_seq;
         s.next_seq += 1;
         s.bytes += len;
-        s.queue.push_back(Item { seq, body, hop });
+        s.queue.push_back((seq, body));
         let origin = s.origin.clone();
         *self.origin_bytes.entry(origin).or_default() += len;
         self.host_bytes += len;
-        self.schedule(id);
     }
     /// The consumer took the first `n` items.
+    #[cfg(test)]
     fn pop(&mut self, id: &str, n: usize) {
         let Some(s) = self.streams.get_mut(id) else {
             return;
@@ -1059,7 +748,7 @@ impl Inner {
         let mut freed = 0;
         for _ in 0..n {
             if let Some(item) = s.queue.pop_front() {
-                freed += item.body.len();
+                freed += item.1.len();
             }
         }
         s.bytes -= freed;
@@ -1172,9 +861,6 @@ impl Inner {
             if s.test {
                 self.ended_host.insert(id.to_owned(), outcome.clone());
             }
-            if let Some(hook) = self.on_end.remove(id) {
-                hook();
-            }
         }
         let s = self.streams.get_mut(id).expect("checked above");
         if drain && !s.queue.is_empty() && !s.consumer.held() {
@@ -1186,31 +872,15 @@ impl Inner {
         s.closing = Some(outcome);
         self.remove(id);
     }
-    /// Removes an ended stream whose queue is dropped or drained and tells its consumer.
+    /// Removes an ended stream whose queue is dropped or drained.
     fn remove(&mut self, id: &str) {
         let Some(s) = self.streams.remove(id) else {
             return;
         };
-        let outcome = s.closing.clone().unwrap_or(Value::Null);
         self.free(&s.origin, s.bytes + s.reserved);
         self.waiting.remove(id);
         if let Some(key) = s.consumer.key() {
             self.dec_open(&key);
-        }
-        match s.consumer {
-            Consumer::Mod(m) => {
-                self.tasks
-                    .entry(m.local)
-                    .or_default()
-                    .push_back(Task::Notify {
-                        sid: id.to_owned(),
-                        origin: s.origin,
-                        origin_gen: s.origin_gen,
-                        what: Notify::SinkEnded(outcome),
-                    });
-            }
-            #[cfg(test)]
-            Consumer::Held { .. } => {}
         }
         self.scan_ready();
     }
@@ -1350,11 +1020,7 @@ mod tests {
                 let mut inner = hub.lock();
                 let s = inner.streams.get_mut(&id).unwrap();
                 for seq in 0..items {
-                    s.queue.push_back(Item {
-                        seq: seq as u64,
-                        body: vec![],
-                        hop: 0,
-                    });
+                    s.queue.push_back((seq as u64, vec![]));
                 }
                 s.bytes = bytes;
                 s.deferred = deferred.then(Instant::now);

@@ -359,6 +359,45 @@ async fn s448_agent_access_stream_holds_and_releases_manage_lease() {
     });
     w.served.shutdown().await;
 }
+// S574 F1.4: the 0.2.0 counterpart of the removed 0.1.0 pending-ask count. A mod holds at most
+// four open `agent-access` asks; the fifth is refused `too-many` before any consent question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s574_v2_agent_access_refuses_a_fifth_open_ask() {
+    let w = serve_s448_agent().await;
+    w.host()
+        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
+    let mut page = Channel::open(&w).await;
+    for n in 1..=4 {
+        let reply = tokio::time::timeout(
+            Duration::from_secs(20),
+            page.call("api.ask-manage", Value::Null),
+        )
+        .await
+        .unwrap();
+        assert!(reply["value"]["stream"].is_string(), "ask {n}: {reply}");
+        wait("the manage lease", Duration::from_secs(10), || {
+            w.host().profile_manager_leases().len() == n
+        });
+    }
+    let fifth = tokio::time::timeout(
+        Duration::from_secs(20),
+        page.call("api.ask-manage", Value::Null),
+    )
+    .await
+    .unwrap();
+    // The fixture's guest unwraps the answer, so the refusal surfaces as its trap.
+    assert_eq!(fifth["error"]["code"], "trap", "{fifth}");
+    let message = fifth["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("manage ask: AccessError::TooMany"),
+        "{fifth}"
+    );
+    drop(page);
+    wait("0.2 manage leases to close", Duration::from_secs(5), || {
+        w.host().profile_manager_leases().is_empty()
+    });
+    w.served.shutdown().await;
+}
 impl Served {
     pub async fn call(&self, function: &str, args: Value, connection: Option<&str>) -> Value {
         let mut body = json!({"fn": function, "args": args});

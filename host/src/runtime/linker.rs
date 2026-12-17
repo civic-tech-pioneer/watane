@@ -2832,7 +2832,7 @@ fn link_agent_v2(
                                     }
                                     let who = frame.who.clone();
                                     let answer =
-                                        crate::agent::access::ask(&inv, &who, values, true)?;
+                                        crate::agent::access::ask(&inv, &who, values)?;
                                     let Some(id) =
                                         answer.get("ok").and_then(serde_json::Value::as_str)
                                     else {

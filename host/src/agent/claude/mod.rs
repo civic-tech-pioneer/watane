@@ -497,17 +497,8 @@ fn prepare_start(
     }
     let me = inv.me();
     let key = me.identity.clone();
-    let gate = inv.gate(&host);
-    let log = inv.log();
-    let mut opened = 0;
-    let mut queued = |e: &Effect| {
-        if e.consumer_key().as_deref() == Some(key.as_str()) {
-            opened += 1;
-        }
-    };
-    gate.each(&mut queued);
-    log.iter().for_each(&mut queued);
-    if host.hub.open_count(&key) + host.v2_sessions.open_count(&me.identity) + opened >= MAX_OPEN {
+    let _gate = inv.gate(&host);
+    if host.hub.open_count(&key) + host.v2_sessions.open_count(&me.identity) >= MAX_OPEN {
         return Ok(PreparedStart::Refused(json!({"err": "full"})));
     }
     let id = super::streams::random_id();

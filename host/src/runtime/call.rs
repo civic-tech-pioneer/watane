@@ -216,7 +216,7 @@ pub(crate) struct Start {
     pub args: Args,
     pub publish: bool,
     pub subscription: bool,
-    /// A host-only export (`stream-sink`, `stream-producer`, `timer-sink`).
+    /// A host-only export: `watane:host/timer-sink@0.2.0` (the only one 0.2.0 has).
     pub internal: bool,
     pub origin: Option<String>,
     /// The install generation that the origin client had when the chain's first effect named it

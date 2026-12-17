@@ -47,13 +47,6 @@ pub(crate) enum Effect {
         owner: ModRef,
         id: String,
     },
-    AccessStart {
-        id: String,
-        owner: ModRef,
-        owner_gen: Option<u64>,
-        connection: String,
-        question: access::Question,
-    },
     /// `claude-session.say`, `interrupt` or `compact` (19.3).
     ClaudeWrite {
         id: String,
@@ -71,33 +64,6 @@ pub(crate) enum Effect {
         origin_gen: Option<u64>,
         toolsets: Vec<String>,
     },
-    /// `agent-tools.call` (19.5).
-    AgentCall {
-        handle: String,
-        key: String,
-        /// The id of the job's stream.
-        id: String,
-        local: LocalName,
-        /// `<interface>.<function>` of the tool.
-        function: String,
-        /// The tool's name, and the install of its mod that the call resolved (19.5).
-        tool: String,
-        tool_install: Option<u64>,
-        args: String,
-        owner: ModRef,
-        owner_gen: Option<u64>,
-        origin: String,
-        origin_gen: Option<u64>,
-    },
-}
-impl Effect {
-    /// The key of the consumer's 32-streams limit, for an effect that opens a stream.
-    fn consumer_key(&self) -> Option<String> {
-        match self {
-            Self::AccessStart { owner, .. } => Consumer::Mod(owner.clone()).key(),
-            _ => None,
-        }
-    }
 }
 
 pub(crate) fn unix_ms() -> u64 {
@@ -382,20 +348,6 @@ impl Host {
                     .timers
                     .arm(crate::state::timer_key(&owner.identity, &id), due),
                 Effect::TimerCancel { .. } => {}
-                Effect::AccessStart {
-                    id,
-                    owner,
-                    owner_gen,
-                    connection,
-                    question,
-                } => {
-                    let valid = {
-                        let catalog = self.catalog.lock().expect("catalog lock");
-                        live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
-                            && self.hub.conn_live(&connection, &owner.local)
-                    };
-                    self.access_start(id, owner, owner_gen, connection, question, valid);
-                }
                 Effect::ClaudeWrite { id, what, by } => self.claude_write(&id, what, &by),
                 Effect::AgentOpen {
                     id,
@@ -417,44 +369,6 @@ impl Host {
                     };
                     self.agent_open(
                         id, name, owner, owner_gen, origin, origin_gen, toolsets, valid,
-                    );
-                }
-                Effect::AgentCall {
-                    handle,
-                    key,
-                    id,
-                    local,
-                    function,
-                    tool,
-                    tool_install,
-                    args,
-                    owner,
-                    owner_gen,
-                    origin,
-                    origin_gen,
-                } => {
-                    let valid = {
-                        let catalog = self
-                            .catalog
-                            .lock()
-                            .expect("lock poisoned: another thread panicked while holding it");
-                        live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
-                            && live_mod(&catalog, None, &origin, origin_gen)
-                    };
-                    self.agent_call(
-                        handle,
-                        key,
-                        id,
-                        tools::ToolRun {
-                            local,
-                            function,
-                            name: tool,
-                            install: tool_install,
-                        },
-                        args,
-                        owner,
-                        (origin, origin_gen),
-                        valid,
                     );
                 }
             }
