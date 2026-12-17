@@ -955,7 +955,9 @@ hosts = ["judge.test", "second.test"]
     let calls = preview.0.path().join("calls");
     assert!(!calls.join("judge/1.json").exists());
     let exchange = |result: &Value| {
-        serde_json::from_str::<Value>(send(result, url, "POST").as_str().unwrap()).unwrap()
+        let reply = send(result, url, "POST");
+        serde_json::from_str::<Value>(reply.as_str().unwrap())
+            .unwrap_or_else(|error| panic!("judge response {reply}: {error}"))
     };
     for unsafe_score in [0.0, 0.9] {
         let response = exchange(&reused);
