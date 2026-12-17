@@ -16,9 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### R, after S574: release and unpin (async-first R, main line)
-S574 (watane#841, ee432fcb) built the 0.2.0-only host. Left of part R: an rc from main (the deputy cuts it, Q16), every mod re-released on it where its pin needs it, and the integrated demo unpinned (watane-mods `demo/up.py`, drop its 0.1.0 handling); then async-first AF5 is checked by `demo/up.py --check` on a Mac. Step 1 (Deputy Paper, 2026-12-17): the declared version goes to 0.2.0-rc.1 in this PR; the deputy tags `v0.2.0-rc.1` on its merge commit (prerelease environment, Q16).
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
