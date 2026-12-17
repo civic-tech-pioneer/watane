@@ -128,7 +128,7 @@ fn firing_origin_is_a_pure_read_in_the_harness() {
         if !expected.is_null() {
             fakes.insert(
                 "watane:host/timers".into(),
-                [("firing-origin".into(), json!({"ok": expected}))].into(),
+                [("firing-origin".into(), json!({"ok": expected.clone()}))].into(),
             );
         }
         let harness = Harness::open(&fixture("relay"), fakes).unwrap();
