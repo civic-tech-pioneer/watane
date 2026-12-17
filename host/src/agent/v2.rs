@@ -881,6 +881,92 @@ mod tests {
     }
 
     #[test]
+    fn direct_claude_events_enforce_item_and_normal_queue_limits() {
+        use super::super::streams::{MAX_ITEM, StreamError};
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, _, _) = SessionBridge::new(1, "id".into(), owner, "origin".into());
+        assert_eq!(
+            bridge.push(&vec![0; MAX_ITEM + 1]),
+            Err(StreamError::TooLarge)
+        );
+        bridge.push(b"first").unwrap();
+        bridge.push(b"second").unwrap();
+        assert_eq!(bridge.push(b"third"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct(), Ok(b"first".to_vec()));
+        bridge.push(b"third").unwrap();
+        assert_eq!(bridge.next_direct(), Ok(b"second".to_vec()));
+        assert_eq!(bridge.next_direct(), Ok(b"third".to_vec()));
+
+        bridge.push(&vec![0; MAX_ITEM]).unwrap();
+        assert_eq!(bridge.push(b"excess"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct().unwrap().len(), MAX_ITEM);
+        bridge.push(b"after drain").unwrap();
+        assert_eq!(bridge.next_direct(), Ok(b"after drain".to_vec()));
+    }
+
+    #[test]
+    fn direct_claude_close_reserve_survives_full_normal_queue() {
+        use super::super::streams::{MAX_ITEM, StreamError};
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, _, _) = SessionBridge::new(1, "id".into(), owner, "origin".into());
+        bridge.push(&vec![0; MAX_ITEM]).unwrap();
+        for _ in 0..64 {
+            bridge.push_close(&vec![1; 4096]).unwrap();
+        }
+        assert_eq!(bridge.push_close(b"overflow"), Err(StreamError::Full));
+        assert_eq!(bridge.next_direct().unwrap().len(), MAX_ITEM);
+        assert_eq!(bridge.next_direct().unwrap().len(), 4096);
+        bridge.push_close(b"after drain").unwrap();
+    }
+
+    #[test]
+    fn session_rep_handoff_changes_owner_once_and_removal_denies_both() {
+        let old = ModRef {
+            local: LocalName::parse("old").unwrap(),
+            identity: "old-id".into(),
+        };
+        let new = ModRef {
+            local: LocalName::parse("new").unwrap(),
+            identity: "new-id".into(),
+        };
+        let sessions = Sessions::default();
+        let (bridge, _, _) =
+            SessionBridge::new(sessions.next(), "id".into(), old.clone(), "origin".into());
+        let rep = bridge.rep;
+        sessions.insert(bridge);
+        sessions.get_owned(rep, &old, "origin").unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &new, "origin").err(),
+            Some("not-yours")
+        );
+        sessions.handoff(rep, "old-id", new.clone()).unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &old, "origin").err(),
+            Some("not-yours")
+        );
+        sessions.get_owned(rep, &new, "origin").unwrap();
+        assert_eq!(
+            sessions.handoff(rep, "new-id", old.clone()),
+            Err(HandoffError::Invalid)
+        );
+        sessions.remove(rep).unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &new, "origin").err(),
+            Some("not-yours")
+        );
+        assert_eq!(
+            sessions.get_owned(rep, &old, "origin").err(),
+            Some("not-yours")
+        );
+    }
+
+    #[test]
     fn foreign_mod_and_origin_cannot_use_a_session_rep() {
         let owner = ModRef {
             local: LocalName::parse("owner").unwrap(),
