@@ -17,7 +17,7 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 ### R, after S574: release and unpin (async-first R, main line)
-S574 (watane#841, ee432fcb) built the 0.2.0-only host. Left of part R: an rc from main (the deputy cuts it, Q16), every mod re-released on it where its pin needs it, and the integrated demo unpinned (watane-mods `demo/up.py`, drop its 0.1.0 handling); then async-first AF5 is checked by `demo/up.py --check` on a Mac.
+S574 (watane#841, ee432fcb) built the 0.2.0-only host. Left of part R: an rc from main (the deputy cuts it, Q16), every mod re-released on it where its pin needs it, and the integrated demo unpinned (watane-mods `demo/up.py`, drop its 0.1.0 handling); then async-first AF5 is checked by `demo/up.py --check` on a Mac. Step 1 (Deputy Paper, 2026-12-17): the declared version goes to 0.2.0-rc.1 in this PR; the deputy tags `v0.2.0-rc.1` on its merge commit (prerelease environment, Q16).
 
 ## Suite time
 
@@ -31,7 +31,6 @@ Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the
 At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
-- **Release `0.1.5` (full; the human, 2026-12-16: "feel free to update the release").** The release PR bumps the declared version from 0.1.5-rc.10 to 0.1.5 on main; the `v0.1.5` tag on its merge commit publishes through the `release` environment, whose approval is the human's (install TECHNICAL 7.1). Prereleases keep the Q16 path (prerelease environment, no reviewer).
 - **After release: Mac test v0.1.5-rc.10 (non-blocking).** Published 2026-12-14 (prerelease, tagged by the deputy on 7c02128a; supersedes the rc.9 test; adds S502 detached work keeps event delivery live and dropped calls signal (#751, #755), on top of rc.9's S491 credential headers (#723), S494 picked-folder 0.2.0 (#728) and S489 durable timers). A full local Mac run with the real providers; nothing waits on it. Includes the collective-stack ST7b demo (system-one P26 outcome 5): with rc.10 installed, the deputy installs vault, gateway and the system-one Jev mod into `~/.watane` and says when the vault page is ready; the human approves the grants and pastes `jev.key` (agents never read it); then one triage top or deliberation round runs on real Jev through the gateway. The judge retirement (watane P24c) waits on it.
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
   (budget 10%, which S96 applies to the no-write run). Options: (a) keep "durable first" (19.6) and
@@ -133,6 +132,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-17 (Deputy Paper) R: the rc after S574 is 0.2.0-rc.1, not 0.1.6-rc.1: a host that refuses every watane:host@0.1.0 mod breaks mods built for 0.1.x, a minor bump at 0.x. Undo: the next rc can be 0.1.6-rc.1; a prerelease binds no one.
 - 2026-12-17 (Deputy Scissors) security: S574 BLOCKED on AC4 (Codex approval review refused deleting 0.1.0 stream code in host/src/agent/streams.rs: pending-byte quota, ClaudeStart same-call view). Ruled: remove it, within the human's answer (Human answers 2026-12-16, "drop it as soon as everyone supports 0.2.0") and sketch outcome 4 ("the security rows that guarded 0.1.0 alone are removed, not weakened"). Security test: (1) live data: no, the code has no caller on any 0.2.0 path (clippy dead-code) and 0.1.0 mods are refused before linking; (2) boundary: no attacker gains, the guarded surface is gone; each check (quota, same-call, generation, ownership) is named with its 0.2.0 counterpart and test, a missing one stops the slice; (3) undo: a revert restores it, no release carries it. The adversary attacks it. undo: revert the removal commit.
 - 2026-12-15 (Deputy Rock) S541 merged on r2 approve (r1 3/7, r2 0/4; no adversary; user-sim REJECTED once on r2 P2.1, graded polish: #800 P3.4 asked only "not internal"). Pre-existing dev findings #811-#814; r2 polish #815.
 - 2026-12-15 (Deputy Rock) S541 sketched as a dev upkeep slice without a spec-check (upkeep, texts and checks only). Undo: cheap.
