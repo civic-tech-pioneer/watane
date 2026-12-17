@@ -36,13 +36,6 @@ impl Preview {
         copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
         fs::create_dir_all(&tests).unwrap();
-        if fixture_name == "accounts-v2" {
-            fs::write(
-                tests.join("bad-url.json"),
-                br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
-            )
-            .unwrap();
-        }
         Self(temp)
     }
 
@@ -719,7 +712,7 @@ fn unavailable_scripted_openai_warns_unless_script_supplied(missing_program: boo
             .iter()
             .any(|w| { w["code"] == "preview.scripted_openai_missing" })
     );
-    assert_eq!(envelope["result"]["pages"][0]["slug"], "https");
+    assert_eq!(envelope["result"]["pages"][0]["slug"], "accounts-v2");
 
     for supplied in [true, false] {
         let (path, args): (_, &[_]) = if supplied {
@@ -839,6 +832,14 @@ fn ac2_v2_preview_accounts_send_to_scripted_openai_and_judge() {
     )
     .unwrap();
     let served = preview.started(&[], false, &fake);
+    assert_eq!(
+        preview_call(
+            &served,
+            "api.send",
+            json!({"account":"openai","url":"bad","method":"POST","body":""}),
+        ),
+        "bad-url"
+    );
     assert_eq!(served["judge_origin"], "https://judge.test");
     assert!(served["mcp"]["url"].is_string());
     assert!(served["mcp"]["token"].is_string());
