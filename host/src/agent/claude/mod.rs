@@ -655,7 +655,7 @@ impl Host {
         if let Some(bridge) = bridge {
             self.v2_sessions.insert(Arc::clone(&bridge));
             if let Some(host) = self.weak.upgrade() {
-                bridge.drive(host);
+                bridge.drive(Arc::downgrade(&host));
             }
         }
         if !valid {

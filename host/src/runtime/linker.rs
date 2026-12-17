@@ -2400,7 +2400,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: inv.chain.host()?,
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     id: id.clone(),
                                     session_rep: Some(rep),
                                 },
@@ -2410,7 +2410,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::SessionFuture {
                                     rx: session_rx,
-                                    host: inv.chain.host()?,
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     rep,
                                     delivered: false,
                                 },
@@ -2626,7 +2626,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ProgressStream {
                                     rx: progress_rx,
-                                    host: inv.chain.host()?,
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     id: id.clone(),
                                     session_rep: None,
                                 },
@@ -2636,7 +2636,7 @@ fn link_agent_v2(
                                 &mut ctx,
                                 v2::ToolsetFuture {
                                     rx: future_rx,
-                                    host: inv.chain.host()?,
+                                    host: Arc::downgrade(&inv.chain.host()?),
                                     rep: bridge.rep,
                                     delivered: false,
                                 },
@@ -2809,7 +2809,11 @@ fn link_agent_v2(
                                         CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(
                                         &mut store,
-                                        v2::AccessStream { rx, host, id },
+                                        v2::AccessStream {
+                                            rx,
+                                            host: Arc::downgrade(&host),
+                                            id,
+                                        },
                                     )?
                                     .try_into_stream_any(&mut store)?;
                                     results[0] =

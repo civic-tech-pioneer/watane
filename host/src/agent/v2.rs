@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::task::{Context, Poll};
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Destination, FutureProducer, Resource, StreamProducer, StreamResult};
@@ -245,16 +245,17 @@ impl Toolsets {
 
 pub(crate) struct ToolsetFuture {
     pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, ToolsError>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) rep: u32,
     pub(crate) delivered: bool,
 }
 impl Drop for ToolsetFuture {
     fn drop(&mut self) {
         if !self.delivered
-            && let Some(bridge) = self.host.v2_toolsets.remove(self.rep)
+            && let Some(host) = self.host.upgrade()
+            && let Some(bridge) = host.v2_toolsets.remove(self.rep)
         {
-            self.host.close_handle(&bridge.id);
+            host.close_handle(&bridge.id);
         }
     }
 }
@@ -570,7 +571,7 @@ impl SessionBridge {
         }
     }
     /// Bounded direct delivery; the legacy hub carries no 0.2.0 event items.
-    pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
+    pub(crate) fn drive(self: Arc<Self>, host: Weak<Host>) {
         let id = self.id.clone();
         let _ = std::thread::Builder::new()
             .name("watane-session-v2".into())
@@ -601,7 +602,9 @@ impl SessionBridge {
                             }
                             let sender = self.events.lock().expect("v2 events lock").clone();
                             if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
-                                host.stop_v2_session(&id, serde_json::json!("gone"));
+                                if let Some(host) = host.upgrade() {
+                                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                                }
                                 break;
                             }
                         }
@@ -665,19 +668,20 @@ where
 /// awaits the resource future before it reads the progress stream.
 pub(crate) struct ProgressStream {
     pub(crate) rx: tokio::sync::mpsc::UnboundedReceiver<Progress>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) id: String,
     pub(crate) session_rep: Option<u32>,
 }
 impl Drop for ProgressStream {
     fn drop(&mut self) {
-        if !self.rx.is_closed() {
+        if !self.rx.is_closed()
+            && let Some(host) = self.host.upgrade()
+        {
             if let Some(rep) = self.session_rep {
-                self.host
-                    .stop_v2_session(&self.id, serde_json::json!("gone"));
-                self.host.v2_sessions.remove(rep);
+                host.stop_v2_session(&self.id, serde_json::json!("gone"));
+                host.v2_sessions.remove(rep);
             } else {
-                self.host.close_handle(&self.id);
+                host.close_handle(&self.id);
             }
         }
     }
@@ -708,12 +712,14 @@ impl StreamProducer<crate::runtime::Ctx> for ProgressStream {
 
 pub(crate) struct AccessStream {
     pub(crate) rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) id: String,
 }
 impl Drop for AccessStream {
     fn drop(&mut self) {
-        self.host.finish_access_v2(&self.id);
+        if let Some(host) = self.host.upgrade() {
+            host.finish_access_v2(&self.id);
+        }
     }
 }
 impl StreamProducer<crate::runtime::Ctx> for AccessStream {
@@ -727,7 +733,9 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
         if finish {
-            self.host.finish_access_v2(&self.id);
+            if let Some(host) = self.host.upgrade() {
+                host.finish_access_v2(&self.id);
+            }
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
         match self.rx.poll_recv(cx) {
@@ -743,18 +751,18 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
 
 pub(crate) struct SessionFuture {
     pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, StartError>>,
-    pub(crate) host: Arc<Host>,
+    pub(crate) host: Weak<Host>,
     pub(crate) rep: u32,
     pub(crate) delivered: bool,
 }
 impl Drop for SessionFuture {
     fn drop(&mut self) {
         if !self.delivered
-            && let Some(bridge) = self.host.v2_sessions.get(self.rep)
+            && let Some(host) = self.host.upgrade()
+            && let Some(bridge) = host.v2_sessions.get(self.rep)
         {
-            self.host
-                .stop_v2_session(&bridge.id, serde_json::json!("gone"));
-            self.host.v2_sessions.remove(self.rep);
+            host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+            host.v2_sessions.remove(self.rep);
         }
     }
 }
