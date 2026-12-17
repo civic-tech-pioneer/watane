@@ -512,9 +512,8 @@ restart follows at once; a dangling `scripted-responses.json` symlink reads as
 no script, and by design (19.9) a request without `account: "openai"` to
 `api.openai.com` still goes to the real host, with no token; the response
 headers `openai-organization`, `openai-project` and `set-cookie` of
-`api.openai.com` reach the mod (account identifiers, not credentials; a mod
-cannot send `Authorization` or `Cookie` on `https-stream`; the fix, if ever: drop them in
-`head_item`); extra request headers on `POST /v1/responses` pass (the host
+`api.openai.com` reach the mod (account identifiers, not credentials); extra
+request headers on `POST /v1/responses` pass (the host
 sends only the checked route; an allow list would close it); a request body can
 start OpenAI work that outlives the stream (plan usage); underscore header names
 are not refused (no proxy sits in the host's client).
