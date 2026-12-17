@@ -142,7 +142,7 @@ fn ac4_two_chains_in_flight_cannot_pass_the_timer_limit() {
         "api.try-after",
         json!({"id":"b","ms":3_600_000}),
     );
-    assert!(second.as_str().unwrap().contains("too-many"), "{second}");
+    assert_eq!(second, json!("TimerError::TooMany"));
     assert_eq!(first.finish(), json!("ok"));
 }
 
@@ -268,12 +268,11 @@ fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_ori
     );
 }
 
-/// 19.6: an updated mod keeps its timers. A firing that waits for the mod's lock while the mod is
-/// updated finds `no-mod` after the lock; it keeps its row, and the update arms it again: the
-/// timer fires once, in the new version.
+/// 19.6: updating a mod cancels its old instance's in-flight call and firing. The cancelled
+/// firing must not commit a timer or appear in the new instance's fired list.
 #[test]
 #[ignore = "slow: S457 full WASM adversary lifecycle"]
-fn ac3_update_while_a_firing_waits_keeps_the_timer() {
+fn ac3_update_while_a_firing_waits_cancels_the_old_instance() {
     let env = Env::new(&["latch", "relay", "advo"]);
     let copy = tempfile::tempdir().unwrap();
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/advo");
@@ -305,8 +304,8 @@ fn ac3_update_while_a_firing_waits_keeps_the_timer() {
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         page(&env, "advo", "api.fired", Value::Null),
-        json!(["x"]),
-        "a timer whose firing waited across an update of its mod"
+        json!([]),
+        "an old instance's firing survived its update"
     );
 }
 
