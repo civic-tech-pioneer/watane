@@ -147,13 +147,13 @@ pub(crate) fn unix_ms() -> u64 {
 fn timer_now(_inv: &Invocation) -> u64 {
     #[cfg(test)]
     {
-        let fixed = _inv
-            .chain
-            .host
-            .timer_now_for_test
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if fixed != 0 {
-            return fixed;
+        if let Ok(host) = _inv.chain.host() {
+            let fixed = host
+                .timer_now_for_test
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if fixed != 0 {
+                return fixed;
+            }
         }
     }
     unix_ms()
