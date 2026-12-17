@@ -431,6 +431,30 @@ pub(super) fn linker(
             })
         })?;
         linker.allow_shadowing(false);
+    } else {
+        linker.allow_shadowing(true);
+        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+        poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+            let interrupt = Arc::clone(&cx.data().interrupt);
+            let ready = wasmtime_wasi::runtime::in_tokio(async {
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }
+            })?;
+            Ok((ready,))
+        })?;
+        poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+            let interrupt = Arc::clone(&cx.data().interrupt);
+            wasmtime_wasi::runtime::in_tokio(async {
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }
+            })?;
+            Ok(())
+        })?;
+        linker.allow_shadowing(false);
     }
     let ty = component.component_type();
     // WIT `use refusal.{code}` materializes a type-only component import.

@@ -89,6 +89,39 @@ fn s574_unused_legacy_host_package_is_refused() {
     );
 }
 
+#[test]
+fn regress_s574_mixed_legacy_host_export_names_the_move() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host")).unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-host-old")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'Mixed'\nsummary = 'A mod.'\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(dir.path().join("wit/deps/watane-host/host.wit"), HOST).unwrap();
+    fs::write(
+        dir.path().join("wit/deps/watane-host-old/host.wit"),
+        "package watane:host@0.1.0; interface timer-sink { fired: func(id: string); }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("wit/world.wit"),
+        "package mods:mixed@0.1.0; interface api { run: async func(); } world mixed { import watane:host/state@0.2.0; export api; export watane:host/timer-sink@0.1.0; }",
+    ).unwrap();
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("mixed host versions must be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"),
+        "{v:?}"
+    );
+}
+
 fn read_http(main: &str) -> Result<Mod, ModError> {
     read_http_with_provider(main, None)
 }

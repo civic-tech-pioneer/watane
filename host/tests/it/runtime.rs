@@ -88,6 +88,58 @@ fn ac2_install_checks_staged_component_and_grants_declarations_host_f_5_host_f_2
     assert!(error.to_string().contains(&expected), "{error}");
 }
 
+#[tokio::test]
+async fn s574_rejected_legacy_host_update_keeps_the_installed_mod_running() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["counter"]);
+    let local = LocalName::parse("counter").unwrap();
+    let previous = host.get(&local).unwrap().package;
+    assert_eq!(
+        call(&host, "counter", "api.add", json!(null))
+            .await
+            .unwrap(),
+        json!(1)
+    );
+
+    let update = copy_fixture("counter");
+    let world = update.path().join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world)
+            .unwrap()
+            .replace("watane:host/refusal@0.2.0", "watane:host/refusal@0.1.0")
+            .replace("watane:host/state@0.2.0", "watane:host/state@0.1.0")
+            .replace("watane:host/caller@0.2.0", "watane:host/caller@0.1.0"),
+    )
+    .unwrap();
+    let host_wit = update.path().join("wit/deps/watane-host/host.wit");
+    fs::write(
+        &host_wit,
+        fs::read_to_string(&host_wit)
+            .unwrap()
+            .replace("package watane:host@0.2.0", "package watane:host@0.1.0"),
+    )
+    .unwrap();
+    let error = host
+        .install_folders(&[update.path().to_path_buf()], 0)
+        .unwrap_err();
+    assert_eq!(error.status(), 422);
+    assert_eq!(error.code(), "invalid_mod");
+    assert!(
+        error
+            .to_string()
+            .contains("watane:host/state@0.1.0 is not accepted"),
+        "{error}"
+    );
+    assert_eq!(host.get(&local).unwrap().package, previous);
+    assert_eq!(
+        call(&host, "counter", "api.add", json!(null))
+            .await
+            .unwrap(),
+        json!(2)
+    );
+}
+
 use serde_json::{Value, json};
 use std::sync::Arc;
 use watane_host::{CallCode, CallError, Caller, Limit, LocalName};

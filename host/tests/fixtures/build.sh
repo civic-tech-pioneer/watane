@@ -7,7 +7,7 @@ for name in regress-s525-stall-gateway regress-s525-slow-client s525-gateway s52
   target="${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR/host-fixtures}"
   target="${target:-target}"
   [ "$name" != s466-sync-source ] || target="$target/s466-sync"
-  if [ "$name" = async-provider-sync ] || [ "$name" = async-provider-sync-next ]; then
+  if [ "$name" = async-provider-sync ] || [ "$name" = async-provider-sync-next ] || [ "$name" = adv-s574-sync-nap ]; then
     cargo run --target-dir "$target" --locked --release --manifest-path src/wat-builder/Cargo.toml -- \
       "src/$name/component.wat" "mods/$name/logic.wasm"
     continue

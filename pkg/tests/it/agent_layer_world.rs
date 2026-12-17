@@ -55,6 +55,44 @@ fn rules(dir: &Path) -> Vec<Rule> {
         Err(e) => panic!("{e}"),
     }
 }
+
+#[test]
+fn ac2_full_agent_world_gives_storage_only() {
+    let items = "import watane:host/state@0.2.0;
+        import watane:host/claude-types@0.2.0; import watane:host/claude-session@0.2.0;
+        import watane:host/agent-tools@0.2.0; import watane:host/timers@0.2.0;
+        import watane:host/caller@0.2.0; export watane:host/timer-sink@0.2.0;";
+    let dir = build(items, "", true, true);
+    let m = Mod::read(dir.path()).unwrap();
+    assert_eq!(m.grants(), vec![Grant::Storage]);
+    assert_eq!(
+        m.world().host_exports,
+        vec!["watane:host/timer-sink@0.2.0".parse().unwrap()]
+    );
+    assert_eq!(
+        m.world().exports,
+        vec!["mods:hello/api@0.1.0".parse().unwrap()]
+    );
+}
+
+#[test]
+fn ac2_host_exports_alone_are_a_logic_part() {
+    let items = "import watane:host/state@0.2.0; export watane:host/timer-sink@0.2.0;";
+    let dir = build(items, "", false, false);
+    let m = Mod::read(dir.path()).unwrap();
+    assert_eq!(
+        m.world().host_exports,
+        vec!["watane:host/timer-sink@0.2.0".parse().unwrap()]
+    );
+    assert!(m.world().exports.is_empty());
+    assert!(m.page().is_none());
+    fs::remove_dir_all(dir.path().join("logic")).unwrap();
+    assert!(rules(dir.path()).iter().all(|rule| *rule == Rule::Parts));
+    assert!(!rules(dir.path()).is_empty());
+    let none = build("import watane:host/state@0.2.0;", "", false, false);
+    assert!(rules(none.path()).iter().all(|rule| *rule == Rule::Parts));
+    assert!(!rules(none.path()).is_empty());
+}
 fn build_http_v2(import: &str, version: &str, hosts: &str) -> tempfile::TempDir {
     let dir = build("", hosts, true, true);
     put(

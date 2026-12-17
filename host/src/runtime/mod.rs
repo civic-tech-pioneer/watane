@@ -716,6 +716,18 @@ fn async_import(name: &str) -> bool {
         || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
 }
 
+fn reject_legacy_host_names(engine: &Engine, component: &Component) -> Result<(), String> {
+    let ty = component.component_type();
+    for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
+        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
+            return Err(format!(
+                "{name} is no longer accepted; move to watane:host@0.2.0"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -727,14 +739,10 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     };
     let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
     check_refusal_shapes(engine, &component).map_err(invalid)?;
+    reject_legacy_host_names(engine, &component).map_err(invalid)?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
-        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
-            return Err(invalid(format!(
-                "{name} is no longer accepted; move to watane:host@0.2.0"
-            )));
-        }
         let base = name
             .parse::<watane_pkg::InterfaceName>()
             .ok()
@@ -809,11 +817,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         }
     }
     for (name, _) in ty.exports(engine) {
-        if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
-            return Err(invalid(format!(
-                "{name} is no longer accepted; move to watane:host@0.2.0"
-            )));
-        }
         if !m
             .world()
             .exports
@@ -1301,6 +1304,37 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn compiled_legacy_host_import_and_export_names_are_refused() {
+        let engine = super::engine().unwrap();
+        let imported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.1.0" (instance)))"#,
+        )
+        .unwrap();
+        let exported = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (instance $i) (export "watane:host/timer-sink@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        assert!(
+            super::reject_legacy_host_names(&engine, &imported)
+                .unwrap_err()
+                .contains("watane:host/state@0.1.0 is no longer accepted")
+        );
+        assert!(
+            super::reject_legacy_host_names(&engine, &exported)
+                .unwrap_err()
+                .contains("watane:host/timer-sink@0.1.0 is no longer accepted")
+        );
+        let current = wasmtime::component::Component::new(
+            &engine,
+            r#"(component (import "watane:host/state@0.2.0" (instance)))"#,
+        )
+        .unwrap();
+        super::reject_legacy_host_names(&engine, &current).unwrap();
+    }
+
     #[test]
     fn s466_subscription_link_keeps_compatible_outlet_growth_and_refuses_async_mismatch() {
         let engine = super::engine().unwrap();

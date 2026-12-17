@@ -80,6 +80,18 @@ fn violations(m: &Mod) -> Vec<Violation> {
 }
 
 #[test]
+fn host_exports_are_expected_exports() {
+    let items = "export watane:host/timer-sink@0.2.0;";
+    let dir = folder(items);
+    put(dir.path(), "logic.wasm", component(items, &[]));
+    let m = Mod::read(dir.path()).unwrap();
+    m.check_component().unwrap();
+    put(dir.path(), "logic.wasm", component("export api;", &[]));
+    let v = violations(&m);
+    assert!(v.iter().any(|v| v.message == "logic.wasm does not export `watane:host/timer-sink@0.2.0`, which wit/world.wit declares"), "{v:?}");
+}
+
+#[test]
 fn s452_component_refuses_legacy_outlet_after_undeclared_wasi_makes_it_async() {
     let stdout = "package wasi:cli@0.3.0; interface stdout { f: func(); }";
     let declared = "import changes; export api;";

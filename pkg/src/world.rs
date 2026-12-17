@@ -929,15 +929,26 @@ pub(crate) fn read(
     };
     let mut packages_valid = true;
     let mut seen = BTreeSet::new();
-    let main_uses_legacy_host = resolve.packages[main].worlds.values().any(|world| {
+    let main_legacy_host = resolve.packages[main].worlds.values().find_map(|world| {
         resolve.worlds[*world]
             .imports
             .values()
-            .chain(resolve.worlds[*world].exports.values())
-            .any(|item| {
-                matches!(item, WorldItem::Interface { id, .. }
-                if resolve.id_of(*id).is_some_and(|name|
-                    name.starts_with("watane:host/") && name.ends_with("@0.1.0")))
+            .filter_map(|item| match item {
+                WorldItem::Interface { id, .. } => resolve.id_of(*id),
+                _ => None,
+            })
+            .find(|name| name.starts_with("watane:host/") && name.ends_with("@0.1.0"))
+            .map(|name| (Rule::Import, name))
+            .or_else(|| {
+                resolve.worlds[*world]
+                    .exports
+                    .values()
+                    .filter_map(|item| match item {
+                        WorldItem::Interface { id, .. } => resolve.id_of(*id),
+                        _ => None,
+                    })
+                    .find(|name| name.starts_with("watane:host/") && name.ends_with("@0.1.0"))
+                    .map(|name| (Rule::Export, name))
             })
     });
     for (id, package) in resolve.packages.iter() {
@@ -957,7 +968,7 @@ pub(crate) fn read(
             && version
                 .as_ref()
                 .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0)
-            && !main_uses_legacy_host
+            && main_legacy_host.is_none()
         {
             violation(
                 violations,
@@ -982,10 +993,20 @@ pub(crate) fn read(
             }
             _ => false,
         };
-        if !allowed
-            || version.is_none()
-            || !seen.insert((name.namespace.clone(), name.name.clone()))
+        let repeated = !seen.insert((name.namespace.clone(), name.name.clone()));
+        if repeated
+            && name.namespace == "watane"
+            && name.name == "host"
+            && let Some((rule, interface)) = &main_legacy_host
         {
+            violation(
+                violations,
+                *rule,
+                "wit/world.wit",
+                format!("{interface} is not accepted; move to watane:host@0.2.0"),
+            );
+            packages_valid = false;
+        } else if !allowed || version.is_none() || repeated {
             violation(
                 violations,
                 Rule::Wit,
