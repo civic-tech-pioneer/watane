@@ -761,5 +761,4 @@ mod tests {
             std::collections::HashMap::from([("a".into(), (3, 19)), ("b".into(), (1, 7))])
         );
     }
-
 }

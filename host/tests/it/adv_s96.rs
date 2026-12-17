@@ -258,7 +258,10 @@ fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_ori
     });
     std::thread::sleep(Duration::from_millis(100));
     env.host.remove(&local("relay"), true).unwrap();
-    assert_eq!(pending.join().unwrap().unwrap_err().code, watane_host::CallCode::Cancelled);
+    assert_eq!(
+        pending.join().unwrap().unwrap_err().code,
+        watane_host::CallCode::Cancelled
+    );
     let Env { dir, host } = env;
     drop(host);
     let rows = timer_rows(dir.path());
@@ -300,7 +303,10 @@ fn ac3_update_while_a_firing_waits_cancels_the_old_instance() {
         .install_folders(&[copy.path().to_path_buf()], 0)
         .unwrap();
     assert_ne!(env.host.get(&local("advo")).unwrap().package, before);
-    assert!(busy.join().unwrap().is_err(), "the old instance call survived update");
+    assert!(
+        busy.join().unwrap().is_err(),
+        "the old instance call survived update"
+    );
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         page(&env, "advo", "api.fired", Value::Null),

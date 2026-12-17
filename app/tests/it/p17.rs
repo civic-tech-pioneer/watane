@@ -146,12 +146,7 @@ fn call(host: &Arc<Host>, function: &str, args: Value) -> Result<Value, CallCode
         .spawn(move || {
             tokio::runtime::Runtime::new()
                 .unwrap()
-                .block_on(host.call_async(
-                    Caller::Page,
-                    local("signer-holder"),
-                    function,
-                    args,
-                ))
+                .block_on(host.call_async(Caller::Page, local("signer-holder"), function, args))
                 .map_err(|e| e.code)
         })
         .unwrap()
