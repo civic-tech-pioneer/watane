@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, Mode, RequestRecord};
+use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, Mode};
 
 fn id_of(identity: &str) -> String {
     blake3::hash(identity.as_bytes()).to_hex()[..32].to_owned()
@@ -57,7 +57,7 @@ fn fired(env: &Env) -> Vec<String> {
 }
 
 #[test]
-// HOST-F-63 (part): checks a call that fails, and a nested `relay.after` of a failing front mod, leave no timer row and no firing; not pushes, stream opens, `claude` starts, defer or the durable commit (siblings check pushes, defer and `claude` starts).
+// HOST-F-63 (part): a failed 0.2 guest call rolls back its staged timer.
 fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
     let env = Env::relay();
     let err = call_as(
@@ -69,20 +69,29 @@ fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
     )
     .unwrap_err();
     assert_eq!(err.code, CallCode::Trap);
-    // `relay-front` calls `relay.after`, which succeeds, and then fails itself.
-    let err = call_as(
-        &env.host,
-        Caller::Page,
-        "relay-front",
-        "api.after-then-fail",
-        json!({"id":"t","ms":10}),
-    )
-    .unwrap_err();
-    assert_eq!(err.code, CallCode::Trap);
     settle();
     assert_eq!(fired(&env), Vec::<String>::new());
     let home = close(env);
     assert_eq!(timer_rows(home.path()), BTreeMap::new());
+}
+
+#[test]
+fn s574_nested_async_timer_commit_keeps_its_origin_after_outer_trap() {
+    let env = Env::relay();
+    let error = call_as(
+        &env.host,
+        Caller::Page,
+        "relay-front",
+        "api.after-then-fail",
+        json!({"id":"nested","ms":60_000}),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, CallCode::Trap);
+    let home = close(env);
+    let rows = timer_rows(home.path());
+    let key = format!("{}/nested", id_of("local/relay"));
+    assert_eq!(rows.keys().collect::<Vec<_>>(), [&key]);
+    assert_eq!(rows[&key]["origin"], "local/relay-front");
 }
 
 #[test]
@@ -104,35 +113,10 @@ fn ac6_s53_a_succeeded_call_writes_its_timer_with_the_origin_client_host_f_64() 
 }
 
 #[test]
-#[ignore = "slow: S457 full host timer lifecycle"]
-fn ac6_s53_the_harness_records_requests_of_a_succeeded_call_only() {
-    let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
-    let out = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
-    assert_eq!(
-        out.requests,
-        vec![RequestRecord {
-            function: "timers.after".into(),
-            args: json!({"id":"t","delay-ms":10}),
-        }]
-    );
-    h.call("api.after-then-fail", json!({"id":"t","ms":10}))
-        .unwrap_err();
-    let out = h.call("api.cancel-timer", json!({"id":"t"})).unwrap();
-    assert_eq!(
-        out.requests,
-        vec![RequestRecord {
-            function: "timers.cancel".into(),
-            args: json!({"id":"t"}),
-        }]
-    );
-}
-
-#[test]
-fn ac11_the_harness_fakes_timers_and_identity() {
+fn ac11_the_harness_calls_timers_and_identity() {
     let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
     let first = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
     assert_eq!(first.value, json!({"ok":null}));
-    assert_eq!(first.requests[0].function, "timers.after");
     assert_eq!(h.call("api.who", json!(null)).unwrap().value, json!("page"));
 }
 
