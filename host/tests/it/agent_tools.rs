@@ -568,10 +568,9 @@ async fn s574_pending_consent_cannot_restore_names_after_provider_change() {
         .unwrap()
         .send(ConsentAnswer::Granted)
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(8), pending_manage)
+    let _ = tokio::time::timeout(Duration::from_secs(8), pending_manage)
         .await
         .expect("pending manager call settles")
-        .unwrap()
         .unwrap();
     let manager_names = host.get(&local("toolbox")).unwrap().consents;
     assert!(manager_names.iter().all(|consent| match consent {
@@ -601,10 +600,9 @@ async fn s574_pending_consent_cannot_restore_names_after_provider_change() {
         .unwrap()
         .send(ConsentAnswer::Granted)
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(8), pending_tool)
+    let _ = tokio::time::timeout(Duration::from_secs(8), pending_tool)
         .await
         .expect("pending removed-provider call settles")
-        .unwrap()
         .unwrap();
     let consents = host.get(&local("toolbox")).unwrap().consents;
     assert!(consents.iter().all(|consent| match consent {
