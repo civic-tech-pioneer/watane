@@ -6,11 +6,11 @@ use serde_json::{Value, json};
 use watane_host::{CallCode, Caller, Harness, Host, Limits, Mode};
 use watane_pkg::Grant;
 
-#[test]
-fn regress_s198_harness_ask_without_a_fake_says_no_fake() {
+#[tokio::test]
+async fn regress_s198_harness_ask_without_a_fake_says_no_fake() {
     let harness = Harness::open(&fixture("s448-agent"), Default::default()).unwrap();
-    let message = match harness.call("api.ask-manage", Value::Null) {
-        Ok(outcome) => panic!("expected a trap, got {}", outcome.value),
+    let message = match harness.call_async("api.ask-manage", Value::Null).await {
+        Ok(outcome) => panic!("expected a trap, got {outcome}"),
         Err(error) => error.message,
     };
     assert!(!message.contains("expected string"), "{message}");
