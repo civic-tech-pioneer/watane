@@ -350,7 +350,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         chain.firing_consumed.store(true, Ordering::Release);
     }
     if has_timers {
-        host.timers.reload(host);
+        host.timers.reload(&host);
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     queued.manages.extend(manages);
@@ -364,7 +364,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     // The root call may already have drained this job. One background worker
     // per emitter handles its later commits, away from the guest actor thread.
     if start_drainer {
-        let worker_host = Arc::clone(host);
+        let worker_host = Arc::clone(&host);
         let emitter = inv.local.clone();
         if let Err(error) = std::thread::Builder::new()
             .name("watane-detached-delivery".into())
@@ -2383,7 +2383,7 @@ fn process(delivery: &Delivery) {
                 agent: None,
                 denied: Mutex::new(None),
             });
-            register(host, &subscriber);
+            register(&host, &subscriber);
             let invocation = Invocation {
                 chain: Arc::clone(&subscriber),
                 local: m.local.clone(),
@@ -2402,7 +2402,7 @@ fn process(delivery: &Delivery) {
                 true,
                 false,
             );
-            take_and_apply(host, &subscriber, result.is_ok());
+            take_and_apply(&host, &subscriber, result.is_ok());
             // The effects of a delivery apply after its invoke (6.10).
             let manages = std::mem::take(
                 &mut subscriber
