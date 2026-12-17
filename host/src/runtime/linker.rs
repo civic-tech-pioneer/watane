@@ -301,6 +301,28 @@ impl WasiView for Ctx {
         }
     }
 }
+#[cfg(all(watane_dev_profile, debug_assertions))]
+fn refresh_test_http_net(
+    hooks: &mut crate::agent::http::HttpHooks,
+    frame: Option<&super::CallFrame>,
+) {
+    hooks.net = frame.and_then(|frame| {
+        frame.invocation.chain.host().ok().and_then(|host| {
+            host.test_net
+                .lock()
+                .expect("test network lock poisoned")
+                .clone()
+        })
+    });
+}
+
+#[cfg(not(all(watane_dev_profile, debug_assertions)))]
+fn refresh_test_http_net(
+    _hooks: &mut crate::agent::http::HttpHooks,
+    _frame: Option<&super::CallFrame>,
+) {
+}
+
 impl wasmtime_wasi_http::WasiHttpView for Ctx {
     fn http(&mut self) -> wasmtime_wasi_http::WasiHttpCtxView<'_> {
         let current = *self.current_group.lock().expect("task group lock poisoned");
@@ -319,15 +341,7 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|fakes| fakes.get("wasi:http/client"))
             .and_then(|interface| interface.get("send"))
             .cloned();
-        #[cfg(all(watane_dev_profile, debug_assertions))]
-        self.http_hooks.net = frame.and_then(|frame| {
-            frame.invocation.chain.host().ok().and_then(|host| {
-                host.test_net
-                    .lock()
-                    .expect("test network lock poisoned")
-                    .clone()
-            })
-        });
+        refresh_test_http_net(&mut self.http_hooks, frame);
         wasmtime_wasi_http::WasiHttpCtxView {
             ctx: &mut self.http,
             table: &mut self.table,
