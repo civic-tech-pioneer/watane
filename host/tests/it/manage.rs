@@ -599,7 +599,12 @@ fn ac5_s44_one_request_at_a_time_host_f_51() {
     ] {
         let second = w.manager(function, args);
         assert_eq!(second["err"]["failure"]["code"], "request_open");
-        assert!(second["err"]["message"].as_str().unwrap().contains(&id));
+        assert!(
+            second["err"]["failure"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&id)
+        );
     }
     assert_eq!(w.app.requests.lock().unwrap().len(), 1);
     gate.send(ManageOutcome::Failed("no disk".into())).unwrap();

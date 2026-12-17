@@ -256,7 +256,10 @@ fn ac6_a_preview_still_refuses_request_enable() {
         .unwrap()
         .unwrap();
     assert_eq!(out["err"]["failure"]["code"], "refused");
-    assert_eq!(out["err"]["message"], "a preview has no consent view");
+    assert_eq!(
+        out["err"]["failure"]["message"],
+        "a preview has no consent view"
+    );
     assert!(!enabled(&host, "counter"));
 }
 
