@@ -932,6 +932,11 @@ pub(crate) fn test_rollback(host: &Host, chain: &Chain) {
 /// A chain in flight that holds `effects` and commits nothing, for the tests of the budgets.
 #[cfg(test)]
 pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
+    test_chain_with_publish(host, effects, false)
+}
+
+#[cfg(test)]
+fn test_chain_with_publish(host: &Host, effects: Vec<Effect>, publish: bool) -> Arc<Chain> {
     let chain = Arc::new(Chain {
         host: host.weak.clone(),
         snapshot: Arc::new(
@@ -942,7 +947,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         ),
         fakes: None,
         effects: Mutex::new(Effects::default()),
-        publish: false,
+        publish,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(effects),
@@ -1776,13 +1781,13 @@ impl Invocation {
                         "mod was removed or updated",
                     ))
                 })?;
-            self.fence_catalog(&current).map_err(unavailable)?;
             if !active.enabled {
                 return Err(unavailable(CallError::new(
                     CallCode::Disabled,
                     "mod is disabled",
                 )));
             }
+            self.fence_catalog(&current).map_err(unavailable)?;
             // The origin client must still be there when the call starts, after the lock
             // (19, Terms): else the call carries the called mod's own identity. A firing also
             // reads its row again: one cancelled or replaced meanwhile is ignored (19.6).
@@ -4283,7 +4288,7 @@ mod tests {
     }
 
     #[test]
-    fn ac7_s12a_subscription_rechecks_grant_after_waiting_for_its_lock() {
+    fn ac7_s12a_subscription_rechecks_grant_after_selection() {
         let dir = tempfile::tempdir().unwrap();
         // Preview avoids consent here: this unit test isolates runtime delivery.
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
@@ -4303,34 +4308,32 @@ mod tests {
             .find(|g| matches!(g.grant, Grant::Subscribe { .. }))
             .unwrap()
             .grant;
-        let lock = Arc::new(crate::CallLock::default());
-        host.call_locks
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-            .insert("local/recs".into(), Arc::clone(&lock));
-        let guard = lock.hold();
-        let emitter = Arc::clone(&host);
-        let thread = std::thread::Builder::new()
-            .stack_size(16 << 20)
-            .spawn(move || {
-                emitter.call(
-                    &Caller::Page,
-                    &LocalName::parse("shelf").unwrap(),
-                    "items.add",
-                    serde_json::json!({"title":"X"}),
-                )
-            })
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(3);
-        // The map and this test own two references. The third is the
-        // subscriber invocation waiting at its call lock, after grant selection.
-        while Arc::strong_count(&lock) < 3 {
-            assert!(Instant::now() < deadline, "delivery did not start");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        // This chain snapshots the selected subscriber before the grant changes.
+        // Async 0.2.0 exports do not wait on a per-mod call lock; admission must
+        // still consult the live catalog when this invocation starts.
+        let chain = test_chain_with_publish(&host, Vec::new(), true);
+        let invocation = Invocation {
+            chain,
+            local: recs.clone(),
+            identity: "local/recs".into(),
+            depth: 0,
+            hop: 0,
+            link: false,
+            origin: "local/recs".into(),
+            origin_gen: None,
+            via: None,
+        };
         host.revoke(&recs, &grant).unwrap();
-        drop(guard);
-        assert_eq!(thread.join().unwrap().unwrap(), Value::Null);
+        let error = invocation
+            .invoke(
+                &Who::Caller(Caller::Mod(LocalName::parse("shelf").unwrap())),
+                "mods:shelf/events@0.1.0.added",
+                Args::Json(serde_json::json!({"title":"X"})),
+                true,
+                false,
+            )
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::NotGranted);
         let reader = Arc::clone(&host);
         let received = std::thread::Builder::new()
             .stack_size(16 << 20)
@@ -4362,8 +4365,8 @@ mod tests {
                         .call(
                             &Caller::Page,
                             &LocalName::parse("advo-front").unwrap(),
-                            "api.cancel-then-sleep",
-                            serde_json::json!({"s": "x", "ms": 1_000_000_000u64}),
+                            "api.try-after-then-sleep",
+                            serde_json::json!({"id": "x", "ms": 1_000_000_000u64, "sleep": 1_000_000_000u64}),
                         )
                         .map_err(|e| e.code),
                 );
@@ -4389,8 +4392,8 @@ mod tests {
                             .call(
                                 &Caller::Page,
                                 &LocalName::parse("advo-front").unwrap(),
-                                "api.cancel-then-sleep",
-                                serde_json::json!({"s":"x", "ms":1_000_000_000u64}),
+                                "api.try-after-then-sleep",
+                                serde_json::json!({"id":"x", "ms":1_000_000_000u64, "sleep":1_000_000_000u64}),
                             )
                             .map_err(|e| e.code),
                     )
@@ -4467,8 +4470,8 @@ mod tests {
         drop(held);
     }
 
-    /// 19.6 (Timers): `Done.unavailable` says the call's own mod was disabled while it waited,
-    /// not a nested call's: a firing keeps its row for the first only.
+    /// 19.6 (Timers): a disabled call's own mod marks the chain unavailable;
+    /// a disabled nested target does not. Async exports start without CallLock.
     #[test]
     fn unavailable_is_the_own_mods_not_a_nested_calls() {
         let dir = tempfile::tempdir().unwrap();
@@ -4477,44 +4480,45 @@ mod tests {
         let names = ["latch", "relay", "advo", "advo-front"];
         host.install_folders(&names.map(|n| fixtures.join(n)), 0)
             .unwrap();
-        // Each case: the mod whose lock is held while the call waits, then disabled.
-        for (waits, own) in [("relay", false), ("advo-front", true)] {
-            let lock = Arc::new(crate::CallLock::default());
-            host.call_locks
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .insert(format!("local/{waits}"), Arc::clone(&lock));
-            let guard = lock.hold();
-            let caller = Arc::clone(&host);
-            let thread = std::thread::Builder::new()
-                .stack_size(16 << 20)
-                .spawn(move || {
-                    let mut start = Start::internal(
-                        Who::Caller(Caller::Page),
-                        LocalName::parse("advo-front").unwrap(),
-                        "api.cancel-then-sleep".into(),
-                        Args::Json(serde_json::json!({"s": "x", "ms": 0})),
-                        "local/advo-front".into(),
-                    );
-                    start.internal = false;
-                    run_start(&caller, start)
-                })
-                .unwrap();
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Arc::strong_count(&lock) < 3 {
-                assert!(
-                    Instant::now() < deadline,
-                    "the call did not wait for {waits}"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+        // Build each call from a snapshot taken before disable. Admission
+        // must check the current catalog, even for a previously selected mod.
+        for (waits, depth, function, args, own) in [
+            ("advo", 1, "api.done", serde_json::Value::Null, false),
+            (
+                "advo-front",
+                0,
+                "api.try-after-then-sleep",
+                serde_json::json!({"id":"x", "ms":0, "sleep":0}),
+                true,
+            ),
+        ] {
+            let chain = test_chain(&host, Vec::new());
             let local = LocalName::parse(waits).unwrap();
+            let invocation = Invocation {
+                chain: Arc::clone(&chain),
+                local: local.clone(),
+                identity: format!("local/{waits}"),
+                depth,
+                hop: 0,
+                link: false,
+                origin: "local/advo-front".into(),
+                origin_gen: None,
+                via: None,
+            };
             host.disable(&local).unwrap();
-            drop(guard);
-            let done = thread.join().unwrap();
-            let code = done.result.as_ref().map_err(|e| e.code).err();
-            assert_eq!(code, Some(CallCode::Disabled), "{waits}");
-            assert_eq!(done.unavailable, own, "{waits}");
+            let error = invocation
+                .invoke_inner(
+                    &Who::Caller(Caller::Page),
+                    function,
+                    Args::Json(args),
+                    false,
+                    false,
+                    None,
+                )
+                .err()
+                .expect("disabled call refused");
+            assert_eq!(error.code, CallCode::Disabled, "{waits}");
+            assert_eq!(chain.unavailable.load(Ordering::Acquire), own, "{waits}");
             host.enable(&local).unwrap();
         }
     }

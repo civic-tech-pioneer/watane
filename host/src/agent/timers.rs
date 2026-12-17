@@ -471,7 +471,7 @@ mod tests {
         );
     }
 
-    /// A firing rechecks its row after waiting for the mod's call lock (19.6).
+    /// A queued firing rechecks its row when it starts (19.6).
     #[test]
     fn ac3_a_timer_cancelled_or_replaced_while_its_firing_waits_does_not_run() {
         use super::{Arc, Duration, TimerOp, unix_ms};
@@ -483,17 +483,12 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/advo");
         host.install_folders(&[advo], 0).unwrap();
 
-        let lock = Arc::new(crate::CallLock::default());
-        host.call_locks
-            .lock()
-            .unwrap()
-            .insert("local/advo".into(), Arc::clone(&lock));
-
         for trial in 0..=20 {
             let key = crate::state::timer_key("local/advo", &format!("t{trial}"));
             let due = unix_ms();
-            // Arm only after taking the mod's lock, so the due timer cannot beat the cancel.
-            let held = lock.hold();
+            // Pause at the scheduler boundary before fire_ready reads the row.
+            // Async 0.2.0 exports do not wait on the legacy per-mod call lock.
+            let pause = host.timers.pause_for_test();
             host.state
                 .timer_write(&[TimerOp::After {
                     key: key.clone(),
@@ -505,12 +500,10 @@ mod tests {
             host.timers.arm(key.clone(), due);
             let flight = (key.clone(), due);
             let deadline = Instant::now() + Duration::from_secs(3);
-            // The map and this test own two references. The firing clones the third
-            // after it reads the timer row, just before waiting on the mod's lock.
-            while Arc::strong_count(&lock) < 3 {
+            while !host.timers.lock().flight.contains(&flight) {
                 assert!(
                     Instant::now() < deadline,
-                    "the firing did not reach the call lock"
+                    "the firing did not reach the scheduler boundary"
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -526,7 +519,7 @@ mod tests {
                     .unwrap(),
                 _ => {}
             }
-            drop(held);
+            drop(pause);
             let deadline = Instant::now() + Duration::from_secs(3);
             while host.timers.lock().flight.contains(&flight) {
                 assert!(Instant::now() < deadline, "the firing did not finish");
