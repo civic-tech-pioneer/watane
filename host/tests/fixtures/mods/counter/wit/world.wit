@@ -1,14 +1,14 @@
 package mods:counter@0.1.0;
 interface api {
   /// Increment the counter.
-  add: func() -> u32;
-  add-then-fail: func();
-  get: func() -> u32;
-  who: func() -> string;
+  add: async func() -> u32;
+  add-then-fail: async func();
+  get: async func() -> u32;
+  who: async func() -> string;
 }
 interface changes {
   use watane:host/refusal@0.2.0.{code};
-  counted: func(count: u32) -> result<_, code>;
+  counted: async func(count: u32) -> result<_, code>;
 }
 world counter {
   import watane:host/state@0.2.0;
