@@ -34,7 +34,7 @@ argument.
 | `mode` | `manual`, `accept-edits`, `plan`, `dont-ask` | `--permission-mode=` with Claude's names: `default`, `acceptEdits`, `plan`, `dontAsk`; `system/init` has `permissionMode` in the same names (an absent `mode` reads `default`) |
 | `ask` | bool; `true` refused under the shell grant | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
 | `pre-tool-check` | `{timeout-s: 5..120}` | the host's PreToolUse callback in `initialize` |
-| `agent-handle` | 32 lowercase hex characters, a handle the origin client holds (19.5): else `bad-launch {field: "agent-handle"}` at the call (a handle opened in the same chain is not held yet) | `--mcp-config=/dev/fd/3` |
+| `agent-handle` | (removed in S574: 0.1.0 only); toolsets are owned resources and cannot be passed in a launch document | — |
 | `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9: subagents stay `--agents=` flags) | `--agents=` |
 | `subagent-depth` | 0..3, default 1; 0 also removes `Task` | env `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` |
 | `skills` | `{name [a-z0-9-]{1,64}, files}`; paths under the skill folder, no `..`, 1 MiB in all; a `SKILL.md` that starts with `---` has strict frontmatter, below | the run folder's plugin, `--plugin-dir=` |
@@ -257,16 +257,9 @@ not keep a credential from a mod on their own. Three rules do:
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process.
-- MCP: with an `agent-handle`, `{"mcpServers":{"watane":{"type":"http","url":"http://localhost:<port>/mcp/agent","headers":{"Authorization":"Bearer <token>"}}}}`
-  written to a pipe that the child inherits as fd 3 (19.5 for the token); the run adds
-  `--mcp-config=/dev/fd/3`. The crate forbids `unsafe`, so the pipe comes in as the child's stderr and
-  `/bin/sh -c 'exec "$0" "$@" 3<&2 2>/dev/null' <claude> <arguments>` moves it to fd 3 and
-  execs `claude` (the same pid, so the process group, the record in `runs/pids` and the
-  kills are those of `claude`; the program path is `$0`, never part of the script). The run
-  waits for the handle's consents first, and puts `consent-pending` on the stream once per
-  consent that waits; a refused one ends the stream `consent-refused(what)`. A host that
-  serves no port ends it `failed`. No handle: no pipe, stderr is `/dev/null`, `claude` is
-  started directly. The token is in the pipe and in no argument, item or file.
+- MCP launch through an `agent-handle` and fd 3 is (removed in S574: 0.1.0 only).
+  A 0.2.0 toolset is an owned resource with its own consent and MCP-token
+  authority; it cannot be serialized into a Claude launch document (19.5).
 
 **The control protocol.**
 
@@ -291,7 +284,7 @@ not keep a credential from a mod on their own. Three rules do:
    names, as strings or as objects with a `name` (Claude Code's `{"name","path"}`
    plugins and `{"name","status"}` servers). Only an entry that the launch did not
    ask for is a difference (a tool not in the launch's `tools`, an MCP server other than the
-   host's `watane` of an `agent-handle`, an agent neither in `subagents` nor one of Claude Code's own, another plugin);
+   host's approved `watane` server, an agent neither in `subagents` nor one of Claude Code's own, another plugin);
    a missing list holds nothing, a missing or other `permissionMode` differs. Every `system/init` line is checked,
    and then passed on as an ordinary line after `initialized`. The first line after the answer
    to `initialize` that is not a control line (`control_request`, `control_response`) must be a
@@ -472,12 +465,12 @@ the sandbox and its outside-working-directories read block, requires the
 sandbox to be available, and disables unsandboxed commands.
 The shell run uses no permission prompt tool: `ask: true` is refused at launch.
 
-**The session functions.** `claude-session.say`, `answer`, `interrupt` and
-`compact` act on host stream `s` of a `claude-code` start; the caller must be
-the stream's consumer, else `not-yours` (`unknown-stream` for an unknown or
-ended id). Each is a request (19.6): applied after the call chain commits, so
-a call that is rolled back, deferred or failed, writes nothing to stdin. The
-checks of the table above are made at the call.
+**The session functions.** `claude-session` is a resource returned by a
+`claude-code` start. `say`, `answer`, `interrupt` and `compact` check the
+resource's current owner and origin client at each call; a moved or foreign
+resource is `not-yours`. They are async host calls, with results and event
+streams as in 19.1. The checks of the table above are made at the call.
+Deferred host-stream writes are (removed in S574: 0.1.0 only).
 
 **Folders.**
 

@@ -382,8 +382,8 @@ keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 Warning codes (`new.fork_unavailable`,
 `new.fork_differs` and `publish.fork_unavailable` are those of 10.4.2): `new.prebuilt_renamed` (a renamed derivative
 keeps prebuilt logic without `logic/Cargo.toml`; message and fix in 10.2),
-`mod.provider_preview_only` (`add` placed a 0.1.0 provider beside a 0.2.0
-mod for preview; message says its interfaces cannot be imported),
+`mod.provider_preview_only` (`add` placed a provider whose interfaces cannot
+be imported beside a mod for preview; the result has no `wit_dir`),
 `publish.provider_unlisted` (the app's
 publish answer has `listed: false` for a provider; message `<key>/<slug> is
 not listed in your channel, so people who install <slug> need a channel or
@@ -652,10 +652,10 @@ the `add` text, plus ` Contract tests use a fake of it (see AGENTS.md).`
  "subscriptions": ["export mods:a/changes@0.1.0;"]}
 ```
 `next`: `Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir <canonical mod folder>`; `add --release` adds `; contract tests use a fake of it, see AGENTS.md` inside the parentheses.
-When a 0.1.0 provider is added beside a 0.2.0 mod, `wit_dir` is absent and
-`imports` and `subscriptions` are empty. The result has a
-`mod.provider_preview_only` warning: the provider runs beside the mod in
-preview but its interfaces cannot be imported. `next` explains that limit.
+When a provider can only run beside the mod in preview, `wit_dir` is absent
+and `imports` and `subscriptions` are empty. The result has a
+`mod.provider_preview_only` warning: its interfaces cannot be imported.
+`next` explains that limit. Installed mods still use the 0.2.0 host contract.
 
 **install**
 ```json

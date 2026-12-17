@@ -720,9 +720,7 @@ fn reject_legacy_host_names(engine: &Engine, component: &Component) -> Result<()
     let ty = component.component_type();
     for (name, _) in ty.imports(engine).chain(ty.exports(engine)) {
         if name.starts_with("watane:host/") && name.ends_with("@0.1.0") {
-            return Err(format!(
-                "{name} is no longer accepted; move to watane:host@0.2.0"
-            ));
+            return Err(format!("{name} is not accepted; move to watane:host@0.2.0"));
         }
     }
     Ok(())
@@ -1320,12 +1318,14 @@ mod tests {
         assert!(
             super::reject_legacy_host_names(&engine, &imported)
                 .unwrap_err()
-                .contains("watane:host/state@0.1.0 is no longer accepted")
+                .contains("watane:host/state@0.1.0 is not accepted; move to watane:host@0.2.0")
         );
         assert!(
             super::reject_legacy_host_names(&engine, &exported)
                 .unwrap_err()
-                .contains("watane:host/timer-sink@0.1.0 is no longer accepted")
+                .contains(
+                    "watane:host/timer-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
         );
         let current = wasmtime::component::Component::new(
             &engine,
@@ -1341,7 +1341,9 @@ mod tests {
         assert!(
             super::reject_legacy_host_names(&engine, &sink)
                 .unwrap_err()
-                .contains("watane:host/stream-sink@0.1.0 is no longer accepted")
+                .contains(
+                    "watane:host/stream-sink@0.1.0 is not accepted; move to watane:host@0.2.0"
+                )
         );
         super::reject_legacy_host_names(&engine, &current).unwrap();
     }

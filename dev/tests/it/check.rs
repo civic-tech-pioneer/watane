@@ -612,6 +612,50 @@ fn s574_check_refuses_legacy_host_import() {
 }
 
 #[test]
+fn regress_s574_specs_describe_no_legacy_host_surface() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = Vec::new();
+    for (doc, phrase) in [
+        ("dev/TECHNICAL.md", "0.1.0 provider"),
+        ("pkg/TECHNICAL.md", "`https-stream`"),
+        ("host/claude/TECHNICAL.md", "act on host stream"),
+        ("host/claude/FUNCTIONAL.md", "`https-stream.start`"),
+        ("host/agent/FUNCTIONAL.md", "Given a host stream"),
+        ("host/agent/FUNCTIONAL.md", "`https-stream.start`"),
+        ("host/agent/FUNCTIONAL.md", "item call of a host stream"),
+    ] {
+        let text = fs::read_to_string(root.join(doc)).unwrap();
+        if text.contains(phrase) {
+            found.push(format!("{doc}: {phrase}"));
+        }
+    }
+    assert!(found.is_empty(), "0.1.0-only spec lines remain: {found:#?}");
+}
+
+#[test]
+fn regress_s574_check_names_used_legacy_interface_without_dot() {
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "");
+    let world = m.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        text.replace(
+            "world rater {",
+            "world rater {\n    use watane:host/claude-types@0.1.0.{decision};",
+        ),
+    )
+    .unwrap();
+    let (code, value) = run(&m, &["check", "--json"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(
+        value["errors"][0]["message"],
+        "[wit] watane:host/claude-types@0.1.0 is not accepted; move to watane:host@0.2.0",
+        "{value}"
+    );
+}
+
+#[test]
 fn ac2_s241_wrong_judge_marks_get_pkg_message_and_the_fix() {
     let fix = "Set judge in mod.toml to true only for the mod that keeps the judge key, with its host under [http] hosts; a mod that uses a judge does not carry it: remove the line and import the judge mod's interface (watane-dev add)";
     let t = tempfile::tempdir().unwrap();

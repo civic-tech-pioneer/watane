@@ -295,7 +295,7 @@ agent ones is in 19.1):
 | `caller`, `host-info`, `env`, `manage`, `picked-folder`, `followed-keys`, `followed-read` | kept |
 | `identity-sign` | kept; `sign` becomes `async` (it waits for the person) |
 | `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
-| `streams`, exports `stream-sink`, `stream-producer` | none for a 0.2.0 mod (19.2) |
+| Legacy `streams@0.1.0`, `stream-sink@0.1.0`, `stream-producer@0.1.0` | not accepted; 0.2.0 uses component-model stream and future values instead (6.6, 19.2) |
 | `claude-code`, `claude-code-shell`, `claude-session`, `claude-types` | `start` returns `starting`; `resource session` (19.1) |
 | `wasi:http@0.3`, `accounts.send` | granted hosts and account-bound requests (19.4) |
 | `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
@@ -309,7 +309,9 @@ nested call to an async export, an async own outlet) is linked with
 import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: the wasmtime probe (`spec/design/A1.md`) shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
-blocked there still holds its instance. The grant checks, the catalog reads at
+blocked there still holds its instance. Pkg checks the component first (pkg 4.7).
+The host then runs `reject_legacy_host_names` as a second check over compiled
+imports and exports, refusing every `watane:host/*@0.1.0` name. The grant checks, the catalog reads at
 every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the 0.2.0 package table above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
 The shared workflow import has one exact synchronous exception: `status` uses

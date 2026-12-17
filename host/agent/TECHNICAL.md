@@ -316,105 +316,17 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools
 
-> For a 0.2.0 mod: `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+`agent-tools.open(toolsets)` returns `opening { progress, toolset }`. The future resolves to an owned `toolset` resource after the origin client's consent. `consent-pending(what)` appears once on `progress`. A refusal, timeout, dropped future or dropped progress stream closes the opening so a later open asks again. The resource is bound to the opening mod and origin client; a linked function cannot carry it (4.7). Dropping it closes it.
 
-(agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
-(19.6); `describe` is a read and `close` acts at once (it only takes away).
-The toolsets are those of 10.1; `open` with no toolset, or one that
-`toolsets.json` does not hold, fails `not-granted` at the call.
+The toolset exposes `describe` and an async `call` that returns a result directly. There is no string handle, keyed job, or host stream (removed in S574: 0.1.0 only). The host checks ownership, the origin client's current install and consent, the tool's current install and grant, and the consented function list at each call. A function added later, a function of a removed or replaced tool mod, or a manager function not named by consent remains unavailable. `@parallel` and `@idempotent` annotations come from the tool mod's WIT comments and affect ordering and retry policy, never authority.
 
-- **Handle.** 128 random bits (32 hex chars), owned by (origin client, opening
-  mod); it lives until `close`, the end of either mod, or a withdrawn consent
-  (19.7). `open(toolsets)` returns the handle at once; each toolset new for the
-  origin client waits for its consent (19.7); while one waits, `describe` and
-  `call` fail `consent-pending(what)`, and after a refusal `consent-refused(what)`
-  and the handle is closed. `describe` returns the tools of the toolsets as 10.1
-  resolves them, with their annotations (below). `call` and `describe` on an
-  unknown or foreign handle fail `unknown-handle`; a tool not in the handle's
-  toolsets `unknown-tool`. A handle whose `open` has not been applied yet (the
-  same chain) is `unknown-handle`.
-  The first `describe` or `call` that finds a refusal returns `consent-refused(what)` and
-  closes the handle; the next is `unknown-handle`. A handle is the origin client's: a
-  `describe`, `call`, `close` or launch of another origin client, or by another mod than the
-  opener (`describe`, `call`, `close`), finds `unknown-handle`. When each toolset's consent is
-  held at `open` the handle is ready as soon as the call returns. The questions of the toolsets
-  that wait go one after the other, on a thread of the host.
-- **Token.** One MCP token per handle, 32 bytes, memory only (10.2), made when the handle
-  opens, and written to `claude`'s fd 3 (19.3) only once its consents are held. It names the handle's toolsets together and is
-  presented on `/mcp/agent` (10.3). A tool's mod sees the caller
-  `agent:<handle-name>`: `h` and 30 lowercase hex chars (a `Handle`, 2.3), a
-  second random value, never the handle itself.
-- **Authority at the run**. A tool runs, from a job or
-  from `/mcp/agent` `tools/call`, with the handle's origin client as origin client, so
-  every request it makes asks and uses that client's consents, never the tool mod's.
-  Just before the tool's call starts, under one read of the catalog, the host decides
-  again whether it may run: the handle is live and its origin client still holds the
-  consent of each of its toolsets (a withdrawal writes the catalog before it closes the
-  handle, so a missing one counts as a closed handle), the tool is in the handle's toolsets
-  and in the stored consent list as it stands then, the origin client is the same
-  install (identity and generation), and the tool's mod is the install it resolved to.
-  Otherwise the tool does not run: a job's item is `{"err":{"code":"unknown-tool",..}}`
-  (when the handle, its opener or the origin client is gone, no item: the job's stream ends `gone`, as a live job's does at a withdrawal, 19.7) and `tools/call` answers
-  `-32602`.
-- **Borrowed authority.** A task using a toolset's origin-client authority ends that authority at `task.return`. The host refuses `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send, `timers.after`, and `state.commit` under 6.7 rule 1 before that return. The task's call fails `not_granted` and its writes roll back; a nested callee's writes committed at its own return remain committed. After `task.return`, the task's writes and value stand, and later host imports return cancellation while a nested `mods:*` call remains pending under 6.6 rule 2.
-- **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
-  opening mod, its origin client the handle's); the tool runs later as its own top-level
-  call with its own budget and the caller of the previous bullet; its result is the stream's
-  one item `{"ok": <json>} | {"err": {"code", "message"}}` (`args` that are not JSON: the
-  `err` item with code `bad_request`, no call), and then the stream ends `closed`. `close`,
-  a withdrawn consent, and the end of either mod end the job's stream `gone`; the
-  running call is not interrupted, its result goes nowhere.
-- **Known limit** (accepted by the product owner). A normal update of
-  the tool's mod that lands after the dispatch looked the tool up and before the call resolves
-  the export can make that call fail with a generic call error (no export, or arguments that no
-  longer decode) before Authority at the run decides: the tool still does not run, but a job's
-  item carries that error's code instead of `unknown-tool`, and `tools/call` answers it instead
-  of `-32602`.
-- **Limits** (host-internal, cheap to undo). At most 32 live
-  handles per (origin client, opening mod); an `open` past it fails `not-granted` (no new WIT
-  case). At most one consent question waits per (origin client, toolset): a later `open` that
-  needs the same toolset waits on that answer instead of asking again, so a looping mod
-  can neither spawn questions nor waiting threads without bound.
-- **Key.** A live job with the same (handle, key) returns the same stream, also a job that
-  the same chain, or another chain in flight, queued. The key is free when the result is
-  there. Keys are memory only.
-- **Annotations `@parallel` and `@idempotent`** come from the tool mod: a
-  doc-comment line of the WIT function (`@parallel`, `@idempotent`); no
-  `mod.toml` table (pkg question 21); default false each. They decide order and
-  retries (agentic-harness TECHNICAL 9.5, 9.3), never permissions: a tool
-  without them is as callable as one with them. `describe` carries them
-  (`tool.parallel`, `tool.idempotent`); MCP `tools/list` (10.3) is unchanged,
-  since `claude` orders its own calls.
-- **Manager functions** are refused in a handle's toolsets by default
-  (F-AGENT-4): a handle leaves out the functions of a mod that holds
-  `Manage` (a manager, 6.10) unless they are in the functions stored with
-  the toolset consent (19.7, `Consent::Toolset.functions`).
-- A handle's tools are the union of its toolsets, read from the current
-  catalog at each call (10.1), and only those whose names are in the
-  functions stored with the origin client's consent for that toolset: the
-  participant consented to the functions the words named, not to a name.
-  A function the toolset gains later (an entry `<local>:<interface>` after an
-  update adds a function, a `set_toolset` that adds an entry) is left out of `describe`, is `unknown-tool` at `call` and
-  is not listed on `/mcp/agent`, until a later `open` of that toolset asks
-  the consent again with the whole current list; `Granted` then replaces the
-  stored list (HOST-S-65). A name alone does not show that its mod changed: a mod
-  that gains `Manage` keeps its function names, and a different mod installed
-  under a removed mod's local name has the same names. So `remove` and a
-  `grant` of `Manage` drop that mod's names from every stored list (4.4), and
-  its functions are asked again like gained ones.
-  A question that waits across such a change does not undo it:
-  the host notes a drop counter when it builds the question's list, and at
-  `Granted` it leaves out of the stored list, under the catalog lock that writes it, the
-  names of each mod whose names a `remove`, a `grant` of `Manage` or an update that grants
-  `Manage` dropped since (4.4). The handle is ready with the names the participant saw; the names left out
-  are asked again by a later `open`, like gained ones. A toolset left with no function
-  stores an empty list and asks nothing.
+At most 32 calls may be in flight on one toolset resource or MCP token; another is `limit/tool_calls`. An agent tool runs with the toolset's origin-client authority and the caller identity `agent:h<30 hex>`; the borrowed-authority fence above prevents it from starting work that outlives that call. The host checks the same authority at dispatch, including after a tool mod update. `/mcp/agent` uses a memory-only token delivered to Claude on fd 3; no page or other MCP route receives it. A withdrawn consent or the end of either owning mod closes the resource and stops dependent work.
 
 ### 19.6 Requests and timers
 
 (agentic-harness TECHNICAL 7.)
 
-> For a 0.2.0 mod, the 0.2.0 notes below hold for timers, the chain rule, `firing-origin` and requests.
+The rules below apply to the accepted 0.2.0 host ABI.
 
 **0.2.0 rule** (C3, C11). An outside effect happens when the call makes it,
 as in any program: an awaited `say` reaches `claude` when it returns. Nothing gives
@@ -446,72 +358,9 @@ the origin client of a row, `timer-sink.fired` (now `async`, so a firing may ret
 and keep working) and `timers.firing-origin` with the origin checks of HOST-F-73 all
 stay as the text below says.
 
-**Requests.** Each of these has an outside effect: `claude-code.start`,
-`claude-code-shell.start`, `accounts.send`, `agent-tools.open`,
-`agent-tools.call`, `streams.open`, `timers.after`, `timers.cancel`, and
-`claude-session.say`, `answer`, `interrupt`, `compact`. Each returns at once;
-its checks that need nothing outside are made at the call; its outcomes
-(consent refused, no binary, version too old, a refused value) arrive as the
-stream's first item or as `ended`. `streams.resume`, `push`, `close`, `cancel`
-and `hand-off` are not requests, but they follow the same chain rule below
-(19.2, Commit).
+**Requests.** `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask` and `wasi:http` send have their 0.2.0 async results and progress streams (19.1). They begin after local validation. The host checks grants, consents, ownership and install generations at the effect boundary and again at subsequent resource use. If the starting task traps, is refused or fails its commit, its immediate session, toolset or access resource is closed before the failure is reported. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. A nested callee's committed writes and timers remain committed if its caller later fails (6.6, 7).
 
-> 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it.
-
-> For a 0.2.0 mod: the chain rule does not apply.
-
-- **When applied: with the whole chain.** A request (and a stream effect of
-  19.2) goes to the outbox of its invoke. When the invoke succeeds, the outbox
-  passes to the invoke that called it, not to the chain: a nested call's
-  requests ride with its caller's. When an invoke fails or is rolled back
-  (a trap, a limit, an `items` call that returns `defer`), it drops its own
-  requests and every request its nested calls passed up to it. Only the
-  requests that reach the top-level invoke, and only when that invoke
-  succeeds, join the chain effects. The host applies them after the top-level
-  invoke has returned and every write of the chain has committed, in order
-  with the manage effects, before the events are delivered (6.6 step 6). So a
-  request applies only when no call between it and the top of its chain was
-  rolled back: a rolled-back call, deferred or failed, and every call nested in
-  it, sends nothing to `claude`, opens no stream and leaves no timer, and its
-  `timers.after` and `timers.cancel` are made again on redelivery. This rule
-  differs from that of writes (a succeeded nested call keeps its writes
-  when its caller fails), of events (9.1) and of manage effects (6.10), which
-  a nested call keeps.
-> For a 0.2.0 mod: there is no "durable first" for requests, no effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
-
-- **Durable first.** The host applies a request only after the commit of its
-  chain is durable, whatever the durability of other calls (N4: every commit keeps the host's full durability, one fsync per
-  write; there is no per-batch option). redb's default commit (7) is
-  that. `V8` (15) measures the cost and records it; whether to change this
-  is the human's then.
-- **At apply** the host checks again that the mod is enabled and holds the
-  grant or consent the request needs (the rule of 6.10), and that the origin
-  client is installed and enabled with the identity and the install
-  generation that the request recorded at its call (19, Terms); a request that fails this ends its
-  stream `gone`. Every check that a catalog change can falsify is made again
-  where the effect lands, under the catalog lock that the change takes: an
-  `Open` and a `HandOff` record the install generation of the mods they name,
-  and of the origin client, at their call: a number in the running catalog
-  only (not in `installed.json`; a restart ends every stream anyway), given
-  to every installed local name when the catalog loads and replaced, by a
-  number never used before, at every install, update and removal. A
-  recorded generation that is missing fails the check.
-  At apply a side updated, removed or reinstalled since (another
-  generation), or not enabled, or a consumer that lost the `Call` grant, link
-  or provider of `via`, ends the stream `gone` at once, both sides told;
-  a `HandOff` whose target fails this ends its stream `gone`. The other
-  effects of 19.2 Commit need no catalog check: `push` and `close` carry the
-  producer, `cancel` and `resume` the consumer that the call acted for, and
-  the hub acts only if it still holds that stream with that producer or
-  consumer (a hand-off in between, even one that gives the stream back, makes
-  a stale `cancel` or `resume` do nothing: the stream counts its hand-offs and
-  the effect records the count at its call), and every change
-  that falsifies their call (disable, update, removal, a lost grant, an
-  `Open` or `HandOff` that failed above) ends the stream in the hub first, so
-  they find nothing.
-- **A call commits whole.** The host-state writes of one invoke commit
-  together or not at all (7); a deferred or failed call leaves no write
-  behind. So a failed `append` in a mod leaves no chunk written.
+`timers.after` and `timers.cancel` stage timer operations in the current task's transaction. They commit with its state writes, including at `state.commit`; a failed task leaves no uncommitted timer. The deferred top-level request chain, guest stream effects, `effect_entries` and `effect_bytes` limits, and "durable first" effect log are (removed in S574: 0.1.0 only). The host still fences an admitted task when a grant, owner, or origin install is lost.
 
 **Timers.** Per mod: ids of at most 128 bytes (else `bad-id`), at most 256
 live (`too-many`), delays up to 30 days (else `bad-delay`), kept in host
@@ -522,11 +371,10 @@ mod to the timer's own mod, so a later mod with the same identity, such as a
 local mod with the same slug, inherits none either; 19, Terms; 4.4). `after(id,
 delay-ms)` with a live id replaces it; `cancel(id)` removes it (an unknown id
 is ignored). When `remove` finds a timer whose owner is not installed, so that its identity is not known, it sets that timer's origin client to the empty text, which no mod has (the timer then fires with its own mod as origin client). The checks (`bad-id`, `bad-delay`, `too-many` counted with the
-timers that every chain in flight has queued, 19.2 Commit) are made at the call. The write follows the
-chain rule above: the `after` and `cancel` that reach the top-level invoke are
-written to the `timers` table in the write transaction of that invoke's
-commit (7), together with its state writes; a rolled-back call's timers are
-never written. A due timer fires as a
+timers staged by the current task) are made at the call. `after` and `cancel`
+are written to the `timers` table in that task's write transaction (7),
+together with its state writes; a rolled-back task's timers are never written.
+A due timer fires as a
 top-level call of the mod's `timer-sink.fired(id)` with caller `host`, fresh
 budget, and the stored origin client; one due during downtime fires soon after
 the host starts (within the first second). A firing reads its row again
@@ -566,9 +414,9 @@ logs `watane: timer <id> of <local> dropped: no timer-sink`. Removal of the mod 
 timers (the no-`timer-sink` delete checks, in its own write transaction,
 that the install it read is still current and still lacks the export; an
 unchanged reinstall of a mod in the error state loads its component like an
-update). Streams and jobs are memory only (19.2): after a restart their
-requests are gone, and the mod that wants them again starts them from a
-fired timer or a call.
+update). Component streams and in-flight async operations are memory only
+(19.2): after a restart they are gone, and the mod that wants them again
+starts them from a fired timer or a call.
 
 `timers.firing-origin()` (19.1) is a pure read of the result of the origin
 check of HOST-F-73. It returns `some(identity)` in the top-level

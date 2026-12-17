@@ -1,0 +1,2 @@
+name = "Sync Nap"
+summary = "Adversary S574 synchronous WASI poll cancellation."

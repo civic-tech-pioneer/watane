@@ -392,7 +392,10 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
             return Err(vec![
                 Problem::new(
                     Code::ModInvalid,
-                    format!("[wit] {interface} is not accepted; move to watane:host@0.2.0"),
+                    format!(
+                        "[wit] {} is not accepted; move to watane:host@0.2.0",
+                        interface.trim_end_matches('.')
+                    ),
                 )
                 .at("wit/world.wit", None, None)
                 .fix("Move this host interface to watane:host@0.2.0"),

@@ -327,15 +327,15 @@ itself defines is refused where it would cross a link (4.7, payload rule).
 
 **The agent layer** (agentic-harness TECHNICAL 2.1, 4.2). The
 rows of the agent layer list every import and export of the Interface list of
-host 19.1, one row each, and no other `watane:host` interface. Only two give
-a grant, one for each way to start Claude Code (5.1): the two grants do not
-imply each other, so a mod that imports both holds both. `claude-types`,
-`claude-session`, `streams`, `agent-tools`, `timers`, `host-info` and the three
-exports give none: what they allow is decided by the host at run time (host 19:
-the stream's consumer, a consent, the caller's identity). `https-stream`
-gives only the `Http` grants of the mod's own `[http] hosts`, so it reaches
-only the hosts that `mod.toml` names; the host checks every request's URL
-against them (host 19.4). The `identity` function of `caller` is a function
+host 19.1, one row each, and no other `watane:host` interface. The two
+Claude Code starts each give their own grant (5.1); neither grant implies the
+other. `claude-types`, `claude-session`, `agent-tools`, `timers`, `host-info`
+and the host-only `timer-sink` export give none: what they allow is decided
+by the host at run time (host 19: the session's owner, a consent, the caller's
+identity). `accounts@0.2.0` and `wasi:http@0.3` derive the `Http` grants of
+the mod's own `[http] hosts`; `wasi:http@0.3` may also derive `HttpAny` from
+`any_host`. The host checks each request against those grants (host 19.4).
+The `identity` function of `caller` is a function
 of an interface already allowed, so it changes no row.
 `host-info.generation()` gives restart detection (spec W38): a new
 interface, so it has its own row, and a pure read that gives no grant. A
@@ -344,8 +344,8 @@ an export that a mod makes for the host and that is not one of its own
 `mods:` interfaces: it is not in `World::exports` (a mod offers it to no
 one) but in `World::host_exports` (sorted, no duplicates), and
 `check_component` (4.9) compares it as any export. A host-only export counts
-toward a logic part (4.6): a consumer of streams or timers, such as the
-kernel `mods:agent`, is a mod with a logic part whose only exports are these. An export of
+toward a logic part (4.6): a timer consumer may have a logic part whose
+only host export is `timer-sink@0.2.0`. An export of
 any other `watane:host` interface is rule `export`. Importing an interface
 of this step does not need any other import.
 
@@ -1371,8 +1371,9 @@ Public types are `Send + Sync`, errors also `'static`. Callers use section
   `Release::new(&m, &package)` or `release.check(&m, &package)`.
 - (host 17) `World` flags for the agent layer's imports: the two
   starts are seen as `Grant::ClaudeCode` and `Grant::ClaudeCodeShell` in
-  `Mod::grants()`, `https-stream` as `World::http` and the `Http` grants,
-  and the three exports as `World::host_exports`; the imports with no grant
+  `Mod::grants()`. `accounts@0.2.0` and `wasi:http@0.3` set `World::http`
+  and derive the `Http` grants; the sole host-only export,
+  `timer-sink@0.2.0`, appears in `World::host_exports`. Imports with no grant
   need no flag, since the host links them for any mod that imports them
   (host 19.1). The
   `[tools]` table: none.
