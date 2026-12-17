@@ -1329,12 +1329,7 @@ impl Invocation {
             ));
         }
         if !target.is_some_and(|target| {
-            call_granted_for(
-                consumer,
-                interface,
-                &target.identity,
-                host.is_preview(),
-            )
+            call_granted_for(consumer, interface, &target.identity, host.is_preview())
         }) {
             return Err(CallError::new(
                 CallCode::NotGranted,
@@ -1443,8 +1438,7 @@ impl Invocation {
                         // A typed collect returns bytes from S to C. Reserve
                         // before those bytes are lowered into C's store.
                         answer_inbound.push(
-                            host
-                                .inbound
+                            host.inbound
                                 .reserve_value(
                                     m.identity.clone(),
                                     self.identity.clone(),
@@ -1583,8 +1577,7 @@ impl Invocation {
                     Some(wasmtime::component::Val::Stream(value)) => {
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            host
-                                .async_instances
+                            host.async_instances
                                 .close_value(&identity, wasmtime::component::Val::Stream(value))?;
                             return Err(CallError::new(
                                 CallCode::NoFunction,
@@ -1611,8 +1604,7 @@ impl Invocation {
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
-                            host
-                                .async_instances
+                            host.async_instances
                                 .close_value(&identity, wasmtime::component::Val::Future(value))?;
                             return Err(CallError::new(
                                 CallCode::NoFunction,
@@ -2443,6 +2435,16 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    #[test]
+    fn retained_call_chain_does_not_keep_home_locked_after_host_drop() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = test_chain(&host, Vec::new());
+        drop(host);
+        assert_eq!(chain.host().err().unwrap().code, CallCode::Cancelled);
+        Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    }
 
     #[test]
     fn s502_ordinary_later_call_keeps_foreign_ready_delivery_queued() {

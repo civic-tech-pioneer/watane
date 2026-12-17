@@ -375,7 +375,9 @@ struct PendingReply<T> {
 }
 impl<T> PendingReply<T> {
     fn fault(&self, store_fault: &CallError) -> CallError {
-        self.refusal.current().unwrap_or_else(|| store_fault.clone())
+        self.refusal
+            .current()
+            .unwrap_or_else(|| store_fault.clone())
     }
 }
 type PendingCalls = Arc<Mutex<HashMap<u64, PendingReply<AsyncReturn>>>>;
@@ -1713,10 +1715,9 @@ mod frame_tests {
         let pending = PendingReply { reply, refusal };
         let trap = CallError::new(CallCode::Trap, "guest trapped");
         assert_eq!(pending.fault(&trap).code, CallCode::Trap);
-        pending.refusal.reject(CallError::new(
-            CallCode::NotGranted,
-            "env grant withdrawn",
-        ));
+        pending
+            .refusal
+            .reject(CallError::new(CallCode::NotGranted, "env grant withdrawn"));
         assert_eq!(pending.fault(&trap).code, CallCode::NotGranted);
     }
 }
