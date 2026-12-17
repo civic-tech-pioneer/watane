@@ -465,6 +465,22 @@ mod fake {
             world.replace("world b {", "world b {\n    import mods:a/api@0.1.0;"),
         )
         .unwrap();
+        let logic = b.join("logic/src/lib.rs");
+        let text = fs::read_to_string(&logic).unwrap();
+        let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+        assert!(text.contains(original), "template get body changed");
+        fs::write(
+            logic,
+            text.replace(
+                original,
+                "async fn get() -> u32 { let _ = mods::a::api::get().await; decode(state::get(\"count\").expect(\"state get\").as_deref()) }",
+            ),
+        )
+        .unwrap();
+        let contract = b.join("tests/counter.json");
+        let mut test: Value = serde_json::from_slice(&fs::read(&contract).unwrap()).unwrap();
+        test["fakes"] = json!({"mods:a/api": {"get": 0}});
+        fs::write(contract, test.to_string()).unwrap();
         let (code, value) = install(&b, home.path());
         assert_eq!(code, 0, "{value}");
         let requests: Vec<_> = fs::read_dir(home.path().join("requests"))
@@ -529,7 +545,7 @@ mod fake {
         .unwrap();
         fs::write(
             b.join("tests/counter.json"),
-            r#"{"steps":[{"call":"api.get","returns":99}]}"#,
+            r#"{"fakes":{"mods:a/api":{"get":0}},"steps":[{"call":"api.get","returns":99}]}"#,
         )
         .unwrap();
         let (code, failed) = install(&b, home.path());

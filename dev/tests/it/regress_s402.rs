@@ -80,6 +80,28 @@ fn import(dir: &Path, provider: &str, version: &str) {
         None => text.replace("  export api;", &format!("{line}  export api;")),
     };
     fs::write(world, text).unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    let original = "async fn get() -> u32 {\n        decode(state::get(\"count\").expect(\"state get\").as_deref())\n    }";
+    if text.contains(original) {
+        fs::write(
+            logic,
+            text.replace(
+                original,
+                &format!("async fn get() -> u32 {{ let _ = mods::{provider}::api::get().await; decode(state::get(\"count\").expect(\"state get\").as_deref()) }}"),
+            ),
+        )
+        .unwrap();
+    } else {
+        assert!(
+            text.contains(&format!("mods::{provider}::api::get().await")),
+            "template get body changed"
+        );
+    }
+    let contract = dir.join("tests/counter.json");
+    let mut test: Value = serde_json::from_slice(&fs::read(&contract).unwrap()).unwrap();
+    test["fakes"] = json!({(format!("mods:{provider}/api")): {"get": 0}});
+    fs::write(contract, test.to_string()).unwrap();
 }
 fn bump(dir: &Path, slug: &str) {
     let world = dir.join("wit/world.wit");
@@ -140,7 +162,11 @@ fn regress_s419_three_provider_publish_order_and_test_rerun_dev_f_54() {
 
     let contract = b.join("tests/counter.json");
     let passing = fs::read_to_string(&contract).unwrap();
-    fs::write(&contract, r#"{"steps":[{"call":"api.add","returns":99}]}"#).unwrap();
+    fs::write(
+        &contract,
+        r#"{"fakes":{"mods:a/api":{"get":0}},"steps":[{"call":"api.add","returns":99}]}"#,
+    )
+    .unwrap();
     let (code, failed) = publish(&d, &home);
     assert_eq!(code, 1, "{failed}");
     assert_eq!(failed["errors"][0]["code"], "test.contract", "{failed}");

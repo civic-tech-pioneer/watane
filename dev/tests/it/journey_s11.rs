@@ -59,15 +59,15 @@ const READING_LOGIC: &str = r#"
 wit_bindgen::generate!({ path: "../wit", world: "reading-list", generate_all });
 use watane::host::state;
 struct Mod;
-fn books() -> Vec<String> { state::get("books").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+fn books() -> Vec<String> { state::get("books").expect("state get").and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 impl exports::mods::reading_list::books::Guest for Mod {
-    fn add(title: String) -> u32 {
+    async fn add(title: String) -> u32 {
         let mut titles = books(); titles.push(title.clone());
-        state::put("books", &serde_json::to_vec(&titles).unwrap());
-        mods::reading_list::events::added(&title); titles.len() as u32
+        state::put("books", &serde_json::to_vec(&titles).unwrap()).expect("state put");
+        mods::reading_list::events::added(&title).await.expect("event added"); titles.len() as u32
     }
-    fn all() -> Vec<String> { books() }
-    fn list() -> Vec<String> { books() }
+    async fn all() -> Vec<String> { books() }
+    async fn list() -> Vec<String> { books() }
 }
 export!(Mod);
 "#;
