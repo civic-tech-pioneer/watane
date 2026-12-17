@@ -496,7 +496,7 @@ fn prepare_start(
         )));
     }
     let me = inv.me();
-    let key = Consumer::Mod(me.clone()).key().unwrap_or_default();
+    let key = me.identity.clone();
     let gate = inv.gate(&host);
     let log = inv.log();
     let mut opened = 0;
