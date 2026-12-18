@@ -251,6 +251,9 @@ impl Hub {
                 // snapshot instead of treating it as an ended chain: the
                 // latter would wake the producer before the log is released.
                 inner.scan_ready();
+                if !inner.scan_owed {
+                    self.cv.notify_all();
+                }
             }
             inner = self
                 .cv
