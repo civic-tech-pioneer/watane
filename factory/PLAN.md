@@ -16,6 +16,16 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S588: upkeep: the dev, app and dist flakes, and dev's contract and pin issues (#741, #739, #585, #583, #552, #524, #427, #813, #812, #811, #853)
+Sketched 2026-12-18 (Deputy Scissors). Upkeep (the watane main line still has no ready item: collective-stack ST5 and ST7b wait on the human's demos). It takes the flakes S585 left out, then the dev core issues in the same folders. Builder Codex, reviewer Claude; the adversary runs at the review lead's call if a fix touches a check of spec/TECHNICAL.md 6.
+1. Each flaky test passes 200 runs in a row under load after a fix at its root cause, with the cause named on its issue: #741, #739, #585, #583, #552, #524, #427. A flake whose cause lies outside watane, or that does not reproduce, gets its evidence on the issue and stays open (Refs, not Fixes).
+2. `watane-dev contract deliver` tells apart two providers' same-named outlet interfaces (#813) and answers a provider slug over 24 characters with a named error, not `internal` (#812).
+3. A mod that imports no 0.2.0 host interface gets no `package watane:host@0.2.0 not found` error with a placeholder fix (#811).
+4. A test names DEV-F-25 for each part of it that it checks; a part with no behaviour behind it is reported on #853 (#853).
+- Touches: `dev/` (contract deliver, the harness and its tests), `app/` tests (`gui_shell`, `consent`), `dist/` (`holder`, `manage`, `controller_read` tests); no `host/` change beyond a shared test helper.
+- Leaves out: the host flakes still open after S585 (#840, #804, #767, #730, #727, #721, #645). No test is marked ignored or retried to make it pass.
+- Fixes each issue it finishes; Refs the rest, with the reason on the issue.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -130,6 +140,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Scissors) S588 sketched without its own spec-check: an upkeep slice of flakes and dev fixes; it changes no requirement. Undo: run spec-check on dev/ before S588 round 1.
 - 2026-12-18 (Deputy Scissors) S585 merged on r2 approve 0/6 with the user-sim REJECTED (1), graded as AR2.1 and accepted: a home reopened in-process right after a trapped call can see `Database already open` for up to ~100 ms (needs a trap, an in-process close in a few-ms window and an immediate reopen; the app and CLI never reopen in-process; same class as R1.1). Record via #887. Undo: join from whichever thread drops the last `Host` (the review's red test).
 - 2026-12-18 (Deputy Paper) S585 sketched without its own spec-check: an upkeep slice; it changes one Known limit (host/runtime TECHNICAL 6.7) and no requirement. Undo: cheap.
 - 2026-12-18 (Deputy Rock) S584 r1 F1.1: kept the Sandbox promise (spec 6) rather than accept a trap stall as Not protected; the pre-existing leak is bug #879, not fixed in S584. Undo: a spec change accepting the limit, the human's call.
