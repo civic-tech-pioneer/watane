@@ -200,7 +200,7 @@ async fn ac1_ac2_s578_tool_calls_have_separate_write_allowances() {
     .unwrap();
     let plan = host
         .plan(
-            ["toolbox", "async-limits"]
+            ["s578-caller", "async-limits"]
                 .iter()
                 .map(|name| watane_host::Source::Folder(fixture(name)))
                 .collect(),
@@ -220,9 +220,9 @@ async fn ac1_ac2_s578_tool_calls_have_separate_write_allowances() {
         caller
             .call_async(
                 Caller::Page,
-                local("toolbox"),
-                "api.probe".into(),
-                json!({"toolsets": ["budget"]}),
+                local("s578-caller"),
+                "api.both".into(),
+                json!({"toolsets": ["budget"], "mine": 16}),
             )
             .await
     });
@@ -232,43 +232,31 @@ async fn ac1_ac2_s578_tool_calls_have_separate_write_allowances() {
         .unwrap()
         .send(ConsentAnswer::Granted)
         .unwrap();
-    pending.await.unwrap().unwrap();
-
-    let invoke = |key: &str, tool: &str, args: Value| {
-        let host = Arc::clone(&host);
-        let key = key.to_owned();
-        let tool = tool.to_owned();
-        async move {
-            tokio::time::timeout(
-                Duration::from_secs(8),
-                host.call_async(
-                    Caller::Page,
-                    local("toolbox"),
-                    "api.call".into(),
-                    json!({"toolsets": ["budget"], "key": key, "tool": tool, "args": args.to_string()}),
-                ),
-            )
-            .await
-            .unwrap()
-            .unwrap()
-        }
-    };
-
-    // The first put (key + 8 bytes) fits 20 bytes; the second in this same
-    // invocation exceeds it, fails the tool call and rolls back both writes.
-    let exhausted = invoke("first", "async-limits_api_put-twice", json!({"n": 8})).await;
+    let exhausted = tokio::time::timeout(Duration::from_secs(8), pending)
+        .await
+        .expect("tool calls completed")
+        .unwrap()
+        .unwrap();
     assert_eq!(
         exhausted,
-        json!("call:Err(ToolsError::Refused(Code::LimitStateSize))")
+        json!(
+            "a:Err(ToolsError::Refused(Code::LimitStateSize)) b:Ok(\"0\") c:Ok(\"0\") mine:Ok(())"
+        )
     );
-    let first = invoke("first-size", "async-limits_api_first-size", json!({})).await;
-    assert_eq!(first, json!("call:Ok(\"0\")"));
 
-    // A second call of the same mod may spend a fresh 20-byte allowance.
-    let second = invoke("second", "async-limits_api_put-n", json!({"n": 16})).await;
-    assert_eq!(second, json!("call:Ok(\"0\")"));
-    let stored = invoke("stored", "async-limits_api_n-size", json!({})).await;
-    assert_eq!(stored, json!("call:Ok(\"16\")"));
+    // All tool calls and the caller write ran in one caller invoke. The failed
+    // tool call rolled back; two 17-byte tool writes and the caller committed.
+    for (name, function, expected) in [
+        ("async-limits", "api.first-size", json!(0)),
+        ("async-limits", "api.n-size", json!(16)),
+        ("s578-caller", "api.mine-size", json!(16)),
+    ] {
+        let value = host
+            .call_async(Caller::Page, local(name), function.into(), Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(value, expected, "{name} {function}");
+    }
     assert_eq!(app.asked.lock().unwrap().len(), 1);
 }
 

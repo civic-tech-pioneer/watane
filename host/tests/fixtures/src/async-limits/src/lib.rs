@@ -25,6 +25,7 @@ impl exports::mods::async_limits::api::Guest for Limits {
     async fn put_twice(n: u32) -> String {
         let value = vec![7; n as usize];
         state::put("first", &value).expect("first write fits");
+        // The host fails the call on the second put, before guest code can observe its error.
         match state::put("second", &value) {
             Err(state::StateError::Refused(Code::LimitStateSize)) => "LimitStateSize".into(),
             other => format!("unexpected: {other:?}"),

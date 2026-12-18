@@ -1,0 +1,10 @@
+package mods:s578-caller@0.1.0;
+interface api {
+  both: async func(toolsets: list<string>, mine: u32) -> string;
+  mine-size: async func() -> u32;
+}
+world s578-caller {
+  import watane:host/agent-tools@0.2.0;
+  import watane:host/state@0.2.0;
+  export api;
+}
