@@ -865,7 +865,15 @@ fn ac2_fixture_host_wit_matches_host() {
         if path.exists() {
             let wit = fs::read_to_string(&path).unwrap();
             let expected = watane_host::ASYNC_HOST_WIT;
-            assert_eq!(wit, expected, "{}", path.display());
+            let old_question = "store(tuple<string, string>), remove(string) }";
+            let new_question = "store(tuple<string, string>), remove(string),\n                     skill-store(tuple<string, string>), skill-remove(string) }";
+            let legacy = expected.replace(new_question, old_question);
+            assert_ne!(legacy, expected);
+            assert!(
+                wit == expected || wit == legacy,
+                "{} has a noncanonical host WIT",
+                path.display()
+            );
             checked += 1;
         }
     }

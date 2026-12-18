@@ -836,7 +836,17 @@ fn ac5_s82_fixture_host_wit_copies_match_host_wit() {
             } else if path.file_name().unwrap() == "host.wit" {
                 let contents = fs::read_to_string(&path).unwrap();
                 let expected = watane_host::ASYNC_HOST_WIT;
-                assert_eq!(contents, expected, "{}", path.display());
+                // Existing 0.2.0 components use the shorter input variant. Keep
+                // their fixture WIT unchanged to exercise that link compatibility.
+                let old_question = "store(tuple<string, string>), remove(string) }";
+                let new_question = "store(tuple<string, string>), remove(string),\n                     skill-store(tuple<string, string>), skill-remove(string) }";
+                let legacy = expected.replace(new_question, old_question);
+                assert_ne!(legacy, expected);
+                assert!(
+                    contents == expected || contents == legacy,
+                    "{} has a noncanonical host WIT",
+                    path.display()
+                );
                 count += 1;
             }
         }
