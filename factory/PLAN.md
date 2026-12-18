@@ -16,6 +16,14 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S578: each tool-mod call runs under its own budget, shown (watane#818, agentic-harness AGT-F-26)
+Sketched 2026-12-18 (Deputy Scissors). The only ready watane main-line item from the 2026-12-17 survey: agentic-harness pinned all of AGT-F-26 but the part only the host can show (agentic-harness#300, `factory/PARTIAL-PINS.md`). Smaller than a usual slice, by reason: it is the one watane item a cross-project requirement waits on, and no other watane main-line work is ready. Builder Codex, reviewer Claude.
+1. A host test shows that a call from one mod into a tool mod runs under the tool mod's own budget (fuel, memory, handles, time as host TECHNICAL defines them), separate from its caller's: exhausting it fails that call alone, and the caller's own budget is untouched.
+2. Two calls into the same tool mod each get their own budget: one that exhausts its budget does not starve the other.
+3. If the spec does not yet say this in words the test can cite, the host TECHNICAL line that owns budgets says it (spec-change), and the test names it; agentic-harness can re-pin AGT-F-26 against that line.
+- Touches: `host/tests/it/`, a test fixture mod or two under `host/tests/fixtures/mods/`, the owning host TECHNICAL line if missing. No runtime change expected; a gap the test finds is reported in the PR, not fixed here.
+- Fixes #818.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -130,6 +138,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Scissors) S578 sketched below the size rule (reason on its line) and without its own spec-check (a test of an existing behaviour). Undo: fold it into the next host slice.
 - 2026-12-17 (Deputy Paper) R: the rc after S574 is 0.2.0-rc.1, not 0.1.6-rc.1: a host that refuses every watane:host@0.1.0 mod breaks mods built for 0.1.x, a minor bump at 0.x. Undo: the next rc can be 0.1.6-rc.1; a prerelease binds no one.
 - 2026-12-17 (Deputy Scissors) security: S574 BLOCKED on AC4 (Codex approval review refused deleting 0.1.0 stream code in host/src/agent/streams.rs: pending-byte quota, ClaudeStart same-call view). Ruled: remove it, within the human's answer (Human answers 2026-12-16, "drop it as soon as everyone supports 0.2.0") and sketch outcome 4 ("the security rows that guarded 0.1.0 alone are removed, not weakened"). Security test: (1) live data: no, the code has no caller on any 0.2.0 path (clippy dead-code) and 0.1.0 mods are refused before linking; (2) boundary: no attacker gains, the guarded surface is gone; each check (quota, same-call, generation, ownership) is named with its 0.2.0 counterpart and test, a missing one stops the slice; (3) undo: a revert restores it, no release carries it. The adversary attacks it. undo: revert the removal commit.
 - 2026-12-15 (Deputy Rock) S541 merged on r2 approve (r1 3/7, r2 0/4; no adversary; user-sim REJECTED once on r2 P2.1, graded polish: #800 P3.4 asked only "not internal"). Pre-existing dev findings #811-#814; r2 polish #815.
