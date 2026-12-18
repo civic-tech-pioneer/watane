@@ -16,6 +16,14 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S584: upkeep: polish of the skill question, account trailers and the nested-call limit (#873, #872, #865)
+Sketched 2026-12-18 (Deputy Scissors). Upkeep (the slot is free: S581, S580 and attitudes S582 merged since S579). Builder Codex, reviewer Claude; no adversary unless a change touches a section 6 check (the #865 bullet records a limit, it weakens nothing). Paths checked on origin/main.
+1. The skill question's summary wraps inside the consent window and isolates bidi text, like the request scope; Approve and Deny stay in view with a long or many-line summary (#873 P1.1), and the rest of #873 is done or answered on the issue.
+2. A test pins the 2 MiB bound of an account request's buffered body; tests and host TECHNICAL cite 19.4 and the credential row names its file; 19.4 says where each trailer error appears (#872).
+3. spec/TECHNICAL.md section 6 lists, under Not protected, that a trapped nested provider can leave its caller pending until it is disabled, and host/runtime TECHNICAL 6.7 says what a caller sees, without story (#865). If that bullet would narrow the Sandbox row's promise, stop and ask the deputy.
+- Touches: `app/ui/consent.js`, `app/agents/` and `app/` tests, `host/src/agent/v2_accounts.rs` tests, `host/tests/it/https_stream.rs`, `host/TECHNICAL.md`, `host/agent/TECHNICAL.md`, `host/edge/TECHNICAL.md`, `host/runtime/TECHNICAL.md` 6.7, `spec/TECHNICAL.md` 6, `dev/` (fakes, answer-slot tests, TECHNICAL).
+- Fixes #873, #872, #865.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -130,6 +138,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Scissors) S584 sketched as watane upkeep without a spec-check. Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S580 sketched without its own spec-check (the decompose consult read the owning sections); handed out beside S579, which edits only streams.rs in host/src/agent. Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S578 sketched below the size rule (reason on its line) and without its own spec-check (a test of an existing behaviour). Undo: fold it into the next host slice.
 - 2026-12-17 (Deputy Paper) R: the rc after S574 is 0.2.0-rc.1, not 0.1.6-rc.1: a host that refuses every watane:host@0.1.0 mod breaks mods built for 0.1.x, a minor bump at 0.x. Undo: the next rc can be 0.1.6-rc.1; a prerelease binds no one.
