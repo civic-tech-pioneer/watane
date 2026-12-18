@@ -3,6 +3,7 @@
 use super::relay::{Relay, Wire};
 use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt, Host};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -383,6 +384,46 @@ impl<T> PendingReply<T> {
 type PendingCalls = Arc<Mutex<HashMap<u64, PendingReply<AsyncReturn>>>>;
 type PendingWireCalls = Arc<Mutex<HashMap<u64, PendingReply<WireReturn>>>>;
 
+thread_local! {
+    // The actor's current-thread executor and its spawn_blocking pool can both
+    // be the last owner of Host. Neither can join an actor: that actor may be
+    // waiting for this runtime to finish or for its executor to send a reply.
+    static ACTOR_RUNTIME_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+fn mark_actor_runtime_thread() {
+    ACTOR_RUNTIME_DEPTH.with(|depth| depth.set(depth.get() + 1));
+}
+
+fn unmark_actor_runtime_thread() {
+    ACTOR_RUNTIME_DEPTH.with(|depth| depth.set(depth.get() - 1));
+}
+
+fn on_actor_runtime_thread() -> bool {
+    ACTOR_RUNTIME_DEPTH.with(|depth| depth.get() != 0)
+}
+
+struct ActorRuntimeThread;
+impl ActorRuntimeThread {
+    fn enter() -> Self {
+        mark_actor_runtime_thread();
+        Self
+    }
+}
+impl Drop for ActorRuntimeThread {
+    fn drop(&mut self) {
+        unmark_actor_runtime_thread();
+    }
+}
+
+fn actor_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .on_thread_start(mark_actor_runtime_thread)
+        .on_thread_stop(unmark_actor_runtime_thread)
+        .build()
+}
+
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
 #[derive(Debug, Default)]
@@ -405,7 +446,9 @@ impl Actor {
         // the actor waits for that guest call to finish.
         self.interrupt.stop();
         let _ = self.sender.send(Command::Stop);
-        let _ = self.thread.join();
+        if !on_actor_runtime_thread() && self.thread.thread().id() != std::thread::current().id() {
+            let _ = self.thread.join();
+        }
     }
 }
 
@@ -863,8 +906,9 @@ impl AsyncInstances {
         }
     }
 
-    /// Host teardown must wait for stores to drop before another host or a
-    /// direct redb reader opens the same home. `stop_all` only signals actors.
+    /// Outside an actor runtime, host teardown waits for stores to drop before
+    /// another host or direct redb reader opens the home. Inside one, it only
+    /// signals actors: joining can deadlock against that runtime's shutdown.
     pub(crate) fn stop_all_and_join(&self) {
         let actors: Vec<_> = self
             .actors
@@ -879,9 +923,11 @@ impl AsyncInstances {
         for actor in &actors {
             let _ = actor.sender.send(Command::Stop);
         }
-        for actor in actors {
-            if actor.thread.thread().id() != std::thread::current().id() {
-                let _ = actor.thread.join();
+        if !on_actor_runtime_thread() {
+            for actor in actors {
+                if actor.thread.thread().id() != std::thread::current().id() {
+                    let _ = actor.thread.join();
+                }
             }
         }
     }
@@ -1009,10 +1055,8 @@ fn drive(
     identity: String,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
 ) {
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
+    let _actor_thread = ActorRuntimeThread::enter();
+    let Ok(runtime) = actor_runtime() else {
         return;
     };
     // A guest trap poisons its store. Drop it and every unfinished call, then
@@ -1684,6 +1728,117 @@ impl<T: ByteItems> StreamConsumer<super::Ctx> for ByteSink<T> {
 #[cfg(test)]
 mod frame_tests {
     use super::*;
+
+    fn fake_actor(
+        body: impl FnOnce(tokio::sync::mpsc::UnboundedReceiver<Command>) + Send + 'static,
+    ) -> Actor {
+        let (sender, commands) = tokio::sync::mpsc::unbounded_channel();
+        Actor {
+            sender,
+            interrupt: Arc::new(CallInterrupt::new()),
+            thread: std::thread::spawn(move || body(commands)),
+        }
+    }
+
+    #[test]
+    fn host_drop_on_an_actor_blocking_thread_does_not_hang() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        let (give, take) = std::sync::mpsc::channel::<Arc<Host>>();
+        let (finished, done) = std::sync::mpsc::channel();
+        let actor = fake_actor(move |mut commands| {
+            let runtime = actor_runtime().unwrap();
+            runtime.block_on(async move {
+                // Match linker's imports: the last host handle can live on
+                // this actor runtime's blocking pool.
+                let _work = tokio::task::spawn_blocking(move || drop(take.recv().unwrap()));
+                while let Some(command) = commands.recv().await {
+                    if matches!(command, Command::Stop) {
+                        break;
+                    }
+                }
+            });
+            drop(runtime);
+            let _ = finished.send(());
+        });
+        host.async_instances
+            .actors
+            .lock()
+            .unwrap()
+            .insert("local/a".into(), actor);
+        give.send(host).unwrap();
+        done.recv_timeout(std::time::Duration::from_secs(10))
+            .expect(
+                "host drop on the actor's blocking thread deadlocked with the actor's runtime drop",
+            );
+    }
+
+    #[test]
+    fn actor_runtime_marks_its_blocking_pool() {
+        let runtime = actor_runtime().unwrap();
+        assert!(runtime.block_on(async {
+            tokio::task::spawn_blocking(on_actor_runtime_thread)
+                .await
+                .unwrap()
+        }));
+    }
+
+    #[test]
+    fn actor_stop_on_an_actor_runtime_only_signals() {
+        let (stopped, stop_received) = std::sync::mpsc::channel();
+        let (release, proceed) = std::sync::mpsc::channel();
+        let (ended, finished) = std::sync::mpsc::channel();
+        let actor = fake_actor(move |mut commands| {
+            while let Some(command) = commands.blocking_recv() {
+                if matches!(command, Command::Stop) {
+                    stopped.send(()).unwrap();
+                    proceed.recv().unwrap();
+                    break;
+                }
+            }
+            ended.send(()).unwrap();
+        });
+        let runtime = actor_runtime().unwrap();
+        runtime.block_on(async {
+            tokio::task::spawn_blocking(move || actor.stop())
+                .await
+                .unwrap();
+        });
+        stop_received
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        release.send(()).unwrap();
+        finished
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
+
+    #[test]
+    fn host_drop_waits_for_each_actor_thread_to_end() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&ended);
+        let actor = fake_actor(move |mut commands| {
+            while let Some(command) = commands.blocking_recv() {
+                if matches!(command, Command::Stop) {
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        host.async_instances
+            .actors
+            .lock()
+            .unwrap()
+            .insert("local/a".into(), actor);
+        drop(host);
+        assert!(
+            ended.load(std::sync::atomic::Ordering::SeqCst),
+            "host drop returned before its actor ended"
+        );
+    }
 
     #[test]
     fn finished_group_keeps_frame_until_return_commit() {
