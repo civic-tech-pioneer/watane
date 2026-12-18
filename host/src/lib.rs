@@ -1402,9 +1402,10 @@ impl Host {
     }
 }
 impl Drop for Host {
-    /// The host closes: no `claude` outlives it.
+    /// The host closes: no Claude session or mod actor outlives it.
     fn drop(&mut self) {
         self.sessions.stop_all();
+        self.async_instances.stop_all_and_join();
     }
 }
 
