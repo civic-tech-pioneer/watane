@@ -16,16 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S580: the app asks before an agent stores or removes a skill (initiative skill-offers, part W)
-Sketched 2026-12-18 (Deputy Scissors). Initiative part: skill-offers / W, agreed 2026-12-18, ready (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/skill-offers.md, contract C-SK1). agentic-harness S576 builds on it. Builder Codex, reviewer Claude; the adversary runs (agent-access consent, a section 6 boundary). Spec-check skipped: the consult read host/agent TECHNICAL 19.7 and app/agents TECHNICAL 19.2 on origin/main; the first task brings the specs to C-SK1 before code.
-1. An agent's kernel asks to store a skill: Alice's app asks her in words that say "skill", never "profile", and shows the skill's local name and the kernel's summary as untrusted plain text; a summary over 4096 bytes gets the same too-large result as other questions (C-SK1).
-2. Removing a stored skill asks her the same way, with its local name.
-3. Her answer reaches the kernel as agent-access answers do; a refused skill store or remove is told apart from a refused profile store or remove.
-4. Profile store and remove questions, the open-question cap, the 800 ms gate, Deny focus and the 600 s timeout behave as before.
-5. A cloud team can answer both new questions with dev's fake access answers (C-SK1's contract tests run with them).
-6. A mod built against the current 0.2.0 host WIT that never asks about skills keeps linking and working; the first task decides how the question grows (a new WIT minor or the unreleased 0.2.0) and says why in host/agent TECHNICAL.
-- Touches: `host/wit/` (agent-access `question`), `host/src/agent/` access path (not `streams.rs`, which S579 edits), `host/agent/` FUNCTIONAL and TECHNICAL 19.7, `app/agents/` FUNCTIONAL and TECHNICAL 19.2, `app/ui/consent.js` and the app's agent request code, `dev/` fake access answers, `spec/FUNCTIONAL.md` 2.5, tests in `host/tests/it/agent_tools.rs` and `app/tests/it/agent.rs`.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
