@@ -274,7 +274,8 @@ stage with an error.
    WIT of the host that runs it, so the file is dev's, not the maker's. A
    rewrite means the mod's copy came from another watane-dev, and the maker
    commits the new copy. This step touches only this file, never another file
-   under `wit/deps/` (those are `add`'s, 9.5 and 10.3).
+   under `wit/deps/` (those are `add`'s, 9.5 and 10.3). `add` makes the same
+   repair in a local provider before pkg reads its nested WIT dependencies.
 3. **Files**: no symbolic link anywhere in the mod folder (`logic/target/`
    and `.git/` are skipped): `mod.symlink`. The files of `logic/`: 5.3.
    If a hidden name vanishes while the scan opens it, skip it. On Windows,
@@ -688,7 +689,7 @@ Each is one JSON object. Unknown fields are errors.
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `caller`, `scope` | Optional on a `call` step. `caller` is a mod slug. With it, Harness invokes the export as that named caller for this test call. Optional `scope` is the approved request scope; omitted means no scope. A `scope` without `caller` is invalid. |
-| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. In 0.2.0 the subscription may be async and await a fake nested provider call. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
+| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. In 0.2.0 the subscription may be async and await a fake nested provider call. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. If the matched provider slug exceeds the host's 24-byte local-name limit, the step reports `bad_request` and names the slug and rename action instead of an internal error. Step 9: for a collect, its `returns` checks the mod's own answer. |
 | `args` | Optional, default `{}`: an object by parameter name or an array in order. |
 | `returns` | The call must succeed with this value. |
 | `fails` | `true`: the call must fail. A string: the call must fail, and `"<code>: <message>"` of the error must contain it (`"not_granted"`, `"trap"`, a word of a panic). |

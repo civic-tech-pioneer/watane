@@ -228,6 +228,9 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
     {
         return Err(usage(Some(&provider)));
     }
+    // A provider can import no host interface itself while one of its copied WIT dependencies
+    // does. Repair dev's host package before pkg resolves that graph, as `check` does.
+    crate::check::ensure_host_wit(&provider)?;
     // Include the consumer on the active path before traversing the proposed edge.
     visit(
         &provider,

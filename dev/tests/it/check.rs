@@ -168,6 +168,65 @@ fn ac2_check_repairs_host_wit() {
 }
 
 #[test]
+fn regress_s588_check_mod_without_host_import_has_no_missing_package_error() {
+    let temp = tempfile::tempdir().unwrap();
+    for slug in ["hello", "provider"] {
+        assert_eq!(run(temp.path(), &["new", slug, "--json"]).0, 0);
+    }
+    let dir = temp.path().join("hello");
+    let provider = temp.path().join("provider");
+    assert_eq!(
+        run(&dir, &["add", provider.to_str().unwrap(), "--json"]).0,
+        0
+    );
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        text.replace(
+            "  import watane:host/state@0.2.0;",
+            "  import mods:provider/api@0.1.0;",
+        ),
+    )
+    .unwrap();
+    let (code, value) = run(&dir, &["check", "--json"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(value["ok"], true);
+}
+
+#[test]
+fn regress_s588_add_repairs_host_wit_needed_by_nested_provider() {
+    let temp = tempfile::tempdir().unwrap();
+    for slug in ["provider", "middle", "consumer"] {
+        assert_eq!(run(temp.path(), &["new", slug, "--json"]).0, 0);
+    }
+    let provider = temp.path().join("provider");
+    let middle = temp.path().join("middle");
+    let consumer = temp.path().join("consumer");
+    assert_eq!(
+        run(&middle, &["add", provider.to_str().unwrap(), "--json"]).0,
+        0
+    );
+    let world = middle.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        text.replace(
+            "  import watane:host/state@0.2.0;",
+            "  import mods:provider/api@0.1.0;",
+        ),
+    )
+    .unwrap();
+    fs::remove_file(middle.join("wit/deps/watane-host/host.wit")).unwrap();
+    let (code, value) = run(&consumer, &["add", middle.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{value}");
+    assert_eq!(
+        fs::read_to_string(middle.join("wit/deps/watane-host/host.wit")).unwrap(),
+        watane_host::ASYNC_HOST_WIT
+    );
+}
+
+#[test]
 fn ac4_unused_provider_message_and_fix_respect_managed_files() {
     let t = tempfile::tempdir().unwrap();
     for slug in ["consumer", "provider"] {

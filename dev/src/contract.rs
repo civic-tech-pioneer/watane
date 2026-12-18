@@ -468,6 +468,66 @@ fn subscription_names(dir: &Path, slug: &str) -> Vec<String> {
     names
 }
 
+/// A subscription provider is installed under its slug, which has the host's 24-byte local-name
+/// limit even though a package slug may be longer. Recover a named error when Harness turns
+/// that local-name parse failure into an internal call error.
+fn deliver_provider_name_error(
+    dir: &Path,
+    own_slug: &str,
+    requested: &str,
+) -> Option<watane_host::CallError> {
+    let engine = wasmtime::Engine::default();
+    let component =
+        wasmtime::component::Component::from_file(&engine, dir.join("logic.wasm")).ok()?;
+    deliver_provider_name_error_in(&component, &engine, own_slug, requested)
+}
+
+fn deliver_provider_name_error_in(
+    component: &wasmtime::component::Component,
+    engine: &wasmtime::Engine,
+    own_slug: &str,
+    requested: &str,
+) -> Option<watane_host::CallError> {
+    use wasmtime::component::types::ComponentItem;
+    let own = format!("mods:{own_slug}/");
+    let mut matching = Vec::new();
+    let ty = component.component_type();
+    for (interface, item) in ty.exports(engine) {
+        let short = interface.split('@').next().unwrap_or(interface);
+        let Some(slug) = short
+            .strip_prefix("mods:")
+            .and_then(|s| s.split_once('/'))
+            .map(|(slug, _)| slug)
+        else {
+            continue;
+        };
+        if interface.starts_with(&own) {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(instance) = item.ty else {
+            continue;
+        };
+        let iface = short.rsplit('/').next().unwrap_or(short);
+        if instance.exports(engine).any(|(function, item)| {
+            matches!(item.ty, ComponentItem::ComponentFunc(_))
+                && format!("{iface}.{function}") == requested
+        }) {
+            matching.push(slug);
+        }
+    }
+    if matching.len() == 1 && matching[0].len() > 24 {
+        let slug = matching[0];
+        Some(watane_host::CallError {
+            code: watane_host::CallCode::BadRequest,
+            message: format!(
+                "subscription provider `{slug}` exceeds the host's 24-byte local-name limit; rename the provider slug to at most 24 bytes, then update the dependency and contract"
+            ),
+        })
+    } else {
+        None
+    }
+}
+
 /// The `<interface>.<function>` names of every function of every interface instance the built
 /// component exports. None when logic.wasm cannot be read.
 fn exported_names(dir: &Path) -> Option<Vec<String>> {
@@ -615,6 +675,13 @@ pub fn contract_tests(
                                 .expect("harness open")
                                 .deliver(name, step.args.clone())
                                 .map_err(|mut error| {
+                                    if matches!(error.code, watane_host::CallCode::Internal)
+                                        && error.message.starts_with("invalid name ")
+                                        && let Some(named) =
+                                            deliver_provider_name_error(dir, slug.as_str(), name)
+                                    {
+                                        error = named;
+                                    }
                                     if matches!(error.code, watane_host::CallCode::NoFunction) {
                                         let names = subscription_names(dir, slug.as_str());
                                         error.message = format!(
@@ -687,13 +754,23 @@ pub fn contract_tests(
         };
         let lines = step_lines(&text);
         for failure in failures {
+            let fix = if failure
+                .got
+                .as_ref()
+                .and_then(Value::as_str)
+                .is_some_and(|got| got.starts_with("bad_request: subscription provider `"))
+            {
+                "Rename the provider slug to at most 24 bytes, update the dependency and contract, then run: watane-dev test --json".to_owned()
+            } else {
+                format!(
+                    "Fix {file} step {} ({}), then run: watane-dev test --json",
+                    failure.step, failure.call
+                )
+            };
             errors.push(
                 Problem::new(Code::TestContract, &failure.message)
                     .at(&file, lines.get(failure.step as usize - 1).copied(), None)
-                    .fix(format!(
-                        "Fix {file} step {} ({}), then run: watane-dev test --json",
-                        failure.step, failure.call
-                    )),
+                    .fix(fix),
             );
             report.failed += 1;
             report.failures.push(failure);
@@ -733,6 +810,28 @@ mod tests {
         }
     }
     use super::*;
+
+    #[test]
+    fn regress_s588_long_subscription_provider_has_named_error() {
+        let engine = wasmtime::Engine::default();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (core module $m (func (export "added")))
+                (core instance $c (instantiate $m))
+                (alias core export $c "added" (core func $added))
+                (type $f (func))
+                (func $lifted (type $f) (canon lift (core func $added)))
+                (instance $i (export "added" (func $lifted)))
+                (export "mods:provider-with-a-very-long-slug/events@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        let error = deliver_provider_name_error_in(&component, &engine, "consumer", "events.added")
+            .expect("a provider slug too long for a host local name");
+        assert_eq!(error.code, watane_host::CallCode::BadRequest);
+        assert!(error.message.contains("provider-with-a-very-long-slug"));
+        assert!(error.message.contains("24-byte"));
+    }
     use serde_json::json;
     use watane_host::{CallError, EventRecord, Outcome};
 
