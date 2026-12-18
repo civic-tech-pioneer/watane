@@ -698,6 +698,76 @@ fn s491_account_requests_refuse_guest_credentials_and_other_forbidden_names() {
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
 }
 
+// HOST-S-63 (part): account request trailers cannot carry a second credential.
+// S581 AC1: the same sensitive names are refused in trailers before any send.
+#[test]
+fn s581_account_request_trailers_screen_credentials_before_send() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    for name in [
+        "Authorization",
+        "Cookie",
+        "Proxy-Authorization",
+        "Proxy-Test",
+    ] {
+        let response = rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.send-with-trailer",
+            json!({"account":"openai", "url":"https://api.openai.com/v1/responses",
+                   "name":name, "value":"guest-secret"}),
+        );
+        assert!(
+            response.as_str().unwrap().contains("ForbiddenHeader"),
+            "{name}: {response}"
+        );
+        assert!(!response.to_string().contains("guest-secret"));
+        assert_eq!(server.connections.load(Ordering::SeqCst), 0, "{name}");
+    }
+}
+
+// S581 AC2-AC3: an ordinary trailer keeps the prior successful send behavior.
+#[test]
+fn s581_account_request_with_ordinary_trailer_still_sends() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let response = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send-with-trailer",
+        json!({"account":"openai", "url":"https://api.openai.com/v1/responses",
+               "name":"x-note", "value":"ordinary"}),
+    );
+    assert_eq!(response, json!(r#"{"status":200,"body":"ok"}"#));
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        server.requests()[0].header("authorization"),
+        ["Bearer tok-1"]
+    );
+}
+
 fn copy_fixture_tree(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
