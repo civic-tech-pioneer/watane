@@ -128,6 +128,7 @@ requirements by their bare ids (F-RUN-5). `TECHNICAL.md` says how.
 - **F-AGENT-7** The participant decides, for each client mod, the folders, the plan and the toolsets its agents may use, sees them, and withdraws each one.
 - **F-AGENT-8** The participant defines the profiles of agents. A client can only narrow a profile.
 - **F-AGENT-9** The participant can pick a provider that checks each agent step with a judge of their choice. A check that cannot be done denies.
+- **F-AGENT-10** Before an agent stores or removes a skill, the participant sees its local name and, for storage, the agent's plain-text summary in the app, and answers there.
 
 ### 2.6 Publish (serves V2, V4, V6)
 

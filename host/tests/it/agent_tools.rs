@@ -10,6 +10,107 @@ use watane_host::{
     Caller, Confirm, Consent, ConsentAnswer, ConsentRequest, Host, Limits, Mode, ToolsetName,
 };
 
+// HOST-F-80: the current WIT skill cases travel through a bound page question and its direct answer stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s580_skill_store_and_remove_page_questions() {
+    use crate::streams::{Channel, serve_s580_skill};
+    let served = serve_s580_skill().await;
+    served
+        .host()
+        .set_fake_agent_access("skill-store", ConsentAnswer::Granted);
+    served
+        .host()
+        .set_fake_agent_access("skill-remove", ConsentAnswer::Refused);
+    let mut page = Channel::open(&served).await;
+    for (function, args, key, answer) in [
+        (
+            "api.ask-skill-store",
+            json!({"name":"research","summary":"Untrusted summary"}),
+            "skill-store:research",
+            "granted",
+        ),
+        (
+            "api.ask-skill-remove",
+            json!({"name":"research"}),
+            "skill-remove:research",
+            "consent-refused",
+        ),
+    ] {
+        page.send_call(function, args).await;
+        let mut got_reply = false;
+        let mut got_pending = false;
+        let mut got_answer = false;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !(got_reply && got_pending && got_answer) {
+                let frame = page.next().await;
+                if frame["id"] == "1" {
+                    assert!(frame["value"]["stream"].is_string(), "{frame}");
+                    got_reply = true;
+                }
+                if frame["stream"].is_string() && frame["value"].is_array() {
+                    let bytes = frame["value"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|n| n.as_u64().unwrap() as u8)
+                        .collect::<Vec<_>>();
+                    let item: Value = serde_json::from_slice(&bytes).unwrap();
+                    got_pending |= item == json!({"type":"consent-pending","what":key});
+                    got_answer |= item
+                        == if answer == "consent-refused" {
+                            json!({"type":answer,"what":key})
+                        } else {
+                            json!({"type":answer})
+                        };
+                }
+            }
+        })
+        .await
+        .expect("skill consent answer");
+    }
+    let over = page
+        .call(
+            "api.skill-store-error",
+            json!({"name":"research","summary":"é".repeat(2049)}),
+        )
+        .await;
+    assert!(
+        over["value"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("TooLarge"),
+        "{over}"
+    );
+    let bad_name = page
+        .call(
+            "api.skill-store-error",
+            json!({"name":"not/a/skill","summary":"x"}),
+        )
+        .await;
+    assert!(
+        bad_name["value"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("TooLarge"),
+        "{bad_name}"
+    );
+    let bad_case = page
+        .call(
+            "api.skill-store-error",
+            json!({"name":"Research","summary":"x"}),
+        )
+        .await;
+    assert!(
+        bad_case["value"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("TooLarge"),
+        "{bad_case}"
+    );
+    drop(page);
+    served.served.shutdown().await;
+}
+
 type Held = tokio::sync::oneshot::Sender<ConsentAnswer>;
 
 #[derive(Default)]

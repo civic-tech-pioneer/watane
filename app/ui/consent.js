@@ -210,6 +210,10 @@ try {
       text(main, 'p', 'Anyone given this signature can show that you signed these bytes, even after you remove the grant.');
     } else if (request.kind === 'agent') {
       text(main, 'p', view.question);
+      if (request.what.kind === 'skill_change' && request.what.summary !== null) {
+        text(main, 'p', 'Summary supplied by the agent:');
+        text(main, 'pre', request.what.summary);
+      }
     } else if (request.kind === 'join' || request.kind === 'reach') {
       text(main, 'p', request.text);
       if (request.kind === 'join') text(main, 'h2', request.node);

@@ -10,9 +10,9 @@ use watane_host::{DEFAULT_PORT, Host, Mode, default_home};
 mod scripted_openai;
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--fake-skill-store-answer allow|deny] [--fake-skill-remove-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
 #[cfg(not(all(unix, watane_dev_profile, debug_assertions)))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--caller-scope-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--fake-skill-store-answer allow|deny] [--fake-skill-remove-answer allow|deny], or --version";
 
 struct Args {
     home: Option<PathBuf>,
@@ -121,7 +121,9 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
             Some(
                 option @ ("--fake-profile-manager-answer"
                 | "--fake-profile-access-answer"
-                | "--fake-profile-change-answer"),
+                | "--fake-profile-change-answer"
+                | "--fake-skill-store-answer"
+                | "--fake-skill-remove-answer"),
             ) => {
                 let answer = args
                     .next()
@@ -134,6 +136,8 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
                 let kind = match option {
                     "--fake-profile-manager-answer" => "profile-manager",
                     "--fake-profile-access-answer" => "profile-access",
+                    "--fake-skill-store-answer" => "skill-store",
+                    "--fake-skill-remove-answer" => "skill-remove",
                     _ => "profile-change",
                 };
                 fake_access.push((kind, answer));
@@ -362,6 +366,24 @@ mod tests {
                 parse_args(&[option, "allow"]),
                 Err("fake profile answers require --preview".into())
             );
+        }
+    }
+
+    #[test]
+    fn s580_each_fake_skill_answer_parses_allow_and_deny() {
+        for (option, kind) in [
+            ("--fake-skill-store-answer", "skill-store"),
+            ("--fake-skill-remove-answer", "skill-remove"),
+        ] {
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "allow"]),
+                Ok(vec![(kind, Granted)])
+            );
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "deny"]),
+                Ok(vec![(kind, Refused)])
+            );
+            assert!(parse_args(&["--home", "h", option, "allow"]).is_err());
         }
     }
 

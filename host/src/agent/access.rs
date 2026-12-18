@@ -25,6 +25,13 @@ pub(crate) enum Question {
     Remove {
         profile: String,
     },
+    SkillStore {
+        name: String,
+        summary: String,
+    },
+    SkillRemove {
+        name: String,
+    },
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Open {
@@ -89,6 +96,11 @@ fn profile(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
+fn skill_name(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 fn text(s: &str) -> bool {
     s.len() <= 4096
 }
@@ -149,6 +161,21 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val]) -> Result<Value, Ca
             }
             Question::Remove { profile: name }
         }
+        ("skill-store", Some(Val::Tuple(fields))) if fields.len() == 2 => {
+            let name = string(&fields[0])?;
+            let summary = string(&fields[1])?;
+            if !skill_name(&name) || !text(&summary) {
+                return Ok(json!({"err":"too-large"}));
+            }
+            Question::SkillStore { name, summary }
+        }
+        ("skill-remove", Some(v)) => {
+            let name = string(v)?;
+            if !skill_name(&name) {
+                return Ok(json!({"err":"too-large"}));
+            }
+            Question::SkillRemove { name }
+        }
         _ => return Err(bad()),
     };
     let host = inv.chain.host()?;
@@ -179,11 +206,56 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val]) -> Result<Value, Ca
     Ok(json!({"ok": id}))
 }
 impl Question {
+    fn denied_item(&self) -> Vec<u8> {
+        match self {
+            Self::SkillStore { .. } | Self::SkillRemove { .. } => {
+                json!({"type":"consent-refused","what":self.refusal()})
+                    .to_string()
+                    .into_bytes()
+            }
+            _ => br#"{"type":"consent-refused"}"#.to_vec(),
+        }
+    }
+    fn consent(&self, code: Option<&str>) -> Consent {
+        match self {
+            Self::Manage => Consent::ProfileManager {
+                code: code.unwrap_or_default().into(),
+            },
+            Self::Allow {
+                client,
+                profile,
+                reach,
+                ..
+            } => Consent::ProfileAccess {
+                client: client.clone(),
+                profile: profile.clone(),
+                reach: reach.clone(),
+            },
+            Self::Store { profile, text } => Consent::ProfileChange {
+                profile: profile.clone(),
+                text: Some(text.clone()),
+            },
+            Self::Remove { profile } => Consent::ProfileChange {
+                profile: profile.clone(),
+                text: None,
+            },
+            Self::SkillStore { name, summary } => Consent::SkillChange {
+                name: name.clone(),
+                summary: Some(summary.clone()),
+            },
+            Self::SkillRemove { name } => Consent::SkillChange {
+                name: name.clone(),
+                summary: None,
+            },
+        }
+    }
     fn kind(&self) -> &'static str {
         match self {
             Self::Manage => "profile-manager",
             Self::Allow { .. } => "profile-access",
             Self::Store { .. } | Self::Remove { .. } => "profile-change",
+            Self::SkillStore { .. } => "skill-store",
+            Self::SkillRemove { .. } => "skill-remove",
         }
     }
     fn refusal(&self) -> String {
@@ -194,6 +266,8 @@ impl Question {
             } => format!("profile:{client}:{profile}"),
             Self::Store { profile, .. } => format!("store:{profile}"),
             Self::Remove { profile } => format!("remove:{profile}"),
+            Self::SkillStore { name, .. } => format!("skill-store:{name}"),
+            Self::SkillRemove { name } => format!("skill-remove:{name}"),
         }
     }
 }
@@ -234,7 +308,7 @@ impl Host {
             .expect("direct access lock")
             .insert(id.clone(), Arc::clone(&direct));
         if !valid || !self.client_current(&question) {
-            direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+            direct.emit(question.denied_item());
             direct.close();
             return;
         }
@@ -247,7 +321,7 @@ impl Host {
             .count()
             >= 4
         {
-            direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+            direct.emit(question.denied_item());
             direct.close();
             return;
         }
@@ -264,29 +338,7 @@ impl Host {
         let request = ConsentRequest {
             origin: owner.local.clone(),
             via: owner.local.clone(),
-            consent: match &question {
-                Question::Manage => Consent::ProfileManager {
-                    code: code.unwrap_or_default(),
-                },
-                Question::Allow {
-                    client,
-                    profile,
-                    reach,
-                    ..
-                } => Consent::ProfileAccess {
-                    client: client.clone(),
-                    profile: profile.clone(),
-                    reach: reach.clone(),
-                },
-                Question::Store { profile, text } => Consent::ProfileChange {
-                    profile: profile.clone(),
-                    text: Some(text.clone()),
-                },
-                Question::Remove { profile } => Consent::ProfileChange {
-                    profile: profile.clone(),
-                    text: None,
-                },
-            },
+            consent: question.consent(code.as_deref()),
             profile: None,
             functions: vec![],
         };
@@ -331,7 +383,7 @@ impl Host {
                 || !host.client_current(&question)
                 || !host.page_connection_live(&connection, &owner.local)
             {
-                direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+                direct.emit(question.denied_item());
                 direct.close();
                 return;
             }
@@ -353,7 +405,7 @@ impl Host {
                     }
                 }
             } else {
-                direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+                direct.emit(question.denied_item());
             }
             direct.close();
         });
@@ -448,7 +500,11 @@ impl Host {
         if matches!(self.home.mode, crate::Mode::Preview)
             && matches!(
                 kind,
-                "profile-manager" | "profile-access" | "profile-change"
+                "profile-manager"
+                    | "profile-access"
+                    | "profile-change"
+                    | "skill-store"
+                    | "skill-remove"
             )
         {
             self.fake_access
@@ -602,5 +658,109 @@ mod tests {
             reach: "x".into(),
         })
         .unwrap_err();
+    }
+
+    #[test]
+    // HOST-F-80 (part): distinct skill refusal keys, ephemeral consents and byte bound; the page gate is covered by the existing agent-access integration tests.
+    fn s580_skill_questions_have_distinct_refusal_keys_and_are_ephemeral() {
+        let store = Question::SkillStore {
+            name: "research".into(),
+            summary: "Untrusted summary".into(),
+        };
+        let remove = Question::SkillRemove {
+            name: "research".into(),
+        };
+        assert_eq!(store.kind(), "skill-store");
+        assert_eq!(remove.kind(), "skill-remove");
+        assert_eq!(store.refusal(), "skill-store:research");
+        assert_eq!(remove.refusal(), "skill-remove:research");
+        assert_eq!(
+            store.consent(None),
+            Consent::SkillChange {
+                name: "research".into(),
+                summary: Some("Untrusted summary".into())
+            }
+        );
+        assert_eq!(
+            remove.consent(None),
+            Consent::SkillChange {
+                name: "research".into(),
+                summary: None
+            }
+        );
+        assert_ne!(
+            store.refusal(),
+            Question::Store {
+                profile: "research".into(),
+                text: "x".into()
+            }
+            .refusal()
+        );
+        for summary in [Some("Untrusted summary".to_string()), None] {
+            let consent = Consent::SkillChange {
+                name: "research".into(),
+                summary,
+            };
+            serde_json::to_string(&consent).unwrap_err();
+        }
+        assert!(profile("research"));
+        assert!(!profile("not/a/skill"));
+        assert!(skill_name("research-2"));
+        assert!(!skill_name("Research"));
+        assert!(!skill_name("not/a/skill"));
+        assert!(text(&"é".repeat(2048)));
+        assert!(!text(&"é".repeat(2049)));
+    }
+
+    #[test]
+    // HOST-F-80 (part): both skill preview answers use the existing direct stream.
+    fn s580_preview_fakes_answer_both_skill_questions() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        host.set_fake_agent_access("skill-store", ConsentAnswer::Granted);
+        host.set_fake_agent_access("skill-remove", ConsentAnswer::Refused);
+        let owner_local = crate::LocalName::parse("owner").unwrap();
+        let conn = host.hub.open_conn(&owner_local);
+        let owner = ModRef {
+            local: owner_local,
+            identity: "local/owner".into(),
+        };
+        for (id, question, key, answer) in [
+            (
+                "store",
+                Question::SkillStore {
+                    name: "research".into(),
+                    summary: "x".into(),
+                },
+                "skill-store:research",
+                r#"{"type":"granted"}"#,
+            ),
+            (
+                "remove",
+                Question::SkillRemove {
+                    name: "research".into(),
+                },
+                "skill-remove:research",
+                r#"{"type":"consent-refused","what":"skill-remove:research"}"#,
+            ),
+        ] {
+            host.access_start_v2(
+                id.into(),
+                owner.clone(),
+                None,
+                conn.id().into(),
+                question,
+                true,
+            );
+            let mut events = host.take_access_v2(id).unwrap();
+            let pending = events.blocking_recv().unwrap();
+            let pending: Value = serde_json::from_slice(&pending).unwrap();
+            assert_eq!(pending, json!({"type":"consent-pending","what":key}));
+            assert_eq!(
+                String::from_utf8(events.blocking_recv().unwrap()).unwrap(),
+                answer
+            );
+            host.finish_access_v2(id);
+        }
     }
 }

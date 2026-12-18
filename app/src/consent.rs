@@ -215,6 +215,10 @@ pub enum AgentWhat {
         profile: String,
         text: Option<String>,
     },
+    SkillChange {
+        name: String,
+        summary: Option<String>,
+    },
 }
 /// One consent a mod holds, for the details (19.2): `key` is the host's `what` text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

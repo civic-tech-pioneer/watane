@@ -1,0 +1,17 @@
+package mods:agent@0.1.0;
+interface api {
+  ask-manage: async func() -> stream<list<u8>>;
+  ask-skill-store: async func(name: string, summary: string) -> stream<list<u8>>;
+  ask-skill-remove: async func(name: string) -> stream<list<u8>>;
+  skill-store-error: async func(name: string, summary: string) -> string;
+  post-cancel-ask: async func() -> stream<list<u8>>;
+  post-cancel-started: async func() -> bool;
+  post-cancel-awoke: async func() -> bool;
+  post-cancel-done: async func() -> bool;
+  post-cancel-result: async func() -> string;
+}
+world agent {
+  import watane:host/agent-access@0.2.0;
+  import watane:host/caller@0.2.0;
+  export api;
+}
