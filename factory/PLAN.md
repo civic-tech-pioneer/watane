@@ -16,14 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S584: upkeep: polish of the skill question, account trailers and the nested-call limit (#873, #872, #865)
-Sketched 2026-12-18 (Deputy Scissors). Upkeep (the slot is free: S581, S580 and attitudes S582 merged since S579). Builder Codex, reviewer Claude; no adversary unless a change touches a section 6 check (the #865 bullet records a limit, it weakens nothing). Paths checked on origin/main.
-1. The skill question's summary wraps inside the consent window and isolates bidi text, like the request scope; Approve and Deny stay in view with a long or many-line summary (#873 P1.1), and the rest of #873 is done or answered on the issue.
-2. A test pins the 2 MiB bound of an account request's buffered body; tests and host TECHNICAL cite 19.4 and the credential row names its file; 19.4 says where each trailer error appears (#872).
-3. spec/TECHNICAL.md section 6 lists, under Not protected, that a trapped nested provider can leave its caller pending until it is disabled, and host/runtime TECHNICAL 6.7 says what a caller sees, without story (#865). If that bullet would narrow the Sandbox row's promise, stop and ask the deputy.
-- Touches: `app/ui/consent.js`, `app/agents/` and `app/` tests, `host/src/agent/v2_accounts.rs` tests, `host/tests/it/https_stream.rs`, `host/TECHNICAL.md`, `host/agent/TECHNICAL.md`, `host/edge/TECHNICAL.md`, `host/runtime/TECHNICAL.md` 6.7, `spec/TECHNICAL.md` 6, `dev/` (fakes, answer-slot tests, TECHNICAL).
-- Fixes #873, #872, #865.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -138,6 +130,8 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Rock) S584 r1 F1.1: kept the Sandbox promise (spec 6) rather than accept a trap stall as Not protected; the pre-existing leak is bug #879, not fixed in S584. Undo: a spec change accepting the limit, the human's call.
+- 2026-12-18 (Deputy Rock) S583 r1: accepted AR1.1 (every outside caller in a question's judges can relay under the judge roles Alice enables; attitudes cannot verify the upstream caller, already Not protected there) and AR1.2 (Jev stops judging until Alice enables both roles, documented). Undo: a follow-up slice.
 - 2026-12-18 (Deputy Scissors) S584 sketched as watane upkeep without a spec-check. Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S580 sketched without its own spec-check (the decompose consult read the owning sections); handed out beside S579, which edits only streams.rs in host/src/agent. Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S578 sketched below the size rule (reason on its line) and without its own spec-check (a test of an existing behaviour). Undo: fold it into the next host slice.
@@ -255,6 +249,9 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-12-17 (Deputy Rock) S574: Codex's approval review refused ruled deletions twice more; the deletions went to Claude routines (52f22bfa, 5426ecb3, 6948fad2), each checked read-only by Codex (other vendor). r1 F1.1 (adversary BREACH: sync WASI wait not interruptible) ruled: restore the shadow (runtime 6.3). Pre-existing module-wide dead_code allowance -> watane#845; unreachable 0.1.0 leftovers ruled polish -> watane#847. r3 lead called STALLED on spec text: CUT to one final sweep of the known set (e36b5691), r4 = Codex read-only, approve 0/0; r3 user-sim REJECTED (outcome 4 only) accepted as closed by r4. Squash merge (rebase refused). Undo: revert ee432fcb.
 
 ## Friction
+- 2026-12-18 Scissors: sketch Touches paths were not checked against origin/main (S581's wrong path stopped the build once).
+- 2026-12-18 Scissors: a consumer slice's sketch should tell the builder to bump the provider's CI pin (S583's gate failed on an old attitudes pin).
+- 2026-12-18 Rock: a ruling worded as a whole-file diff (S584 r2) was too literal and would have reverted correct version lines; Codex asked instead of pushing. Rule on the lines, not on a file diff.
 - 2026-12-17 Rock: Codex's automatic approval review refused a deputy-ruled security deletion three times in S574 (r0 twice, then preempted for F1.4); each went to a Claude routine. Third time: factory change to propose (route ruled deletions to Claude, or pass the ruling so Codex's approval accepts it).
 - 2026-12-13 Paper: a Codex cloud turn (S489 r1b) ended mid-gate with an unrelated final message and no push; a "continue" follow-up finished it.
 - 2026-12-09 (Scissors): S436 ran on the Codex composer's default Light effort and delivered a probe with every question open; it runs again at High. Proposed: claude-plugin#42 (High by default).
