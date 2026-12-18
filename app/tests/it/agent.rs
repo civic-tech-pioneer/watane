@@ -1028,6 +1028,22 @@ fn s580_skill_consent_words_and_plain_summary() {
             ]),
         ),
         (
+            json!({"kind":"skill_change","name":"research","summary":"x".repeat(4096)}),
+            json!([
+                "Save Agents (local)'s skill \"research\"?",
+                "Summary supplied by the agent:",
+                "x".repeat(4096)
+            ]),
+        ),
+        (
+            json!({"kind":"skill_change","name":"research","summary":"line\n".repeat(800)}),
+            json!([
+                "Save Agents (local)'s skill \"research\"?",
+                "Summary supplied by the agent:",
+                "line\n".repeat(800)
+            ]),
+        ),
+        (
             json!({"kind":"skill_change","name":"research","summary":null}),
             json!(["Delete Agents (local)'s skill \"research\"?"]),
         ),
@@ -1042,6 +1058,28 @@ fn s580_skill_consent_words_and_plain_summary() {
             ),
             children
         );
+        if what["summary"].as_str().is_some_and(|s| s.len() > 100) {
+            assert_eq!(
+                app.eval(
+                    "consent",
+                    "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+                ),
+                true
+            );
+            assert_eq!(
+                app.eval(
+                    "consent",
+                    "getComputedStyle(document.querySelector('main pre')).unicodeBidi"
+                ),
+                "isolate"
+            );
+            assert_eq!(
+                app.eval("consent", "document.querySelector('main pre').dir"),
+                "ltr"
+            );
+            assert_eq!(app.eval("consent", "document.querySelector('main pre').scrollHeight > document.querySelector('main pre').clientHeight"), true);
+            assert_eq!(app.eval("consent", "document.querySelector('#approve').getBoundingClientRect().bottom <= innerHeight && document.querySelector('#deny').getBoundingClientRect().bottom <= innerHeight"), true);
+        }
         assert_eq!(app.eval("consent", "window.pwned || 0"), 0);
         assert_eq!(
             app.eval("consent", "document.querySelector('#stop').hidden"),

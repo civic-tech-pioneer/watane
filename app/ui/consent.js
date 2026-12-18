@@ -212,7 +212,8 @@ try {
       text(main, 'p', view.question);
       if (request.what.kind === 'skill_change' && request.what.summary !== null) {
         text(main, 'p', 'Summary supplied by the agent:');
-        text(main, 'pre', request.what.summary);
+        const summary = text(main, 'pre', request.what.summary);
+        summary.dir = 'ltr'; summary.className = 'request-scope skill-summary';
       }
     } else if (request.kind === 'join' || request.kind === 'reach') {
       text(main, 'p', request.text);

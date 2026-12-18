@@ -698,7 +698,7 @@ fn s491_account_requests_refuse_guest_credentials_and_other_forbidden_names() {
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
 }
 
-// HOST-S-63 (part): account request trailers cannot carry a second credential.
+// TECHNICAL 19.4: account request trailers cannot carry a second credential.
 // S581 AC1: the same sensitive names are refused in trailers before any send.
 #[test]
 fn s581_account_request_trailers_screen_credentials_before_send() {
@@ -737,7 +737,7 @@ fn s581_account_request_trailers_screen_credentials_before_send() {
     }
 }
 
-// S581 AC2-AC3: an ordinary trailer keeps the prior successful send behavior.
+// TECHNICAL 19.4: an ordinary trailer is accepted; this transport does not send it.
 #[test]
 fn s581_account_request_with_ordinary_trailer_still_sends() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
