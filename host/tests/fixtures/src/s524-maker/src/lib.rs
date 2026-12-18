@@ -18,7 +18,11 @@ impl GuestCounter for Counter {
     }
     async fn get_slow(&self) -> u32 {
         mods::s524_observer::api::entered().await;
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        // The test releases this method with a second observer entry. Sleeping
+        // here let a loaded runner observe the first entry after we returned.
+        while mods::s524_observer::api::count().await < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         self.0
     }
 }
