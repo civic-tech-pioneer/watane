@@ -1,2 +1,3 @@
 package mods:item-b@0.1.0;
-world item-b { import watane:host/state@0.2.0; export mods:menu/menu@0.1.0; }
+interface api { asked: async func() -> bool; }
+world item-b { import watane:host/state@0.2.0; export mods:menu/menu@0.1.0; export api; }

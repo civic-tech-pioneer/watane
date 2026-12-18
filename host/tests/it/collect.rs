@@ -107,10 +107,13 @@ fn ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46() {
             call(&host, "menu", "api.items", json!(null)).unwrap(),
             json!(["a", "c"])
         );
-        drop(host);
-        assert!(has_key(home.path(), "item-a", "asked"));
-        assert!(!has_key(home.path(), "item-b", "asked"));
-        assert!(has_key(home.path(), "item-c", "asked"));
+        // Re-enable b to query its persisted state without racing Host
+        // teardown. If b was called despite disable, its write is visible.
+        host.enable(&local("item-b")).unwrap();
+        assert_eq!(
+            call(&host, "item-b", "api.asked", json!(null)).unwrap(),
+            json!(false)
+        );
         return;
     }
     let output = Command::new(std::env::current_exe().unwrap())
@@ -188,14 +191,26 @@ fn ac2_s37_a_failed_answers_events_are_dropped_host_f_47() {
         call(&host, "menu", "api.items", json!(null)).unwrap(),
         json!(["a"])
     );
-    drop(host);
-    assert!(!has_key(home.path(), "item-ear", "heard"));
-    // The control: item-loud's `clicked` emits the same event and succeeds.
-    let home = tempfile::tempdir().unwrap();
-    let host = install(home.path(), Limits::default(), &mods);
+    // The successful event is a completion barrier for this emitter's queue:
+    // if the failed answer's event leaked, its "failed" marker precedes the
+    // control marker. Read the subscriber while its host is still alive.
     call(&host, "menu", "api.click", json!({"id": "x"})).unwrap();
-    drop(host);
-    assert!(has_key(home.path(), "item-ear", "heard"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let heard = call(&host, "item-ear", "api.heard", json!(null)).unwrap();
+        if heard
+            .as_array()
+            .is_some_and(|events| events.iter().any(|e| e == "control"))
+        {
+            assert_eq!(heard, json!(["control"]));
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "control event was not delivered: {heard}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 fn failed_answer_scenario() {

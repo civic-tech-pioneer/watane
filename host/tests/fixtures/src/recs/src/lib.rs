@@ -30,8 +30,15 @@ impl exports::mods::recs::api::Guest for Guest {
 impl exports::mods::shelf::events::Guest for Guest {
     async fn added(title: String) -> Result<(), watane::host::refusal::Code> {
         let mut titles = <Self as exports::mods::recs::api::Guest>::received().await;
+        let hold = title == "__S579_STUCK_SUBSCRIBER__";
         titles.push(title);
         watane::host::state::put("received", titles.join("\n").as_bytes()).expect("state put");
+        if hold {
+            // The test observes this committed entry, then disables the
+            // subscriber to release its in-flight delivery.
+            watane::host::state::commit().expect("entry commit");
+            std::future::pending::<()>().await;
+        }
         Ok(())
     }
 }
