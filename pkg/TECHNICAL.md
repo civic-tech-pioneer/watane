@@ -58,7 +58,7 @@ Realises: – (the libraries `pkg` uses and why)
 | dev: `wit-component` | `0.254` | `dummy-module` | make test components (`dummy_module`, `ComponentEncoder`) |
 | dev: `wat` | `=1.264.0` | default | make test components from WAT |
 
-Wasmtime 51.0.1 (`host`, `dev`) and pkg's component checks use compatible
+Wasmtime 51.0.2 (`host`, `dev`) and pkg's component checks use compatible
 `wit-parser`, `wasmparser` and `wit-component` 0.254.2 APIs; the workspace
 also resolves other versions of these crates. The calls of 4.4, 4.9 and
 section 11 compile against 0.254.2. No public item exposes a `wit-parser`

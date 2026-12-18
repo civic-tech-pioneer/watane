@@ -1074,6 +1074,13 @@ fn s580_skill_consent_words_and_plain_summary() {
             assert_eq!(
                 app.eval(
                     "consent",
+                    "(() => { const p = document.querySelector('main pre'); return p.scrollWidth <= p.clientWidth; })()"
+                ),
+                true
+            );
+            assert_eq!(
+                app.eval(
+                    "consent",
                     "getComputedStyle(document.querySelector('main pre')).unicodeBidi"
                 ),
                 "isolate"

@@ -737,7 +737,7 @@ fn s581_account_request_trailers_screen_credentials_before_send() {
     }
 }
 
-// TECHNICAL 19.4: an ordinary trailer is accepted; this transport does not send it.
+// TECHNICAL 19.4: an ordinary trailer is accepted.
 #[test]
 fn s581_account_request_with_ordinary_trailer_still_sends() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));

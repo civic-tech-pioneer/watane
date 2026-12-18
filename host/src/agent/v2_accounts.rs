@@ -752,7 +752,7 @@ mod tests {
     use super::*;
     use http_body_util::{Empty, StreamBody};
 
-    // S581 (TECHNICAL 19.4): buffering keeps the 2 MiB account request body bound.
+    // S584 (TECHNICAL 19.4): buffering keeps the 2 MiB account request body bound.
     #[tokio::test]
     async fn s584_buffered_account_body_keeps_the_two_mib_bound() {
         fn request(first: usize) -> Request<WasiBody> {
@@ -769,6 +769,7 @@ mod tests {
         }
         let (_stop_tx, mut stop) = watch::channel(false);
         let max = super::super::http::MAX_BODY;
+        assert_eq!(max, 2 * 1024 * 1024);
         let at_bound = screen_request_trailers(request(max - 1), &mut stop).await;
         let body = at_bound.expect("exactly 2 MiB is accepted").into_body();
         assert_eq!(body.collect().await.ok().unwrap().to_bytes().len(), max);
