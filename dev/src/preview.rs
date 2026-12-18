@@ -38,7 +38,14 @@ pub fn serve(
     rerun: &str,
 ) -> Result<serde_json::Value, Vec<Problem>> {
     let script = read_script(dir, None).map_err(|p| vec![p])?;
-    serve_with_script(dir, env, rerun, script, [None, None, None], &mut Vec::new())
+    serve_with_script(
+        dir,
+        env,
+        rerun,
+        script,
+        [None, None, None, None, None],
+        &mut Vec::new(),
+    )
 }
 
 #[cfg(windows)]
@@ -58,7 +65,7 @@ pub(crate) fn serve_with_script(
     _: &crate::env::Env,
     _: &str,
     _: Option<ScriptInput>,
-    _: [Option<String>; 3],
+    _: [Option<String>; 5],
     _: &mut Vec<Problem>,
 ) -> Result<serde_json::Value, Vec<Problem>> {
     Err(vec![unavailable()])
@@ -76,7 +83,7 @@ pub(crate) fn serve_with_caller_fixture(
         Option<PathBuf>,
         Option<PathBuf>,
     ),
-    _: [Option<String>; 3],
+    _: [Option<String>; 5],
     _: &mut Vec<Problem>,
 ) -> Result<serde_json::Value, Vec<Problem>> {
     Err(vec![unavailable()])

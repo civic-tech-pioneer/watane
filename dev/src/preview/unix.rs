@@ -119,10 +119,10 @@ fn remove_old_env_snapshots(folder: &Path, keep: Option<&Path>) -> Result<(), Pr
     }
     Ok(())
 }
-fn answers_match(folder: &Path, answers: &[Option<String>; 3]) -> bool {
+fn answers_match(folder: &Path, answers: &[Option<String>; 5]) -> bool {
     fs::read(folder.join("profile-answers.json"))
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<[Option<String>; 3]>(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice::<[Option<String>; 5]>(&bytes).ok())
         .is_some_and(|saved| saved == *answers)
 }
 /// The last twenty log lines, prefixed only when the log has content.
@@ -147,18 +147,24 @@ fn log_tail(log: &Path) -> String {
 fn spawn_args(
     home: &Path,
     fake_claude: Option<&Path>,
-    answers: &[Option<String>; 3],
+    answers: &[Option<String>; 5],
 ) -> Vec<std::ffi::OsString> {
     let mut args = vec!["--preview".into(), home.into()];
     if let Some(fake) = fake_claude {
         args.extend(["--fake-claude".into(), fake.into()]);
     }
-    for (kind, answer) in ["manager", "access", "change"].into_iter().zip(answers) {
+    for (kind, answer) in [
+        "profile-manager",
+        "profile-access",
+        "profile-change",
+        "skill-store",
+        "skill-remove",
+    ]
+    .into_iter()
+    .zip(answers)
+    {
         if let Some(answer) = answer {
-            args.extend([
-                format!("--fake-profile-{kind}-answer").into(),
-                answer.into(),
-            ]);
+            args.extend([format!("--fake-{kind}-answer").into(), answer.into()]);
         }
     }
     args
@@ -211,7 +217,7 @@ fn start(
     folder: &Path,
     log: &Path,
     preview_inputs: PreviewInputs<'_>,
-    answers: &[Option<String>; 3],
+    answers: &[Option<String>; 5],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
@@ -386,7 +392,7 @@ pub(crate) fn serve_with_script(
     env: &Env,
     rerun: &str,
     script: Option<ScriptInput>,
-    answers: [Option<String>; 3],
+    answers: [Option<String>; 5],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
     serve_with_fixture(dir, env, rerun, script, None, answers, warnings)
@@ -398,7 +404,7 @@ pub(crate) fn serve_with_fixture(
     rerun: &str,
     script: Option<ScriptInput>,
     fixture: Option<PathBuf>,
-    answers: [Option<String>; 3],
+    answers: [Option<String>; 5],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
     serve_with_fixtures(
@@ -418,7 +424,7 @@ pub(crate) fn serve_with_fixtures(
     rerun: &str,
     script: Option<ScriptInput>,
     fixtures: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
-    answers: [Option<String>; 3],
+    answers: [Option<String>; 5],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
     let (keys, read, env_fixture) = fixtures;
@@ -444,7 +450,7 @@ pub(crate) fn serve_with_caller_fixture(
         Option<PathBuf>,
         Option<PathBuf>,
     ),
-    answers: [Option<String>; 3],
+    answers: [Option<String>; 5],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
     let (fixture, read_fixture, env_fixture, caller_scope_fixture) = fixtures;
@@ -1032,7 +1038,7 @@ mod tests {
                 "rerun",
                 None,
                 (None, Some(file.clone()), None),
-                [None, None, None],
+                [None, None, None, None, None],
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -1068,7 +1074,7 @@ mod tests {
                 "rerun",
                 None,
                 (None, None, Some(file.clone())),
-                [None, None, None],
+                [None, None, None, None, None],
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -1083,7 +1089,7 @@ mod tests {
             "rerun",
             None,
             (None, None, Some(file.clone())),
-            [None, None, None],
+            [None, None, None, None, None],
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1114,7 +1120,7 @@ mod tests {
                 "rerun",
                 None,
                 (None, None, None, Some(file.clone())),
-                [None, None, None],
+                [None, None, None, None, None],
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -1155,7 +1161,7 @@ mod tests {
                 "rerun",
                 None,
                 Some(file.clone()),
-                [None, None, None],
+                [None, None, None, None, None],
                 &mut Vec::new(),
             )
             .unwrap_err();
@@ -1189,7 +1195,7 @@ mod tests {
             "rerun",
             None,
             Some(file),
-            [None, None, None],
+            [None, None, None, None, None],
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1209,7 +1215,7 @@ mod tests {
             "rerun",
             None,
             Some(file.clone()),
-            [None, None, None],
+            [None, None, None, None, None],
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1221,7 +1227,7 @@ mod tests {
             "rerun",
             None,
             Some(file),
-            [None, None, None],
+            [None, None, None, None, None],
             &mut Vec::new(),
         )
         .unwrap_err();
@@ -1245,16 +1251,16 @@ mod tests {
     #[test]
     fn regress_s172_reuse_needs_the_exact_recorded_answers() {
         let folder = tempfile::tempdir().unwrap();
-        let none = [None, None, None];
-        let allow = [Some("allow".to_owned()), None, None];
-        let deny = [Some("deny".to_owned()), None, None];
-        let other_kind = [None, Some("allow".to_owned()), None];
+        let none = [None, None, None, None, None];
+        let allow = [Some("allow".to_owned()), None, None, None, None];
+        let deny = [Some("deny".to_owned()), None, None, None, None];
+        let other_kind = [None, Some("allow".to_owned()), None, None, None];
         assert!(!answers_match(folder.path(), &none));
         fs::write(folder.path().join("profile-answers.json"), "broken").unwrap();
         assert!(!answers_match(folder.path(), &none));
         fs::write(
             folder.path().join("profile-answers.json"),
-            "[\"allow\",null,null]",
+            "[\"allow\",null,null,null,null]",
         )
         .unwrap();
         assert!(answers_match(folder.path(), &allow));
@@ -1663,17 +1669,18 @@ mod tests {
     }
 
     #[test]
+    // DEV-F-54 (part): both skill answers reach the preview host as independent flags.
     fn ac7_spawn_arguments_with_and_without_the_fake() {
         let home = Path::new("/p/home");
         assert_eq!(
-            spawn_args(home, None, &[None, None, None]),
+            spawn_args(home, None, &[None, None, None, None, None]),
             ["--preview", "/p/home"]
         );
         assert_eq!(
             spawn_args(
                 home,
                 Some(Path::new("/p/claude/fake-claude")),
-                &[None, None, None]
+                &[None, None, None, None, None]
             ),
             [
                 "--preview",
@@ -1689,6 +1696,8 @@ mod tests {
                 &[
                     Some("allow".into()),
                     Some("deny".into()),
+                    Some("allow".into()),
+                    Some("deny".into()),
                     Some("allow".into())
                 ]
             ),
@@ -1700,6 +1709,10 @@ mod tests {
                 "--fake-profile-access-answer",
                 "deny",
                 "--fake-profile-change-answer",
+                "allow",
+                "--fake-skill-store-answer",
+                "deny",
+                "--fake-skill-remove-answer",
                 "allow"
             ]
         );

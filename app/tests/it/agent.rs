@@ -1011,6 +1011,49 @@ fn s58_consent_words_of_every_agent_question_app_f_82() {
 }
 
 #[test]
+#[ignore = "slow: the real consent window renders an untrusted skill summary"]
+// APP-F-88: skill store and remove words and plain-text summary in the consent view.
+fn s580_skill_consent_words_and_plain_summary() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    let origin = json!({"local":"agent","name":"Agents","publisher":null});
+    for (what, children) in [
+        (
+            json!({"kind":"skill_change","name":"research","summary":"<script>window.pwned=1</script>"}),
+            json!([
+                "Save Agents (local)'s skill \"research\"?",
+                "Summary supplied by the agent:",
+                "<script>window.pwned=1</script>"
+            ]),
+        ),
+        (
+            json!({"kind":"skill_change","name":"research","summary":null}),
+            json!(["Delete Agents (local)'s skill \"research\"?"]),
+        ),
+    ] {
+        let ask = app.ask(json!({"kind":"agent","what":what,"origin":origin}));
+        assert!(app.wait("consent", TIMEOUT));
+        until(&app, "consent", "document.body.dataset.ready === 'true'");
+        assert_eq!(
+            app.eval(
+                "consent",
+                "[...document.querySelector('main').children].map(e => e.textContent)"
+            ),
+            children
+        );
+        assert_eq!(app.eval("consent", "window.pwned || 0"), 0);
+        assert_eq!(
+            app.eval("consent", "document.querySelector('#stop').hidden"),
+            true
+        );
+        app.close("consent");
+        assert_eq!(ask.wait(TIMEOUT), Some(json!({"answer":"deny"})));
+    }
+    assert!(app.quit().success());
+}
+
+#[test]
 #[ignore = "slow: the real app, host and fake claude with a mod page that calls the commands"]
 // APP-F-87 (part): checks that a mod page's call of each sign-in, sign-out, `claude` path, judge key, consent and status command is refused and that no command is logged under the mod window; not the mod views and logs holding no secret (see ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81_app_f_87 and ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details_app_f_86_app_f_87).
 fn s67_no_mod_page_reaches_an_agent_setting_app_f_87() {

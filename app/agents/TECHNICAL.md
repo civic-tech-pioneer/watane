@@ -220,6 +220,9 @@ The ephemeral profile questions of agentic-harness TECHNICAL 2.1, 8 and 15
 use the same consent window. `AgentWhat` has
 `ProfileManager { code }`, `ProfileAccess { client, profile, reach }` and
 `ProfileChange { profile, text: Option<String> }`; `None` is removal.
+It also has `SkillChange { name, summary: Option<String> }`; `None` is
+removal. The summary comes from the kernel, at most 4096 bytes, and the app
+shows it separately as untrusted plain text. The app does not judge its meaning.
 The host supplies the code from the bound page connection, resolves the
 installed client, and supplies the profile and plain text. The app names the
 kernel and client from the installed mods (`page` is "the agent console") and
@@ -231,6 +234,8 @@ sets all question text through `textContent`. Their questions are:
 | Access | `Let {client} start agents with {kernel}'s profile "{profile}"? It can: {reach}` |
 | Store | `Save {kernel}'s profile "{profile}"? It can: {text}` |
 | Remove | `Delete {kernel}'s profile "{profile}"?` |
+| Skill store | `Save {kernel}'s skill "{name}"?` followed by `Summary supplied by the agent:` and the summary |
+| Skill remove | `Delete {kernel}'s skill "{name}"?` |
 
 The host keeps no profile consent in `installed.json`. A granted manager
 question leaves a lease open until the participant chooses **End**, the page
@@ -244,7 +249,7 @@ of the origin client (host 19.7, `Consent`,
 stores no consent.
 
 `Request::Agent { what: AgentWhat, origin: Asker }` (6.2) covers the three
-persistent consent kinds and the ephemeral profile questions above.
+persistent consent kinds and the ephemeral profile and skill questions above.
 For persistent consents, `AgentWhat` is `Workspace { folder, profile, provider }`,
 `Account` (always `openai`) or `Toolset { name, functions }`; `origin` is the origin client (the
 page's mod, or the mod of the handle), named as an asker is (17.4), never from
@@ -279,6 +284,7 @@ manager.
 `Request::Agent` is JSON `{"kind":"agent","what":AgentWhat,"origin":Asker}`.
 For persistent consents `AgentWhat` serializes as `{"kind":"workspace","folder":..,"profile":..|null,"provider":..}`,
 `{"kind":"account"}` or `{"kind":"toolset","name":..,"functions":[..]}`.
+Skill questions serialize as `{"kind":"skill_change","name":..,"summary":..|null}`.
 Profile questions serialize as `{"kind":"profile_manager","code":..}`,
 `{"kind":"profile_access","client":..,"profile":..,"reach":..}` or
 `{"kind":"profile_change","profile":..,"text":..|null}`.

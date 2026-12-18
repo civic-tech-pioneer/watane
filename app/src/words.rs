@@ -377,6 +377,13 @@ pub(crate) fn consent_line(
                 text: text.clone(),
             },
         ),
+        Consent::SkillChange { name, summary } => (
+            "skill-change",
+            AgentWhat::SkillChange {
+                name: name.clone(),
+                summary: summary.clone(),
+            },
+        ),
     };
     ConsentLine {
         key: consent.to_string(),
@@ -437,6 +444,20 @@ fn agent_words(what: &AgentWhat, origin: &str) -> (String, String) {
         } => (
             "Delete an agent profile".into(),
             format!("Delete {origin}'s profile \"{profile}\"?"),
+        ),
+        AgentWhat::SkillChange {
+            name,
+            summary: Some(_),
+        } => (
+            "Save an agent skill".into(),
+            format!("Save {origin}'s skill \"{name}\"?"),
+        ),
+        AgentWhat::SkillChange {
+            name,
+            summary: None,
+        } => (
+            "Delete an agent skill".into(),
+            format!("Delete {origin}'s skill \"{name}\"?"),
         ),
     }
 }
@@ -1047,6 +1068,40 @@ mod tests {
             )
             .1,
             "Delete Agents (local)'s profile \"writer\"?"
+        );
+    }
+    #[test]
+    fn s580_skill_consent_words_name_the_skill() {
+        let kernel = Asker {
+            local: "agent".into(),
+            name: "Agents".into(),
+            publisher: None,
+        };
+        assert_eq!(
+            agent_consent(
+                &AgentWhat::SkillChange {
+                    name: "research".into(),
+                    summary: Some("Untrusted summary".into()),
+                },
+                &kernel,
+            ),
+            (
+                "Save an agent skill".into(),
+                "Save Agents (local)'s skill \"research\"?".into()
+            )
+        );
+        assert_eq!(
+            agent_consent(
+                &AgentWhat::SkillChange {
+                    name: "research".into(),
+                    summary: None,
+                },
+                &kernel,
+            ),
+            (
+                "Delete an agent skill".into(),
+                "Delete Agents (local)'s skill \"research\"?".into()
+            )
         );
     }
     #[test]

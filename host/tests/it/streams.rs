@@ -288,8 +288,8 @@ pub(crate) struct Served {
     pub client: Client,
     pub origin: String,
 }
-async fn serve_s448_agent() -> Served {
-    let env = Env::new(&["s448-agent"]);
+async fn serve_agent_fixture(name: &str) -> Served {
+    let env = Env::new(&[name]);
     let served = env.host.serve(0, axum::Router::new()).await.unwrap();
     let client = Client::builder()
         .no_proxy()
@@ -303,6 +303,12 @@ async fn serve_s448_agent() -> Served {
         client,
         origin,
     }
+}
+async fn serve_s448_agent() -> Served {
+    serve_agent_fixture("s448-agent").await
+}
+pub(crate) async fn serve_s580_skill() -> Served {
+    serve_agent_fixture("s580-skill").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

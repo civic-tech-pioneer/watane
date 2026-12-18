@@ -205,7 +205,9 @@ interface agent-tools {                        // no grant; a toolset needs cons
 interface agent-access {                       // only mods:agent (pkg 4.5)
   use refusal.{code};
   variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
-  variant question { manage, allow(tuple<string, string, string>), store(tuple<string, string>), remove(string) }
+  variant question { manage, allow(tuple<string, string, string>),
+                     store(tuple<string, string>), remove(string),
+                     skill-store(tuple<string, string>), skill-remove(string) }
   ask: async func(q: question) -> result<stream<list<u8>>, access-error>;   // the `manage` lease lasts as long as the stream
 }
 interface state { /* get, put, delete as 6.4 */  use refusal.{code};
@@ -489,17 +491,23 @@ grants. Profile answers are ephemeral and the kernel records their effect.
 | Workspace | a launch names a folder new for the origin client and the mod whose request waits | (origin client, via, folder) |
 | Account | an `accounts.send` request by the origin client and the mod whose request waits (`judge` asks none: entering its key is the consent) | (origin client, via, account) |
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
-| Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
+| Profile manager, access, change; skill store and remove | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
 > For a 0.2.0 mod: `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). After a `Deny` the future resolves with `consent-refused(what)`. A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
 
 `agent-access.ask` accepts `manage`, `allow(client, profile, reach)`,
-`store(profile, text)` and `remove(profile)`. `client` is `page` for the
+`store(profile, text)`, `remove(profile)`, `skill-store(local-name, summary)`
+and `skill-remove(local-name)`. The 0.2.0 import accepts these extra input
+cases without changing the existing cases or exports; components built against
+the earlier 0.2.0 question continue to pass their existing cases. `client` is `page` for the
 caller's own page or the installed identity of another mod. An absent,
 disabled or self client is `no-mod`. A call other than a direct top-level
 call from the calling mod's own page is `not-page`. The question is bound to
 the host-owned channel connection (8.4). `profile` matches
-`[A-Za-z0-9._-]{1,64}`. `reach` and `text` are any string of at most 4096 bytes.
+`[A-Za-z0-9._-]{1,64}`; a skill local name matches `[a-z0-9-]{1,64}`.
+`reach`, `text` and
+`summary` are any string of at most 4096 bytes. The kernel builds the summary;
+the host checks its byte length and does not interpret it.
 The host filters no characters, so newlines, control and bidirectional characters
 can affect the layout of a consent question. Invalid names or overlong text give
 `too-large`. Four open questions per calling mod
@@ -511,17 +519,22 @@ consumed by the caller. Grant pushes one `{"type":"granted"}` item then ends
 participant chooses End in the app, its page channel closes, or 30 minutes
 after grant, then ends `closed`. At the 30-minute deadline, the stream closes, though its access entry may remain listed until the guest drops the stream. Refusal or 600 seconds without an answer
 ends `consent-refused("manage")`, `("profile:<client>:<profile>")`,
-`("store:<profile>")` or `("remove:<profile>")`. Closing the page channel
+`("store:<profile>")`, `("remove:<profile>")`, `("skill-store:<local-name>")`
+or `("skill-remove:<local-name>")`. A refused skill question's direct item
+contains `{"type":"consent-refused","what":"skill-store:<local-name>"}` or
+`{"type":"consent-refused","what":"skill-remove:<local-name>"}`; the
+profile question's existing item has no `what`. Closing the page channel
 or changing an installation named by an open `allow` question refuses it.
 Dropping the returned stream withdraws the question or lease. A preview or a home with
 no app refuses immediately unless dev configured a fake answer for that
-kind. The host stores no profile answer in `installed.json`.
+kind. The host stores no profile or skill answer in `installed.json`.
 
 The app uses `Host::profile_manager_leases(&self) -> Vec<(String, String)>`
 to list live `(connection, pairing code)` leases and
 `Host::end_profile_manager(&self, connection: &str)` to end them. Dev uses
 `Host::set_fake_agent_access(&self, kind: &'static str, answer: ConsentAnswer)`
 for preview questions. It ignores an unknown kind and a non-preview home.
+The fake kinds include `skill-store` and `skill-remove` separately.
 
 `caller.connection()` is a pure read with no grant. It returns the ID of
 the current page channel only when the immediate caller is `page`; all
@@ -539,7 +552,7 @@ SHA-256 of that connection ID.
   the app (app 19.2).
 - **Asking.** When a request needs a consent not held, the host calls
   `Confirm::consent` (12.1), the one method for the persistent consents and
-  the three ephemeral profile question kinds, when it
+  the ephemeral profile and skill question kinds, when it
   applies the request. `Granted` is stored and the request goes on; `Refused`,
   or no answer in 600 s, ends the request `consent-refused(what)`. The host
   drops the future when the request's stream ends or its handle closes first

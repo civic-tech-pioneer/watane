@@ -215,6 +215,10 @@ fn agent_view(
                 text: text.clone(),
             }
         }
+        watane_host::Consent::SkillChange { name, summary } => consent::AgentWhat::SkillChange {
+            name: name.clone(),
+            summary: summary.clone(),
+        },
     };
     Some(consent::Request::Agent { what, origin })
 }

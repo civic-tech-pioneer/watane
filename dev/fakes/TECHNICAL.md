@@ -15,6 +15,8 @@ For the profile questions of the agent layer, `watane-dev serve` accepts
 host answers to `agent-access.ask` for the corresponding consent kind. With no
 flag, that kind refuses immediately. These answers are for local previews;
 a home host always uses its app's consent window.
+`--skill-store-answer` and `--skill-remove-answer` likewise fake the two
+skill questions independently.
 
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow

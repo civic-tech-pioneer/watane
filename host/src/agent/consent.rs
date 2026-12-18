@@ -28,6 +28,11 @@ pub enum Consent {
         profile: String,
         text: Option<String>,
     },
+    #[serde(skip)]
+    SkillChange {
+        name: String,
+        summary: Option<String>,
+    },
     Workspace {
         via: String,
         folder: String,
@@ -57,6 +62,14 @@ impl std::fmt::Display for Consent {
                 profile,
                 text: None,
             } => write!(f, "remove:{profile}"),
+            Self::SkillChange {
+                name,
+                summary: Some(_),
+            } => write!(f, "skill-store:{name}"),
+            Self::SkillChange {
+                name,
+                summary: None,
+            } => write!(f, "skill-remove:{name}"),
             Self::Workspace { via, folder } => write!(f, "workspace:{via}:{folder}"),
             Self::Account { via, account } => write!(f, "account:{via}:{account}"),
             Self::Toolset { toolset, .. } => write!(f, "toolset:{toolset}"),
@@ -254,7 +267,8 @@ pub(crate) fn withdrawn(host: &Host, consent: &Consent, origin: &str) {
     match consent {
         Consent::ProfileManager { .. }
         | Consent::ProfileAccess { .. }
-        | Consent::ProfileChange { .. } => (),
+        | Consent::ProfileChange { .. }
+        | Consent::SkillChange { .. } => (),
         Consent::Workspace { via, folder } => {
             let ids = host.sessions.depending(origin, via, folder);
             for id in ids {

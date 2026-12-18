@@ -152,6 +152,10 @@ pub enum Command {
         profile_access_answer: Option<String>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile change consent in a preview")]
         profile_change_answer: Option<String>,
+        #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill store consent in a preview")]
+        skill_store_answer: Option<String>,
+        #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill remove consent in a preview")]
+        skill_remove_answer: Option<String>,
         #[arg(long, help = "Home of the running watane app")]
         home: Option<PathBuf>,
     },
@@ -479,6 +483,8 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             profile_manager_answer,
             profile_access_answer,
             profile_change_answer,
+            skill_store_answer,
+            skill_remove_answer,
         } => format!(
             "watane-dev serve{} --json{dir}{}{}",
             if *stop { " --stop" } else { "" },
@@ -512,6 +518,7 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
                     profile_access_answer,
                     profile_change_answer
                 ])
+                + &skill_answer_args([skill_store_answer, skill_remove_answer])
         ),
         Command::Add {
             provider,
@@ -718,6 +725,8 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         profile_manager_answer,
         profile_access_answer,
         profile_change_answer,
+        skill_store_answer,
+        skill_remove_answer,
         ..
     } = &cli.command
     {
@@ -725,6 +734,10 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
             profile_manager_answer,
             profile_access_answer,
             profile_change_answer,
+        ]));
+        args.push_str(&skill_answer_args([
+            skill_store_answer,
+            skill_remove_answer,
         ]));
     }
     if let Command::Deps { action } = &cli.command {
@@ -929,7 +942,7 @@ fn run_in_dir(
                     format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 });
             }),
-        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
+        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, skill_store_answer, skill_remove_answer, .. } => dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -970,7 +983,7 @@ fn run_in_dir(
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
                     }
-                    preview::serve_with_caller_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file)), caller_scope_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
+                    preview::serve_with_caller_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file)), caller_scope_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer, skill_store_answer, skill_remove_answer], &mut outcome.warnings)
                 }
             }),
     };
@@ -1027,6 +1040,18 @@ fn profile_answer_args(answers: [&Option<String>; 3]) -> String {
             answer
                 .as_deref()
                 .map(|answer| format!(" --profile-{kind}-answer {answer}"))
+        })
+        .collect()
+}
+
+fn skill_answer_args(answers: [&Option<String>; 2]) -> String {
+    ["store", "remove"]
+        .into_iter()
+        .zip(answers)
+        .filter_map(|(kind, answer)| {
+            answer
+                .as_ref()
+                .map(|value| format!(" --skill-{kind}-answer {value}"))
         })
         .collect()
 }
@@ -2515,6 +2540,8 @@ mod tests {
                 profile_manager_answer: None,
                 profile_access_answer: None,
                 profile_change_answer: None,
+                skill_store_answer: None,
+                skill_remove_answer: None,
             },
         });
         assert!(!outcome.ok);
@@ -2543,6 +2570,28 @@ mod tests {
         assert_eq!(
             super::profile_answer_args([&allow, &None, &deny]),
             " --profile-manager-answer allow --profile-change-answer deny"
+        );
+    }
+
+    #[test]
+    // DEV-F-54 (part): the two skill answer flags parse and remain distinct in reruns.
+    fn s580_skill_answer_flags_are_forwarded_independently() {
+        let cli = Cli::try_parse_from([
+            "watane-dev",
+            "serve",
+            "--skill-store-answer",
+            "allow",
+            "--skill-remove-answer",
+            "deny",
+        ])
+        .unwrap();
+        let rerun = fallback_rerun(&cli, None);
+        assert!(
+            rerun.contains(" --skill-store-answer allow --skill-remove-answer deny"),
+            "{rerun}"
+        );
+        assert!(
+            Cli::try_parse_from(["watane-dev", "serve", "--skill-store-answer", "maybe"]).is_err()
         );
     }
     #[test]
@@ -2871,6 +2920,8 @@ mod tests {
                     profile_manager_answer: None,
                     profile_access_answer: None,
                     profile_change_answer: None,
+                    skill_store_answer: None,
+                    skill_remove_answer: None,
                 },
                 format!("watane-dev serve --json --dir {d}"),
             ),
