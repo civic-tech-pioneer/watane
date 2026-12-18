@@ -763,4 +763,103 @@ mod tests {
             host.finish_access_v2(id);
         }
     }
+
+    #[test]
+    // F-AGENT-10: the app sees the local skill name and store summary before it answers each question.
+    fn f_agent_10_app_answers_skill_store_and_remove_questions() {
+        struct SkillApp(std::sync::mpsc::Sender<ConsentRequest>);
+        impl crate::Confirm for SkillApp {
+            fn install(
+                &self,
+                request: crate::InstallRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::Answer> + Send>>
+            {
+                Box::pin(async move {
+                    crate::Answer::Approve {
+                        digest: request.digest,
+                        withhold: vec![],
+                    }
+                })
+            }
+
+            fn consent(
+                &self,
+                request: ConsentRequest,
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>>
+            {
+                let answer = match &request.consent {
+                    Consent::SkillChange {
+                        summary: Some(_), ..
+                    } => ConsentAnswer::Granted,
+                    Consent::SkillChange { summary: None, .. } => ConsentAnswer::Refused,
+                    _ => panic!("unexpected app question"),
+                };
+                self.0.send(request).unwrap();
+                Box::pin(async move { answer })
+            }
+        }
+
+        let home = tempfile::tempdir().unwrap();
+        let (sent, asked) = std::sync::mpsc::channel();
+        let host = Host::open(
+            home.path(),
+            crate::Mode::Home {
+                app: Some(Arc::new(SkillApp(sent))),
+            },
+            crate::Limits::default(),
+        )
+        .unwrap();
+        let local = crate::LocalName::parse("agent").unwrap();
+        let connection = host.hub.open_conn(&local);
+        let owner = ModRef {
+            local: local.clone(),
+            identity: "local/agent".into(),
+        };
+        for (id, question, expected_consent, expected_answer) in [
+            (
+                "store",
+                Question::SkillStore {
+                    name: "research".into(),
+                    summary: "Find reliable sources".into(),
+                },
+                Consent::SkillChange {
+                    name: "research".into(),
+                    summary: Some("Find reliable sources".into()),
+                },
+                json!({"type":"granted"}),
+            ),
+            (
+                "remove",
+                Question::SkillRemove {
+                    name: "research".into(),
+                },
+                Consent::SkillChange {
+                    name: "research".into(),
+                    summary: None,
+                },
+                json!({"type":"consent-refused","what":"skill-remove:research"}),
+            ),
+        ] {
+            host.access_start_v2(
+                id.into(),
+                owner.clone(),
+                None,
+                connection.id().into(),
+                question,
+                true,
+            );
+            let mut events = host.take_access_v2(id).unwrap();
+            let request = asked.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(request.origin, local);
+            assert_eq!(request.via, local);
+            assert_eq!(request.consent, expected_consent);
+            assert_eq!(request.profile, None);
+            assert!(request.functions.is_empty());
+            let pending: Value = serde_json::from_slice(&events.blocking_recv().unwrap()).unwrap();
+            assert_eq!(pending["type"], "consent-pending");
+            let answer: Value = serde_json::from_slice(&events.blocking_recv().unwrap()).unwrap();
+            assert_eq!(answer, expected_answer);
+            host.finish_access_v2(id);
+        }
+    }
 }
