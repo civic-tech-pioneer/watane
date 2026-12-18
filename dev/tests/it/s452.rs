@@ -17,6 +17,12 @@ fn copy_folder(from: &Path, to: &Path) {
             fs::copy(entry.path(), destination).unwrap();
         }
     }
+    // The host fixture is kept on its original 0.2.0 WIT for package-hash
+    // oracles. A maker working with a current template refreshes this copy.
+    let host_wit = to.join("wit/deps/watane-host/host.wit");
+    if host_wit.exists() {
+        fs::write(host_wit, watane_host::ASYNC_HOST_WIT).unwrap();
+    }
 }
 
 fn run(dir: &Path, contract: Value) -> (i32, Value) {
