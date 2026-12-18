@@ -222,8 +222,14 @@ mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
-connection (8.4). The async store's hostcall fuel budget is the largest of the
-inbound-pair, state-value and picked-folder operation byte limits times
+connection (8.4). Each `toolset.call` enters the tool mod as a separate invoke
+with its own `call_write_bytes` and outbox allowance and its own state
+transaction (6.6, 7). The caller mod does not spend those allowances. Two
+calls to the same tool mod get separate invoke allowances, while they still
+share that mod's instance memory, handles and stored-state quota. There is no
+guest fuel or wall-time allowance per call (6.3). The async store's hostcall
+fuel budget is the largest of the inbound-pair, state-value and picked-folder
+operation byte limits times
 `size_of::<Val>()`, plus 1 MiB. A nested value whose lifted copy exceeds that
 budget traps the caller's instance before the inbound check instead of returning
 `limit`/`inbound` (about 16 MiB plus 21 KiB for a byte list at default limits,

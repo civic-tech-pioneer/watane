@@ -3,6 +3,9 @@ interface api {
   grow: async func(mib: u32) -> u32;
   say: async func() -> u32;
   put-n: async func(n: u32) -> u32;
+  put-twice: async func(n: u32) -> string;
+  first-size: async func() -> u32;
+  n-size: async func() -> u32;
   quick: async func() -> u32;
 }
 world async-limits { import watane:host/state@0.2.0; export api; }

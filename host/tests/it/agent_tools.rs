@@ -181,6 +181,97 @@ async fn s574_v2_toolset_requires_configuration_and_consent() {
     assert_eq!(app.asked.lock().unwrap().len(), 1);
 }
 
+// AGT-F-26 (part), HOST-F-7 (part): host/runtime/TECHNICAL.md 6.2 and
+// host/agent/TECHNICAL.md 19.5. Each toolset call gets its own state-write
+// allowance; memory and handles remain shared by the tool mod's instance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac1_ac2_s578_tool_calls_have_separate_write_allowances() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Arc::new(App::default());
+    let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
+    let host = Host::open(
+        dir.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits {
+            call_write_bytes: 20,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["toolbox", "async-limits"]
+                .iter()
+                .map(|name| watane_host::Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, watane_host::Requester::App)
+        .await
+        .unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("budget").unwrap(),
+        vec!["async-limits:api".into()],
+    )
+    .unwrap();
+
+    let caller = Arc::clone(&host);
+    let pending = tokio::spawn(async move {
+        caller
+            .call_async(
+                Caller::Page,
+                local("toolbox"),
+                "api.probe".into(),
+                json!({"toolsets": ["budget"]}),
+            )
+            .await
+    });
+    wait_questions(&app, 1).await;
+    app.held.lock().unwrap()[0]
+        .take()
+        .unwrap()
+        .send(ConsentAnswer::Granted)
+        .unwrap();
+    pending.await.unwrap().unwrap();
+
+    let invoke = |key: &str, tool: &str, args: Value| {
+        let host = Arc::clone(&host);
+        let key = key.to_owned();
+        let tool = tool.to_owned();
+        async move {
+            tokio::time::timeout(
+                Duration::from_secs(8),
+                host.call_async(
+                    Caller::Page,
+                    local("toolbox"),
+                    "api.call".into(),
+                    json!({"toolsets": ["budget"], "key": key, "tool": tool, "args": args.to_string()}),
+                ),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+        }
+    };
+
+    // The first put (key + 8 bytes) fits 20 bytes; the second in this same
+    // invocation exceeds it, fails the tool call and rolls back both writes.
+    let exhausted = invoke("first", "async-limits_api_put-twice", json!({"n": 8})).await;
+    assert_eq!(
+        exhausted,
+        json!("call:Err(ToolsError::Refused(Code::LimitStateSize))")
+    );
+    let first = invoke("first-size", "async-limits_api_first-size", json!({})).await;
+    assert_eq!(first, json!("call:Ok(\"0\")"));
+
+    // A second call of the same mod may spend a fresh 20-byte allowance.
+    let second = invoke("second", "async-limits_api_put-n", json!({"n": 16})).await;
+    assert_eq!(second, json!("call:Ok(\"0\")"));
+    let stored = invoke("stored", "async-limits_api_n-size", json!({})).await;
+    assert_eq!(stored, json!("call:Ok(\"16\")"));
+    assert_eq!(app.asked.lock().unwrap().len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s574_borrowed_toolset_open_reaches_guest_without_consent() {
     let dir = tempfile::tempdir().unwrap();
