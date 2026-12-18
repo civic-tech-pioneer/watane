@@ -26,6 +26,14 @@ Sketched 2026-12-18 (Deputy Scissors). Initiative part: skill-offers / W, agreed
 6. A mod built against the current 0.2.0 host WIT that never asks about skills keeps linking and working; the first task decides how the question grows (a new WIT minor or the unreleased 0.2.0) and says why in host/agent TECHNICAL.
 - Touches: `host/wit/` (agent-access `question`), `host/src/agent/` access path (not `streams.rs`, which S579 edits), `host/agent/` FUNCTIONAL and TECHNICAL 19.7, `app/agents/` FUNCTIONAL and TECHNICAL 19.2, `app/ui/consent.js` and the app's agent request code, `dev/` fake access answers, `spec/FUNCTIONAL.md` 2.5, tests in `host/tests/it/agent_tools.rs` and `app/tests/it/agent.rs`.
 
+### S581: account requests screen trailers as they screen headers (#828, host TECHNICAL 19.4)
+Sketched 2026-12-18 (Deputy Scissors). Main line: a security promise of host TECHNICAL 19.4 that the code does not keep (found by the S525 adversary). Builder Codex, reviewer Claude; the adversary runs (account credentials, a section 6 boundary).
+1. A mod's account request whose trailers carry `Authorization`, `Cookie` or any `Proxy-*` field is refused exactly as the same field in its headers is; the credential the account adds is never sent beside a mod-supplied one (19.4).
+2. A request with ordinary trailers, or none, behaves as before.
+3. 19.4 says trailers in words a test cites, and that test names it.
+- Touches: `host/src/runtime/v2_accounts.rs`, a new `host/tests/it/` file (or the existing accounts test file), `host/` TECHNICAL 19.4 if its words need it. Not `host/src/agent/` or `host/wit/`, which S580 edits.
+- Fixes #828.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
