@@ -16,6 +16,15 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S585: upkeep: the provider trap stall and the host flakes (#879, #645, #730, #840 and the host flaky issues)
+Sketched 2026-12-18 (Deputy Paper). Upkeep (the watane main line has no ready item: collective-stack ST5 and ST7b wait on the human's demos, P24c on the ST7b demo; the trace on bc2ccb1e is clean but for #883). Guards first: flakes make every slice's CI pay retries. Builder Codex, reviewer Claude; the adversary runs on outcome 1 (a provider trap and the caller's inbound allowance are the Sandbox boundary, spec/TECHNICAL.md 6).
+1. A provider that traps releases its caller's inbound allowance and resolves the caller's pending import with an error at once; the caller can call again and is not stalled; `s450_precommit_trap_retries_then_fails_recovery` passes under CPU load (#879, #645, #730, #840). host/runtime TECHNICAL 6.7's Known limit for it goes.
+2. Each flaky test of the host crate passes 200 runs in a row under load after a fix at its root cause, with the cause named on its issue: #866, #878, #877, #804, #791, #767, #727, #721, #846. A flake whose cause lies outside watane, or that does not reproduce, gets its evidence on the issue and stays open (Refs, not Fixes).
+3. A test that checks the skill store and removal question names F-AGENT-10 (#883).
+- Touches: `host/src/runtime/`, `host/tests/it/` (the flaky tests' files), `host/runtime/TECHNICAL.md` 6.7, `host/src/agent/` tests for #883; `dev/` only for a shared test helper.
+- Leaves out: the dev, app and dist flakes (#741, #739, #585, #583, #552, #524, #427): the next watane upkeep slice. No test is marked ignored or retried to make it pass.
+- Fixes #879, #645, #730, #840, #883, and each flaky issue whose root cause it fixes.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -130,6 +139,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Paper) S585 sketched without its own spec-check: an upkeep slice; it changes one Known limit (host/runtime TECHNICAL 6.7) and no requirement. Undo: cheap.
 - 2026-12-18 (Deputy Rock) S584 r1 F1.1: kept the Sandbox promise (spec 6) rather than accept a trap stall as Not protected; the pre-existing leak is bug #879, not fixed in S584. Undo: a spec change accepting the limit, the human's call.
 - 2026-12-18 (Deputy Rock) S583 r1: accepted AR1.1 (every outside caller in a question's judges can relay under the judge roles Alice enables; attitudes cannot verify the upstream caller, already Not protected there) and AR1.2 (Jev stops judging until Alice enables both roles, documented). Undo: a follow-up slice.
 - 2026-12-18 (Deputy Scissors) S584 sketched as watane upkeep without a spec-check. Undo: cheap.
