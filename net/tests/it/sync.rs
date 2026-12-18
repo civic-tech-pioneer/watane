@@ -258,14 +258,22 @@ fn ac2_a_hint_for_a_seq_nobody_reaches_pulls_what_there_is_and_asks_again() {
         .net
         .told(&chan(x), 50, &watane_log::EntryId::from_bytes([7u8; 32]));
     assert!(wait_for(1, || server.holdings.raws(&chan(x)).len() == 2));
-    // from here on only `heads` calls: one every 250 ms
+    // From here on only `heads` calls, each 250 ms after the last try ended
+    // (5.7). Three more take at least 500 ms, however loaded the runner is.
     let before = laptop.holdings.calls();
-    std::thread::sleep(Duration::from_millis(1000));
+    let start = std::time::Instant::now();
+    assert!(
+        wait_for(5, || laptop.holdings.calls() - before >= 3),
+        "{} heads calls in 5 s",
+        laptop.holdings.calls() - before
+    );
     let asked = laptop.holdings.calls() - before;
-    // The full 20-retry cadence is checked with a controlled clock in the
-    // sync unit test. Here one later ask proves the live hint stays active;
-    // a loaded runner need not schedule three within one wall-clock second.
-    assert!((1..=25).contains(&asked), "{asked} heads calls");
+    assert!(
+        start.elapsed() >= Duration::from_millis(500),
+        "3 asks in {:?}",
+        start.elapsed()
+    );
+    assert!(asked <= 25, "{asked} heads calls");
     assert_eq!(server.holdings.ingests.lock().unwrap().len(), ingests + 1);
     assert_eq!(server.holdings.raws(&chan(x)), raws(&entries));
 }

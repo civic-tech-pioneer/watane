@@ -145,8 +145,10 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
         let path = dir.path().join("net/book.json");
         let mut book: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        for addrs in book["addrs"].as_object_mut().unwrap().values_mut() {
-            *addrs = serde_json::json!([dead_addr]);
+        let addrs = book["addrs"].as_object_mut().unwrap();
+        assert!(!addrs.is_empty(), "saved peer addresses missing: {path:?}");
+        for peer_addrs in addrs.values_mut() {
+            *peer_addrs = serde_json::json!([dead_addr]);
         }
         std::fs::write(path, serde_json::to_vec(&book).unwrap()).unwrap();
     }
