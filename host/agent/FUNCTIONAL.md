@@ -38,7 +38,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
   > For a 0.2.0 mod: `consent-pending {what}` is sent once on the `progress` stream of a start, `accounts.send` or `agent-tools.open`, and a withdrawn consent ends the dependent work and closes the dependent resources (`session`, `toolset`) through the fences.
 - **HOST-F-75** A toolset consent must cover only the functions its words named; a function the toolset gains later, a function of a mod that has since gained `Manage`, and a function of a different mod installed under a removed mod's local name must reach no agent until the participant consents again. Traces: F-AGENT-1, F-AGENT-4, F-AGENT-7.
 - **HOST-F-79** Only a `mods:agent` mod must call `agent-access.ask`; its answer is a component stream of byte lists, and a `manage` lease must end when that stream ends or is dropped. Traces: F-AGENT-4.
-- **HOST-F-80** A direct question from an agent's own page may ask to store or remove a skill. The host checks the name and summary bounds, asks the participant through the app, and sends a distinct skill refusal on denial. Traces: F-AGENT-10.
+- **HOST-F-86** A direct question from an agent's own page may ask to store or remove a skill. The host checks the name and summary bounds, asks the participant through the app, and sends a distinct skill refusal on denial. Traces: F-AGENT-10.
 
 ### 2.4 HTTPS and accounts (serves V5)
 

@@ -18,7 +18,7 @@ None beyond those of the index and `spec/FUNCTIONAL.md`.
 - **DEV-F-51** dev must provide a scripted server for tests, as a Rust API and as a program that other subsystems start, that plays an OpenAI Responses endpoint from a script (text, usage limits, retryable errors, tool calls, models), checks and records every request, and also serves a judge origin that counts every request it receives and answers a scripted `noul` score per question in TypeSafe System One's shape, is down, slow or unreadable, or answers a redirect. It must listen on the loopback only. Traces: F-MAKE-3, F-AGENT-6, F-AGENT-9.
 - **DEV-F-52** When the maker runs `serve`, dev must offer the fake `claude` to the preview in place of the real Claude Code grants and the participant's accounts, with the maker's script or a default one, and must warn, in `serve` and in `doctor`, when the fake is missing. Traces: F-MAKE-4, W5.
 - **DEV-F-53** When the maker previews an OpenAI-backed mod, dev must offer a scripted stream using the maker's script or a built-in reply. If automatic setup is unavailable, dev must warn and serve the ordinary preview. A supplied script requires a working scripted preview and must be valid before the build starts. Traces: F-MAKE-4, W5.
-- **DEV-F-54** A preview may answer skill store and skill remove questions independently with explicit `allow` or `deny` flags. Without a flag it refuses that question. Traces: F-AGENT-10.
+- **DEV-F-63** A preview may answer skill store and skill remove questions independently with explicit `allow` or `deny` flags. Without a flag it refuses that question. Traces: F-AGENT-10.
 
 ## Offer
 

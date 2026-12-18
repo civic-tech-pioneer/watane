@@ -10,7 +10,7 @@ use watane_host::{
     Caller, Confirm, Consent, ConsentAnswer, ConsentRequest, Host, Limits, Mode, ToolsetName,
 };
 
-// HOST-F-80: the current WIT skill cases travel through a bound page question and its direct answer stream.
+// HOST-F-86: the current WIT skill cases travel through a bound page question and its direct answer stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s580_skill_store_and_remove_page_questions() {
     use crate::streams::{Channel, serve_s580_skill};
