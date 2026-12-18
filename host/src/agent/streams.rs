@@ -1,11 +1,6 @@
 //! H1: page connections, and the host-stream table that only tests open since 0.1.0 left:
 //! byte budgets, the lag clock, the deferral backstop and ends (TECHNICAL 19.2, 8.4, 9.3).
 
-#![cfg_attr(
-    not(feature = "test-streams"),
-    allow(dead_code, reason = "the test streams of 19.9 use them")
-)]
-
 use super::ModRef;
 use crate::{Host, LocalName};
 use serde_json::{Value, json};
@@ -122,6 +117,7 @@ struct Conn {
 #[derive(Debug)]
 struct ClockShared {
     now: Mutex<Instant>,
+    #[cfg(feature = "test-streams")]
     hub: Mutex<Option<Weak<Hub>>>,
 }
 /// The clock of the lag clock and the deferral backstop (19.2). Real unless a test replaces it.
@@ -137,13 +133,16 @@ impl Clock {
     }
 }
 /// A clock that tests move (19.9).
+#[cfg(feature = "test-streams")]
 #[derive(Clone, Debug)]
 pub struct TestClock(Arc<ClockShared>);
+#[cfg(feature = "test-streams")]
 impl Default for TestClock {
     fn default() -> Self {
         Self::new()
     }
 }
+#[cfg(feature = "test-streams")]
 impl TestClock {
     pub fn new() -> Self {
         Self(Arc::new(ClockShared {
@@ -248,12 +247,10 @@ impl Hub {
             }
             inner.check_clocks();
             if inner.scan_owed {
-                drop(inner);
-                if let Some(host) = weak.upgrade() {
-                    host.chain_ended();
-                }
-                inner = self.lock();
-                continue;
+                // A busy chain log still owns its pending bytes. Retry the
+                // snapshot instead of treating it as an ended chain: the
+                // latter would wake the producer before the log is released.
+                inner.scan_ready();
             }
             inner = self
                 .cv
@@ -549,6 +546,7 @@ impl Hub {
 
     // ---- test streams (19.9) -----------------------------------------------------------
 
+    #[cfg(feature = "test-streams")]
     pub fn set_clock(self: &Arc<Self>, clock: &TestClock) {
         *clock
             .0
@@ -761,6 +759,7 @@ impl Inner {
     /// current pending bytes of the chains in flight (19.2, In flight).
     fn scan_ready(&mut self) {
         if self.waiting.is_empty() {
+            self.scan_owed = false;
             return;
         }
         // The hub lock is held, so the chains gate is only tried: a gate that is busy wakes no
@@ -1138,14 +1137,18 @@ mod tests {
             hub.host_close_keeping(&ask, b"close", 1000).unwrap();
             assert!(hub.lock().streams[&other].needs_ready.is_some());
             drop(log);
-            let released = Instant::now();
-            while hub.lock().streams[&other].needs_ready.is_some() {
-                assert!(
-                    released.elapsed() < Duration::from_millis(200),
-                    "no wake after the release (log only: {log_only})"
-                );
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            // The worker signals the condition variable after its scan. Wait for
+            // that state change instead of racing its 50 ms poll on a loaded runner.
+            let (inner, result) = hub
+                .cv
+                .wait_timeout_while(hub.lock(), Duration::from_secs(5), |inner| {
+                    inner.streams[&other].needs_ready.is_some()
+                })
+                .unwrap();
+            assert!(
+                !result.timed_out() && inner.streams[&other].needs_ready.is_none(),
+                "no wake after the release (log only: {log_only})"
+            );
             drop(chain);
         }
     }
