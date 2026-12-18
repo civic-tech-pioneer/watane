@@ -322,6 +322,11 @@ The toolset exposes `describe` and an async `call` that returns a result directl
 
 At most 32 calls may be in flight on one toolset resource; another is `refused(limit-tool-calls)`. An agent tool runs with the toolset's origin-client authority and the caller identity `agent:h<30 hex>`; the borrowed-authority fence above prevents it from starting work that outlives that call. A withdrawn consent or the end of either owning mod closes the resource and stops dependent work.
 
+Each `toolset.call` is a separate invoke of the tool mod (6.2), with that
+invoke's state-write and outbox limits and transaction. The toolset caller
+does not spend those limits. The tool mod's calls share its instance memory,
+handles and stored-state quota; 6.3 sets no guest fuel or wall-time limit.
+
 **Limits** (host-internal, cheap to undo). At most 32 live toolsets per (origin client, opening mod); an `open` past it fails `not-granted` (no new WIT case). At most one consent question waits per (origin client, toolset): a later `open` that needs the same toolset waits on that answer instead of asking again, so a looping mod can neither spawn questions nor waiting threads without bound.
 
 **Known limit** (accepted by the product owner). A normal update of the tool's mod that lands after a `toolset.call` looked the tool up and before the call resolves the export can make that call fail with a generic refusal (`refused(no-mod)`, `refused(no-function)`, or `refused(bad-request)` for arguments that no longer decode) before the host's authority check at the call decides (above): the tool still does not run, but the caller gets that refusal instead of `unknown-tool`.
