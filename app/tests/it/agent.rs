@@ -1012,7 +1012,7 @@ fn s58_consent_words_of_every_agent_question_app_f_82() {
 
 #[test]
 #[ignore = "slow: the real consent window renders an untrusted skill summary"]
-// APP-F-88: skill store and remove words and plain-text summary in the consent view.
+// APP-F-94: skill store and remove words and plain-text summary in the consent view.
 fn s580_skill_consent_words_and_plain_summary() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();

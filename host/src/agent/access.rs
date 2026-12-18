@@ -661,7 +661,7 @@ mod tests {
     }
 
     #[test]
-    // HOST-F-80 (part): distinct skill refusal keys, ephemeral consents and byte bound; the page gate is covered by the existing agent-access integration tests.
+    // HOST-F-86 (part): distinct skill refusal keys, ephemeral consents and byte bound; the page gate is covered by the existing agent-access integration tests.
     fn s580_skill_questions_have_distinct_refusal_keys_and_are_ephemeral() {
         let store = Question::SkillStore {
             name: "research".into(),
@@ -713,7 +713,7 @@ mod tests {
     }
 
     #[test]
-    // HOST-F-80 (part): both skill preview answers use the existing direct stream.
+    // HOST-F-86 (part): both skill preview answers use the existing direct stream.
     fn s580_preview_fakes_answer_both_skill_questions() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();

@@ -2574,7 +2574,7 @@ mod tests {
     }
 
     #[test]
-    // DEV-F-54 (part): the two skill answer flags parse and remain distinct in reruns.
+    // DEV-F-63 (part): the two skill answer flags parse and remain distinct in reruns.
     fn s580_skill_answer_flags_are_forwarded_independently() {
         let cli = Cli::try_parse_from([
             "watane-dev",
@@ -2590,9 +2590,7 @@ mod tests {
             rerun.contains(" --skill-store-answer allow --skill-remove-answer deny"),
             "{rerun}"
         );
-        assert!(
-            Cli::try_parse_from(["watane-dev", "serve", "--skill-store-answer", "maybe"]).is_err()
-        );
+        Cli::try_parse_from(["watane-dev", "serve", "--skill-store-answer", "maybe"]).unwrap_err();
     }
     #[test]
     fn s198_a_refusal_with_no_follow_up_takes_the_first_fix_as_next() {

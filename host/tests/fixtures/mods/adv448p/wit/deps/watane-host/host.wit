@@ -202,6 +202,7 @@ interface agent-access {
   use refusal.{code};
   variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
   variant question { manage, allow(tuple<string, string, string>),
-                     store(tuple<string, string>), remove(string) }
+                     store(tuple<string, string>), remove(string),
+                     skill-store(tuple<string, string>), skill-remove(string) }
   ask: async func(q: question) -> result<stream<list<u8>>, access-error>;
 }

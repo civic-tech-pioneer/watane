@@ -1448,7 +1448,11 @@ mod tests {
         )
         .unwrap();
         fs::write(preview.join("ready.json"), json!({"watane":1,"mode":"preview","home":home,"port":port,"api":"untrusted","mcp":null,"token":null,"mods":[]}).to_string()).unwrap();
-        fs::write(preview.join("profile-answers.json"), "[null,null,null]").unwrap();
+        fs::write(
+            preview.join("profile-answers.json"),
+            "[null,null,null,null,null]",
+        )
+        .unwrap();
         let expected = json!({"folders":[root.join("a"),root.join("b"),root.join("c")]});
         let server = std::thread::spawn(move || {
             for request in 0..3 {
@@ -1669,7 +1673,7 @@ mod tests {
     }
 
     #[test]
-    // DEV-F-54 (part): both skill answers reach the preview host as independent flags.
+    // DEV-F-63 (part): both skill answers reach the preview host as independent flags.
     fn ac7_spawn_arguments_with_and_without_the_fake() {
         let home = Path::new("/p/home");
         assert_eq!(

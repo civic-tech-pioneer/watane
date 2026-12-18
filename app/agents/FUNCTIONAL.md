@@ -20,7 +20,7 @@ None beyond those of the index and `spec/FUNCTIONAL.md`.
 - **APP-F-85** The participant must be able to choose the `claude` program in Settings. The app must refuse a program older than the minimum version, with the version found and the version needed, and keep none until a good one is chosen. Traces: F-AGENT-5.
 - **APP-F-86** On the page that the manager shows for a checked provider, the participant must be able to enter a key and the origin of the provider's judge, see that a key is kept and for which origin (never the key), and remove it. The origin must show next to the key before it is saved and must never be filled in from the provider. A kept key remains visible by its origin and removable after the participant withdraws a grant needed to use it. Removing the key, or removing the provider, must delete it. Traces: F-AGENT-9.
 - **APP-F-87** No mod must be able to read a sign-in, a key or the `claude` path: they stay in the app and reach the host in process only. Traces: F-AGENT-5, F-AGENT-9, F-RUN-4.
-- **APP-F-88** The consent view must name a skill when an agent asks to store or remove it, show its local name, and show the agent's complete summary as untrusted plain text for storage. Traces: F-AGENT-10.
+- **APP-F-94** The consent view must name a skill when an agent asks to store or remove it, show its local name, and show the agent's complete summary as untrusted plain text for storage. Traces: F-AGENT-10.
 
 ## Offer
 
