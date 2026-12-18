@@ -97,7 +97,7 @@ Rules:
   and the shared root `target/`.
   A dependency on a sibling is a path dependency
   (`{ path = "../pkg" }`).
-  One version of Wasmtime and of each wasm-tools crate is in the build: wasmtime `=51.0.1` with
+  One version of Wasmtime and of each wasm-tools crate is in the build: wasmtime `=51.0.2` with
   the features `component-model-async` and `task-group-hook`, and `wasi:http@0.3` through
   wasmtime-wasi's `p3` module, which is experimental: watane follows wasmtime's advisories and
   moves to each release that fixes one (`spec/design/S434.md` 7, H1 answer (a);
@@ -341,7 +341,7 @@ the errors are in `host/TECHNICAL.md` 19.
   workflow mod links, keeps its journal in that mod's own state and resumes through its timers.
   Every durable workflow offers the shared interface `watane:workflow@0.1.0`
   (`spec/design/S434.md` 4).
-- Cancellation is cooperative: the host cannot stop one guest task (wasmtime 51.0.1 stops a task
+- Cancellation is cooperative: the host cannot stop one guest task (wasmtime 51.0.2 stops a task
   only by dropping the whole store; `spec/design/A1.md`, cancellation row). When a caller's call
   ends, the host closes each stream end it returned to that caller, so the callee's next
   write fails, and sets the call's cancellation signal (`caller.cancelled()`,

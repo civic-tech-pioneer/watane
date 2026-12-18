@@ -106,8 +106,8 @@ toml = "1"
 semver = "1"
 blake3 = "1.8"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "threads", "wat"] }
-wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
+wasmtime = { version = "=51.0.2", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "threads", "wat"] }
+wasmtime-wasi = { version = "=51.0.2", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 base64 = { version = "0.22", optional = true }
@@ -168,7 +168,7 @@ Version notes:
   (`component::Linker::define_unknown_imports_as_traps`,
   `wasmtime_wasi::p2::add_to_linker_async`, `p2::pipe::MemoryOutputPipe`,
   `WasiCtx::builder`, `Store::epoch_deadline_trap`, `StoreLimitsBuilder`)
-  exist in 51.0.1; the unit runner enables component-model async so it can
+  exist in 51.0.2; the unit runner enables component-model async so it can
   load tests generated from a 0.2.0 async world.
 - `ureq` without default features has no TLS. dev's own client speaks only
   to loopback over plain HTTP and needs none; the https tests of the fakes
