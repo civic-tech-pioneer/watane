@@ -221,7 +221,9 @@ A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage 
    `.watane-dev.json`, depth first) without running a pipeline yet: a provider with no
    known folder or no `mod.toml` is `mod.provider_missing`, a cycle
    `mod.dependency_cycle`, and the command stops before any request (DEV-F-54). The
-   publish order of 9.7.1 starts from this walk.
+   publish order of 9.7.1 starts from this walk. Check the local provider copy
+   versions of 9.7.1 step 2 before contacting the app, so a busy app cannot
+   hide a folder error with `host.no_answer`.
 2. Resolve the home and check app status through the same path as `install`
    (9.6), before the pipeline. Missing-app `next` repeats `publish` with
    the canonical mod folder, home and any explicit `--wait` (shell quoted).
@@ -289,9 +291,9 @@ publish order instead of the single package of step 5.
    is sent. A provider folder whose slug and version (from its `wit/world.wit`) the
    own channel already lists in `/api/releases` is **reused**: it is not sent, and
    its release is `<own key>/<slug>@<version>`. Every other folder is **sent**. Step 2b
-   still applies to `dir` alone: a released `dir` is `publish.version_exists` and
-   nothing is sent.
-   Before anything is sent, for each user of a local provider in the order, the
+   still applies to `dir` alone after the local copy check: a released `dir` is
+   `publish.version_exists` and nothing is sent.
+   Before the app status request, for each user of a local provider in the order, the
    version of `wit/deps/<slug>/` (its parsed `package` declaration,
    `watane_pkg::provider_copy_version`, pkg 4.8; never a text line) must equal the version in the provider folder's
    `wit/world.wit`; else `publish.provider_version`, exit 1, message `<user slug>

@@ -244,11 +244,14 @@ fn regress_s402_provider_version_fix_runs_in_a_chain() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let home = home.path().canonicalize().unwrap();
-    let _host = start(&home);
+    let host = start(&home);
     let [a, b, c] = three(root.path(), &home);
     for (dir, slug) in [(&a, "a"), (&b, "b"), (&c, "c")] {
         bump(dir, slug);
     }
+    // Both version errors are local. A busy or unavailable home must not
+    // replace their actionable fixes with host.no_answer.
+    drop(host);
     // The maker's agent follows publish's first fix for b, as the add result says.
     let (code, value) = publish(&c, &home);
     assert_eq!(code, 1, "{value}");

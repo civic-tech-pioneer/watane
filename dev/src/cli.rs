@@ -1957,10 +1957,10 @@ fn publish(
         };
         // The local providers to publish first, deepest first, then `dir` (TECHNICAL 9.7 step 1).
         let has_local = providers.iter().any(|(_, publisher)| publisher.is_none());
+        let given_home = home.as_ref().map_or_else(String::new, |h| {
+            home_arg(true, &resolved_path(h).unwrap_or_else(|_| h.clone()))
+        });
         let order: Vec<PathBuf> = if has_local {
-            let given_home = home.as_ref().map_or_else(String::new, |h| {
-                home_arg(true, &resolved_path(h).unwrap_or_else(|_| h.clone()))
-            });
             deps::local_order(dir)
                 .map_err(|e| vec![provider_missing_in_rerun(e, &rerun_for(&given_home, wait))])?
                 .into_iter()
@@ -1969,6 +1969,11 @@ fn publish(
         } else {
             Vec::new()
         };
+        // A stale local provider copy is a folder error. Report it before a
+        // status request can hide it when the app is busy or unavailable.
+        for user in &order {
+            provider_versions(user, &rerun_for(&given_home, wait)).map_err(|e| vec![e])?;
+        }
         let (home, client) = app_client(&mut outcome, home, &rerun_for, wait)?;
         let rerun = rerun_for(&home_arg(home_given, &home), wait);
         let retry_next = |code| match code {
@@ -2069,9 +2074,6 @@ fn publish(
             None
         };
         let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-        for user in &order {
-            provider_versions(user, &rerun).map_err(|e| vec![e])?;
-        }
         let mut tested = if has_local {
             test_local(&canonical)
         } else {
