@@ -113,52 +113,54 @@ pub enum Command {
         action: DepsAction,
     },
     /// Test the mod and serve it in a preview
-    Serve {
-        #[arg(long, help = "Stops the preview and deletes its data")]
-        stop: bool,
-        #[arg(
-            long,
-            conflicts_with = "stop",
-            help = "Script for the preview's OpenAI responses"
-        )]
-        script: Option<PathBuf>,
-        #[arg(
-            long,
-            conflicts_with = "stop",
-            help = "JSON fixture for followed channel keys"
-        )]
-        followed_keys_fixture: Option<PathBuf>,
-        #[arg(
-            long,
-            conflicts_with = "stop",
-            help = "JSON fixture for followed public files"
-        )]
-        followed_read_fixture: Option<PathBuf>,
-        #[arg(
-            long,
-            conflicts_with = "stop",
-            help = "JSON object of preview environment variables; without a file, the preview has no variables"
-        )]
-        env_fixture: Option<PathBuf>,
-        #[arg(
-            long,
-            conflicts_with = "stop",
-            help = "JSON preview fixture mapping providers to named callers and approved scopes"
-        )]
-        caller_scope_fixture: Option<PathBuf>,
-        #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
-        profile_manager_answer: Option<String>,
-        #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
-        profile_access_answer: Option<String>,
-        #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile change consent in a preview")]
-        profile_change_answer: Option<String>,
-        #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill store consent in a preview")]
-        skill_store_answer: Option<String>,
-        #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill remove consent in a preview")]
-        skill_remove_answer: Option<String>,
-        #[arg(long, help = "Home of the running watane app")]
-        home: Option<PathBuf>,
-    },
+    Serve(Box<ServeArgs>),
+}
+#[derive(clap::Args, Debug)]
+pub struct ServeArgs {
+    #[arg(long, help = "Stops the preview and deletes its data")]
+    stop: bool,
+    #[arg(
+        long,
+        conflicts_with = "stop",
+        help = "Script for the preview's OpenAI responses"
+    )]
+    script: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "stop",
+        help = "JSON fixture for followed channel keys"
+    )]
+    followed_keys_fixture: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "stop",
+        help = "JSON fixture for followed public files"
+    )]
+    followed_read_fixture: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "stop",
+        help = "JSON object of preview environment variables; without a file, the preview has no variables"
+    )]
+    env_fixture: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "stop",
+        help = "JSON preview fixture mapping providers to named callers and approved scopes"
+    )]
+    caller_scope_fixture: Option<PathBuf>,
+    #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
+    profile_manager_answer: Option<String>,
+    #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
+    profile_access_answer: Option<String>,
+    #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile change consent in a preview")]
+    profile_change_answer: Option<String>,
+    #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill store consent in a preview")]
+    skill_store_answer: Option<String>,
+    #[arg(long, value_parser = ["allow", "deny"], help = "Fake skill remove consent in a preview")]
+    skill_remove_answer: Option<String>,
+    #[arg(long, help = "Home of the running watane app")]
+    home: Option<PathBuf>,
 }
 #[derive(Subcommand, Debug)]
 pub enum DepsAction {
@@ -218,7 +220,7 @@ fn managed_stage(
 ) -> Result<Option<(PathBuf, Option<crate::pins::Staged>)>, Problem> {
     match command {
         Command::Check | Command::Test { .. } | Command::Install { .. } => {}
-        Command::Serve { stop: false, .. } => {}
+        Command::Serve(args) if !args.stop => {}
         Command::Publish { push, .. } => {
             if *push && dir.join("watane.lock").is_file() {
                 return Err(Problem::new(
@@ -231,7 +233,7 @@ fn managed_stage(
                 )));
             }
         }
-        Command::Serve { stop: true, .. } => {
+        Command::Serve(_) => {
             // The preview of a managed project is keyed by its stage path.
             if dir.join("mod.toml").is_file() && dir.join("watane.lock").is_file() {
                 let env = Env::from_process()?;
@@ -472,54 +474,57 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
         ),
         Command::Doctor => format!("{DOCTOR_RERUN}{dir}"),
         Command::Test { home } => format!("watane-dev test --json{dir}{}", home_of(home)),
-        Command::Serve {
-            stop,
-            home,
-            script,
-            followed_keys_fixture,
-            followed_read_fixture,
-            env_fixture,
-            caller_scope_fixture,
-            profile_manager_answer,
-            profile_access_answer,
-            profile_change_answer,
-            skill_store_answer,
-            skill_remove_answer,
-        } => format!(
-            "watane-dev serve{} --json{dir}{}{}",
-            if *stop { " --stop" } else { "" },
-            home_of(home),
-            script
-                .as_deref()
-                .map_or_else(String::new, |script| serve_script_arg(cwd, script))
-                + &followed_keys_fixture
+        Command::Serve(options) => {
+            let ServeArgs {
+                stop,
+                home,
+                script,
+                followed_keys_fixture,
+                followed_read_fixture,
+                env_fixture,
+                caller_scope_fixture,
+                profile_manager_answer,
+                profile_access_answer,
+                profile_change_answer,
+                skill_store_answer,
+                skill_remove_answer,
+            } = &**options;
+            format!(
+                "watane-dev serve{} --json{dir}{}{}",
+                if *stop { " --stop" } else { "" },
+                home_of(home),
+                script
                     .as_deref()
-                    .map_or_else(String::new, |file| format!(
-                        " --followed-keys-fixture {}",
-                        path(file)
-                    ))
-                + &followed_read_fixture
-                    .as_deref()
-                    .map_or_else(String::new, |file| format!(
-                        " --followed-read-fixture {}",
-                        path(file)
-                    ))
-                + &env_fixture
-                    .as_deref()
-                    .map_or_else(String::new, |file| format!(" --env-fixture {}", path(file)))
-                + &caller_scope_fixture
-                    .as_deref()
-                    .map_or_else(String::new, |file| format!(
-                        " --caller-scope-fixture {}",
-                        path(file)
-                    ))
-                + &profile_answer_args([
-                    profile_manager_answer,
-                    profile_access_answer,
-                    profile_change_answer
-                ])
-                + &skill_answer_args([skill_store_answer, skill_remove_answer])
-        ),
+                    .map_or_else(String::new, |script| serve_script_arg(cwd, script))
+                    + &followed_keys_fixture
+                        .as_deref()
+                        .map_or_else(String::new, |file| format!(
+                            " --followed-keys-fixture {}",
+                            path(file)
+                        ))
+                    + &followed_read_fixture
+                        .as_deref()
+                        .map_or_else(String::new, |file| format!(
+                            " --followed-read-fixture {}",
+                            path(file)
+                        ))
+                    + &env_fixture
+                        .as_deref()
+                        .map_or_else(String::new, |file| format!(" --env-fixture {}", path(file)))
+                    + &caller_scope_fixture
+                        .as_deref()
+                        .map_or_else(String::new, |file| format!(
+                            " --caller-scope-fixture {}",
+                            path(file)
+                        ))
+                    + &profile_answer_args([
+                        profile_manager_answer,
+                        profile_access_answer,
+                        profile_change_answer
+                    ])
+                    + &skill_answer_args([skill_store_answer, skill_remove_answer])
+            )
+        }
         Command::Add {
             provider,
             release,
@@ -605,7 +610,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         Command::Doctor => "doctor",
         Command::Test { .. } => "test",
         Command::Add { .. } => "add",
-        Command::Serve { .. } => "serve",
+        Command::Serve(_) => "serve",
         Command::Install { .. } => "install",
         Command::Publish { .. } => "publish",
         Command::Release { .. } => "release",
@@ -641,10 +646,10 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     }
     let dir_given = cli.dir.is_some();
     let home_given = match &cli.command {
-        Command::Test { home }
-        | Command::Serve { home, .. }
-        | Command::Install { home, .. }
-        | Command::Publish { home, .. } => home.clone(),
+        Command::Test { home } | Command::Install { home, .. } | Command::Publish { home, .. } => {
+            home.clone()
+        }
+        Command::Serve(args) => args.home.clone(),
         _ => None,
     };
     let dir = cli.dir.unwrap_or_else(|| match &cli.command {
@@ -677,67 +682,28 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     }
     // ` --dir <mod>` and ` --home <home>` for the reruns of test and serve, only as given.
     let mut args = rerun_args(dir_given, &dir, home_given);
-    if let Command::Serve {
-        script: Some(script),
-        ..
-    } = &cli.command
-    {
-        args.push_str(&serve_script_arg(Some(&cwd), script));
-    }
-    if let Command::Serve {
-        followed_keys_fixture: Some(file),
-        ..
-    } = &cli.command
-    {
-        args.push_str(&format!(
-            " --followed-keys-fixture {}",
-            quote(&cwd.join(file))
-        ));
-    }
-    if let Command::Serve {
-        followed_read_fixture: Some(file),
-        ..
-    } = &cli.command
-    {
-        args.push_str(&format!(
-            " --followed-read-fixture {}",
-            quote(&cwd.join(file))
-        ));
-    }
-    if let Command::Serve {
-        env_fixture: Some(file),
-        ..
-    } = &cli.command
-    {
-        args.push_str(&format!(" --env-fixture {}", quote(&cwd.join(file))));
-    }
-    if let Command::Serve {
-        caller_scope_fixture: Some(file),
-        ..
-    } = &cli.command
-    {
-        args.push_str(&format!(
-            " --caller-scope-fixture {}",
-            quote(&cwd.join(file))
-        ));
-    }
-    if let Command::Serve {
-        profile_manager_answer,
-        profile_access_answer,
-        profile_change_answer,
-        skill_store_answer,
-        skill_remove_answer,
-        ..
-    } = &cli.command
-    {
+    if let Command::Serve(options) = &cli.command {
+        if let Some(script) = &options.script {
+            args.push_str(&serve_script_arg(Some(&cwd), script));
+        }
+        for (flag, file) in [
+            ("followed-keys-fixture", &options.followed_keys_fixture),
+            ("followed-read-fixture", &options.followed_read_fixture),
+            ("env-fixture", &options.env_fixture),
+            ("caller-scope-fixture", &options.caller_scope_fixture),
+        ] {
+            if let Some(file) = file {
+                args.push_str(&format!(" --{flag} {}", quote(&cwd.join(file))));
+            }
+        }
         args.push_str(&profile_answer_args([
-            profile_manager_answer,
-            profile_access_answer,
-            profile_change_answer,
+            &options.profile_manager_answer,
+            &options.profile_access_answer,
+            &options.profile_change_answer,
         ]));
         args.push_str(&skill_answer_args([
-            skill_store_answer,
-            skill_remove_answer,
+            &options.skill_store_answer,
+            &options.skill_remove_answer,
         ]));
     }
     if let Command::Deps { action } = &cli.command {
@@ -942,7 +908,9 @@ fn run_in_dir(
                     format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
                 });
             }),
-        Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, skill_store_answer, skill_remove_answer, .. } => dir
+        Command::Serve(options) => {
+            let ServeArgs { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, caller_scope_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, skill_store_answer, skill_remove_answer, .. } = *options;
+            dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -985,7 +953,8 @@ fn run_in_dir(
                     }
                     preview::serve_with_caller_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, (followed_keys_fixture.as_deref().map(|file| cwd.join(file)), followed_read_fixture.as_deref().map(|file| cwd.join(file)), env_fixture.as_deref().map(|file| cwd.join(file)), caller_scope_fixture.as_deref().map(|file| cwd.join(file))), [profile_manager_answer, profile_access_answer, profile_change_answer, skill_store_answer, skill_remove_answer], &mut outcome.warnings)
                 }
-            }),
+            })
+        },
     };
     match result {
         Ok(v) => {
@@ -2529,7 +2498,7 @@ mod tests {
         let outcome = run(Cli {
             json: true,
             dir: Some(dir.clone()),
-            command: Command::Serve {
+            command: Command::Serve(Box::new(ServeArgs {
                 stop: false,
                 home: None,
                 script: None,
@@ -2542,7 +2511,7 @@ mod tests {
                 profile_change_answer: None,
                 skill_store_answer: None,
                 skill_remove_answer: None,
-            },
+            })),
         });
         assert!(!outcome.ok);
         let want = format!("--followed-keys-fixture {}", shell_path(&fixture));
@@ -2907,7 +2876,7 @@ mod tests {
                 format!("watane-dev test --json --dir {d}"),
             ),
             (
-                Command::Serve {
+                Command::Serve(Box::new(ServeArgs {
                     stop: false,
                     home: None,
                     script: None,
@@ -2920,11 +2889,11 @@ mod tests {
                     profile_change_answer: None,
                     skill_store_answer: None,
                     skill_remove_answer: None,
-                },
+                })),
                 format!("watane-dev serve --json --dir {d}"),
             ),
         ] {
-            let is_serve = matches!(command, Command::Serve { .. });
+            let is_serve = matches!(command, Command::Serve(_));
             let outcome = run(Cli {
                 json: true,
                 dir: Some(dir.clone()),

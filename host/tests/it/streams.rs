@@ -307,6 +307,7 @@ async fn serve_agent_fixture(name: &str) -> Served {
 async fn serve_s448_agent() -> Served {
     serve_agent_fixture("s448-agent").await
 }
+#[cfg(unix)] // Its only caller is the Unix agent-tools integration test.
 pub(crate) async fn serve_s580_skill() -> Served {
     serve_agent_fixture("s580-skill").await
 }
