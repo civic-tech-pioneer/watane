@@ -134,9 +134,22 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
     pair_into(&laptop, &second, Role::Full);
     pair_into(&laptop, &server, Role::Full);
 
-    // all three go away and come back on new ports: what each stored of the
-    // others is stale, and nothing tells them the new ones
+    // The machines have moved to different networks. Keep a known but dead
+    // address for each peer so the keeper still reports Unreachable. An
+    // ephemeral port can be reused on reopen, making an old address work by
+    // chance, so hold the dead port ourselves until the test ends.
     let homes = (closed(laptop), closed(second), closed(server));
+    let dead_port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let dead_addr = dead_port.local_addr().unwrap().to_string();
+    for (dir, _, _) in [&homes.0, &homes.1, &homes.2] {
+        let path = dir.path().join("net/book.json");
+        let mut book: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for addrs in book["addrs"].as_object_mut().unwrap().values_mut() {
+            *addrs = serde_json::json!([dead_addr]);
+        }
+        std::fs::write(path, serde_json::to_vec(&book).unwrap()).unwrap();
+    }
     // Keep the laptop off until its event receiver is subscribed. Opening it
     // on starts the keeper immediately, which may report the failed redial
     // before `events()` can subscribe (especially while the other two reopen).
