@@ -435,7 +435,6 @@ component is used (`V27`). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected:
-- A trapped nested provider can leave its caller's import, and a later call into that caller, pending until the caller is disabled (host 6.7).
 - Host-side header bytes of a moved wasi:http resource are not charged to the inbound allowance (the sender holds them under its own handle budget).
 - A teardown can race a moved body's final poll, so a cut-off body may appear complete when stop arrives between the final stop check and a clean EOF.
 - Where authority goes once an object is handed out: the plan shows the grants between mods,
