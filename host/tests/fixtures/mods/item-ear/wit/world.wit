@@ -1,2 +1,3 @@
 package mods:item-ear@0.1.0;
-world item-ear { import watane:host/state@0.2.0; export mods:item-loud/loud@0.1.0; }
+interface api { heard: async func() -> list<string>; }
+world item-ear { import watane:host/state@0.2.0; export mods:item-loud/loud@0.1.0; export api; }

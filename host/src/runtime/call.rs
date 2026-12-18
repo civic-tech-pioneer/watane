@@ -4496,12 +4496,7 @@ mod tests {
         };
         host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
             .unwrap();
-        let lock = Arc::new(crate::CallLock::default());
-        host.call_locks
-            .lock()
-            .unwrap()
-            .insert("local/recs".into(), Arc::clone(&lock));
-        let held = lock.hold();
+        let recs = LocalName::parse("recs").unwrap();
         let add = |title: &'static str| {
             let host = Arc::clone(&host);
             let (tx, rx) = std::sync::mpsc::channel();
@@ -4519,19 +4514,49 @@ mod tests {
                 .unwrap();
             rx
         };
-        let first = add("X");
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Arc::strong_count(&lock) < 3 {
-            assert!(Instant::now() < deadline, "delivery did not start");
-            std::thread::sleep(Duration::from_millis(1));
+        let first = add("__S579_STUCK_SUBSCRIBER__");
+        // The async subscriber commits its entry marker before parking. This
+        // observes the real guest task rather than a legacy CallLock clone.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let reader = Arc::clone(&host);
+            let name = recs.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .stack_size(16 << 20)
+                .spawn(move || {
+                    tx.send(reader.call(&Caller::Page, &name, "api.received", Value::Null))
+                        .unwrap();
+                })
+                .unwrap();
+            let received = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+            if received.as_array().is_some_and(|titles| {
+                titles.contains(&serde_json::json!("__S579_STUCK_SUBSCRIBER__"))
+            }) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "delivery did not enter the subscriber; first call: {:?}",
+                first.try_recv()
+            );
+            std::thread::sleep(Duration::from_millis(5));
         }
-        host.disable(&LocalName::parse("recs").unwrap()).unwrap();
+        let second = add("Y");
+        assert!(
+            first.try_recv().is_err(),
+            "first emitter returned before disable"
+        );
+        assert!(
+            second.try_recv().is_err(),
+            "second emitter passed the stuck delivery"
+        );
+        host.disable(&recs).unwrap();
         first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
-        add("Y")
+        second
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
             .unwrap();
-        drop(held);
     }
 
     /// 19.6 (Timers): a disabled call's own mod marks the chain unavailable;

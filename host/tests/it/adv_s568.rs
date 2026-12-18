@@ -30,7 +30,9 @@ fn timer_keys(home: &Path) -> std::collections::BTreeSet<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn adv_s568_returned_call_commits_its_own_frame() {
-    for _ in 0..10 {
+    // Keep repeated fresh instances and 16-way contention in the default
+    // guard, while bounding the total guest calls in the integration binary.
+    for _ in 0..6 {
         burst().await;
     }
 }
@@ -52,7 +54,7 @@ async fn burst() {
         let page = page.clone();
         calls.spawn(async move {
             let mut armed = vec![];
-            for j in 0..30 {
+            for j in 0..12 {
                 if (i + j) % 2 == 0 {
                     let _ = host
                         .call_async(

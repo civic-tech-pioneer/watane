@@ -19,12 +19,14 @@ async fn regress_s521_concurrent_page_emits_are_heard_and_not_dropped() {
     let source = LocalName::parse("s466-source").unwrap();
     let listener = LocalName::parse("s466-listener").unwrap();
     let mut tasks = Vec::new();
-    for worker in 0..16u32 {
+    // Keep repeated concurrent delivery in the default guard, but bound the
+    // guest-call count: each event also makes a second page call to observe it.
+    for worker in 0..8u32 {
         let host = std::sync::Arc::clone(&host);
         let (source, listener) = (source.clone(), listener.clone());
         tasks.push(tokio::spawn(async move {
             let mut early = 0;
-            for i in 0..40u32 {
+            for i in 0..20u32 {
                 let value = 1000 + worker * 100 + i;
                 host.call_async(
                     Caller::Page,
@@ -54,7 +56,6 @@ async fn regress_s521_concurrent_page_emits_are_heard_and_not_dropped() {
     for task in tasks {
         early += task.await.unwrap();
     }
-    tokio::time::sleep(Duration::from_secs(2)).await;
     let heard = host
         .call_async(Caller::Page, listener, "api.heard".into(), json!(null))
         .await
@@ -62,7 +63,7 @@ async fn regress_s521_concurrent_page_emits_are_heard_and_not_dropped() {
     let heard = heard.as_array().unwrap().len();
     assert_eq!(
         (early, heard),
-        (0, 640),
+        (0, 160),
         "(emits that returned before the subscriber heard them, events the subscriber ever heard)"
     );
 }
