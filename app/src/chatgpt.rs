@@ -1053,7 +1053,7 @@ mod tests {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
     use std::time::Duration;
-    use tokio::net::{TcpListener, TcpStream};
+    use tokio::net::TcpListener;
 
     #[test]
     fn ac1_http_refusal_and_unreachable_issuer_have_distinct_errors() {
@@ -1701,6 +1701,12 @@ mod tests {
     async fn ac4_listener_closes_at_five_minutes_without_an_answer() {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let addr = socket.local_addr().unwrap();
+        // Bind the probe while the listener still owns its port. On Windows, an
+        // unbound connect after the listener closes can choose that same port
+        // as its source and connect to itself instead of getting Refused.
+        let probe = tokio::net::TcpSocket::new_v4().unwrap();
+        probe.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+        assert_ne!(probe.local_addr().unwrap().port(), addr.port());
         let attempt = Attempt::new(addr.port()).unwrap();
         let before = tokio::time::Instant::now();
         let error = with_timeout(ATTEMPT_TIMEOUT, wait_for_callback(socket, &attempt, None))
@@ -1709,7 +1715,7 @@ mod tests {
         assert_eq!(before.elapsed(), Duration::from_secs(300));
         assert_eq!(error.code, "unavailable");
         assert_eq!(
-            TcpStream::connect(addr).await.unwrap_err().kind(),
+            probe.connect(addr).await.unwrap_err().kind(),
             std::io::ErrorKind::ConnectionRefused,
         );
     }
