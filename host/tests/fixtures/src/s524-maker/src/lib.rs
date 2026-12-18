@@ -20,7 +20,11 @@ impl GuestCounter for Counter {
         mods::s524_observer::api::entered().await;
         // The test releases this method with a second observer entry. Sleeping
         // here let a loaded runner observe the first entry after we returned.
+        let started = std::time::Instant::now();
         while mods::s524_observer::api::count().await < 2 {
+            if started.elapsed() >= std::time::Duration::from_secs(10) {
+                return 0;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         self.0

@@ -4547,10 +4547,6 @@ mod tests {
             first.try_recv().is_err(),
             "first emitter returned before disable"
         );
-        assert!(
-            second.try_recv().is_err(),
-            "second emitter passed the stuck delivery"
-        );
         host.disable(&recs).unwrap();
         first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
         second

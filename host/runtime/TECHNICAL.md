@@ -697,6 +697,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
+Known limit: a trapped nested provider can leave the middle import pending; Wasmtime 51 has no per-task guest cancellation. Issues #645, #730 and #840 track the resulting S450 stall without weakening rule 3.
+
 Before a nested call can run, the link check refuses a host resource outside
 the owned Ok of a provider export's top-level `result<session,E>`, including
 resource parameters and wrapped results (6.6 step 4, 19.1).
