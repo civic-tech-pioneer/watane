@@ -752,6 +752,32 @@ mod tests {
     use super::*;
     use http_body_util::{Empty, StreamBody};
 
+    // S581 (TECHNICAL 19.4): buffering keeps the 2 MiB account request body bound.
+    #[tokio::test]
+    async fn s584_buffered_account_body_keeps_the_two_mib_bound() {
+        fn request(first: usize) -> Request<WasiBody> {
+            Request::new(
+                StreamBody::new(futures_util::stream::iter([
+                    Ok::<_, wasmtime_wasi_http::Error>(Frame::data(bytes::Bytes::from(vec![
+                        0;
+                        first
+                    ]))),
+                    Ok(Frame::data(bytes::Bytes::from_static(b"x"))),
+                ]))
+                .boxed_unsync(),
+            )
+        }
+        let (_stop_tx, mut stop) = watch::channel(false);
+        let max = super::super::http::MAX_BODY;
+        let at_bound = screen_request_trailers(request(max - 1), &mut stop).await;
+        let body = at_bound.expect("exactly 2 MiB is accepted").into_body();
+        assert_eq!(body.collect().await.ok().unwrap().to_bytes().len(), max);
+        assert!(matches!(
+            screen_request_trailers(request(max), &mut stop).await,
+            Err(Error::TooLarge)
+        ));
+    }
+
     #[tokio::test]
     async fn s491_account_response_drops_credential_headers_and_trailers() {
         let mut response = Response::builder()
