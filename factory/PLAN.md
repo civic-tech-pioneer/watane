@@ -16,14 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S578: each tool-mod call runs under its own budget, shown (watane#818, agentic-harness AGT-F-26)
-Sketched 2026-12-18 (Deputy Scissors). The only ready watane main-line item from the 2026-12-17 survey: agentic-harness pinned all of AGT-F-26 but the part only the host can show (agentic-harness#300, `factory/PARTIAL-PINS.md`). Smaller than a usual slice, by reason: it is the one watane item a cross-project requirement waits on, and no other watane main-line work is ready. Builder Codex, reviewer Claude.
-1. A host test shows that a call from one mod into a tool mod runs under the tool mod's own budget (fuel, memory, handles, time as host TECHNICAL defines them), separate from its caller's: exhausting it fails that call alone, and the caller's own budget is untouched.
-2. Two calls into the same tool mod each get their own budget: one that exhausts its budget does not starve the other.
-3. If the spec does not yet say this in words the test can cite, the host TECHNICAL line that owns budgets says it (spec-change), and the test names it; agentic-harness can re-pin AGT-F-26 against that line.
-- Touches: `host/tests/it/`, a test fixture mod or two under `host/tests/fixtures/mods/`, the owning host TECHNICAL line if missing. No runtime change expected; a gap the test finds is reported in the PR, not fixed here.
-- Fixes #818.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
