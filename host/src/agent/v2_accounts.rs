@@ -9,6 +9,7 @@ use crate::{
     JudgeAccount, LocalName, Mode, judge_origin,
 };
 use http::{Method, Request, Response};
+use http_body::Frame;
 use http_body_util::BodyExt;
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -588,6 +589,10 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     progress: tokio::sync::mpsc::Sender<Progress>,
 ) -> Result<Response<WasiBody>, Error> {
+    // Trailers arrive with the body, after the synchronous header check in `start`.
+    // Read the bounded body before fetching or adding the account credential, so a
+    // guest cannot send its own credential field beside the host's on the wire.
+    request = screen_request_trailers(request, &mut stop).await?;
     if account == Account::OpenAi
         && let Some(app) = app.as_ref()
     {
@@ -692,6 +697,54 @@ async fn run(
     }
     Ok(response
         .map(|body| LiveBody::new(body, Arc::clone(&host.v2_accounts), id, stop).boxed_unsync()))
+}
+
+/// Buffer the bounded request body until its trailers can be checked (TECHNICAL 19.4).
+/// A later send replays the same frames, so no account bytes leave before this check.
+async fn screen_request_trailers(
+    request: Request<WasiBody>,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<Request<WasiBody>, Error> {
+    let (parts, mut body) = request.into_parts();
+    let mut data = Vec::new();
+    let mut trailer_map = None;
+    loop {
+        let frame = tokio::select! {
+            biased;
+            _ = stop.changed() => return Err(Error::Gone),
+            frame = body.frame() => frame,
+        };
+        let Some(frame) = frame else { break };
+        let frame = frame.map_err(|_| Error::Failed("request body failed".into()))?;
+        match frame.into_data() {
+            Ok(chunk) => {
+                if chunk.len() > super::http::MAX_BODY - data.len() {
+                    return Err(Error::TooLarge);
+                }
+                data.extend_from_slice(&chunk);
+            }
+            Err(frame) => {
+                let trailers = frame
+                    .into_trailers()
+                    .map_err(|_| Error::Failed("request body frame failed".into()))?;
+                if let Some(name) = trailers.keys().find(|name| {
+                    super::http::forbidden(name) || super::http::credential_header(name)
+                }) {
+                    return Err(Error::ForbiddenHeader(name.as_str().to_owned()));
+                }
+                trailer_map = Some(trailers);
+            }
+        }
+    }
+    let mut frames: Vec<Result<Frame<bytes::Bytes>, wasmtime_wasi_http::Error>> = Vec::new();
+    if !data.is_empty() {
+        frames.push(Ok(Frame::data(bytes::Bytes::from(data))));
+    }
+    if let Some(trailers) = trailer_map {
+        frames.push(Ok(Frame::trailers(trailers)));
+    }
+    let body = http_body_util::StreamBody::new(futures_util::stream::iter(frames)).boxed_unsync();
+    Ok(Request::from_parts(parts, body))
 }
 
 #[cfg(test)]
