@@ -73,17 +73,47 @@ async fn s524_withdraw_waits_for_in_flight_object_method() {
     })
     .await
     .unwrap();
-    let (started_tx, started_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();
     let withdrawing = Arc::clone(&host);
     let withdrawing_holder = holder.clone();
+    let watched_grant = grant.clone();
     let withdraw = std::thread::spawn(move || {
-        started_tx.send(()).unwrap();
         withdrawing.revoke(&withdrawing_holder, &grant).unwrap();
         done_tx.send(()).unwrap();
     });
-    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+    // Wait for the catalog to publish the withdrawal. A thread-start signal
+    // did not prove revoke had reached its drain on a loaded runner.
+    let published = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .get(&holder)
+                .unwrap()
+                .grants
+                .iter()
+                .any(|state| state.grant == watched_grant && !state.granted)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    let completed_while_held = done_rx.recv_timeout(Duration::from_millis(50)).is_ok();
+    // Release the guest even if withdrawal violated the fence, so this test
+    // cannot leave its actor waiting forever on a failed assertion.
+    host.call_async(
+        Caller::Page,
+        observer.clone(),
+        "api.entered".into(),
+        json!(null),
+    )
+    .await
+    .unwrap();
+    published.expect("withdrawal was not published");
+    assert!(
+        !completed_while_held,
+        "withdrawal finished before the method was released"
+    );
     assert_eq!(in_flight.await.unwrap().unwrap(), json!(11));
     done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     withdraw.join().unwrap();
@@ -97,7 +127,7 @@ async fn s524_withdraw_waits_for_in_flight_object_method() {
         host.call_async(Caller::Page, observer, "api.count".into(), json!(null))
             .await
             .unwrap(),
-        json!(1),
+        json!(2),
         "checked method reached maker after the creation grant was withdrawn"
     );
 }

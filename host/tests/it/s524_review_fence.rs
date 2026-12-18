@@ -4,7 +4,7 @@
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use watane_host::{CallCode, Caller, Host, Limits, LocalName, Mode};
 use watane_pkg::Grant;
 
@@ -71,18 +71,30 @@ async fn s524_disable_interrupts_in_flight_object_method_before_drain() {
     .await
     .unwrap();
     let disabling = Arc::clone(&host);
-    let started = Instant::now();
-    tokio::task::spawn_blocking(move || {
-        disabling.disable(&LocalName::parse("s524-maker").unwrap())
-    })
-    .await
-    .unwrap()
-    .unwrap();
-    assert!(
-        started.elapsed() < Duration::from_millis(300),
-        "disable waited {:?}",
-        started.elapsed()
-    );
+    // The guest remains at its observer gate. Disable must interrupt and
+    // drain it without a test-side release or a 300 ms scheduling deadline.
+    let disabled = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || {
+            disabling.disable(&LocalName::parse("s524-maker").unwrap())
+        }),
+    )
+    .await;
+    if disabled.is_err() {
+        // Let the held guest return so a failed assertion can shut down cleanly.
+        host.call_async(
+            Caller::Page,
+            observer.clone(),
+            "api.entered".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    }
+    disabled
+        .expect("disable did not interrupt the held method")
+        .unwrap()
+        .unwrap();
     let Err(_) = in_flight.await.unwrap() else {
         panic!("the disabled maker's in-flight call completed")
     };
