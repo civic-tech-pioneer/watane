@@ -862,6 +862,29 @@ impl AsyncInstances {
             let _ = actor.sender.send(Command::Stop);
         }
     }
+
+    /// Host teardown must wait for stores to drop before another host or a
+    /// direct redb reader opens the same home. `stop_all` only signals actors.
+    pub(crate) fn stop_all_and_join(&self) {
+        let actors: Vec<_> = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .drain()
+            .map(|(_, actor)| actor)
+            .collect();
+        for actor in &actors {
+            actor.interrupt.stop();
+        }
+        for actor in &actors {
+            let _ = actor.sender.send(Command::Stop);
+        }
+        for actor in actors {
+            if actor.thread.thread().id() != std::thread::current().id() {
+                let _ = actor.thread.join();
+            }
+        }
+    }
 }
 
 struct Hook {
