@@ -698,6 +698,7 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
 Known limit: a trapped nested provider can leave the middle import pending; Wasmtime 51 has no per-task guest cancellation. Issues #645, #730, #840 and #879 track the resulting S450 stall without weakening rule 3.
+Known limit: an abandoned in-flight call can keep the last `Host` alive and its home locked in-process after outside handles close; process exit releases the home.
 
 Before a nested call can run, the link check refuses a host resource outside
 the owned Ok of a provider export's top-level `result<session,E>`, including
