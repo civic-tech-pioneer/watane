@@ -1139,19 +1139,27 @@ mod tests {
             };
             hub.host_close_keeping(&ask, b"close", 1000).unwrap();
             assert!(hub.lock().streams[&other].needs_ready.is_some());
+            std::thread::sleep(Duration::from_millis(150)); // three worker polls with the gate or log held
+            assert!(
+                hub.lock().streams[&other].needs_ready.is_some(),
+                "woken before the release (log only: {log_only})"
+            );
             drop(log);
             // The worker signals the condition variable after its scan. Wait for
-            // that state change instead of racing its 50 ms poll on a loaded runner.
-            let (inner, result) = hub
-                .cv
-                .wait_timeout_while(hub.lock(), Duration::from_secs(5), |inner| {
-                    inner.streams[&other].needs_ready.is_some()
-                })
-                .unwrap();
-            assert!(
-                !result.timed_out() && inner.streams[&other].needs_ready.is_none(),
-                "no wake after the release (log only: {log_only})"
-            );
+            // that notification; a missing signal must fail even if the state
+            // eventually clears.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut inner = hub.lock();
+            while inner.streams[&other].needs_ready.is_some() {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let (next, result) = hub.cv.wait_timeout(inner, left).unwrap();
+                assert!(
+                    !result.timed_out(),
+                    "no wake after the release (log only: {log_only})"
+                );
+                inner = next;
+            }
+            drop(inner);
             drop(chain);
         }
     }
