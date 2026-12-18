@@ -1032,7 +1032,6 @@ fn s402_failing_provider_pipeline_sends_nothing_dev_f_54() {
 
 // DEV-F-54 (part): checks that a stale wit/deps copy of a local provider sends nothing.
 #[test]
-#[ignore = "slow: S457 checks provider version mismatch through the fake app"]
 fn s402_provider_version_mismatch_sends_nothing() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

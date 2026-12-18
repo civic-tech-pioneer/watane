@@ -257,6 +257,14 @@ fn regress_s402_provider_version_fix_runs_in_a_chain() {
     assert_eq!(code, 1, "{value}");
     assert_eq!(value["errors"][0]["code"], "publish.provider_version");
     let fix = value["errors"][0]["fix"].as_str().unwrap();
+    assert!(
+        fix.ends_with(&format!(
+            ", then run: watane-dev publish --json --dir {} --home {}",
+            crate::support::shell_path(&c),
+            crate::support::shell_path(&home)
+        )),
+        "{fix}"
+    );
     let words = first_command(fix);
     assert_eq!(words[..2], ["watane-dev", "add"], "{fix}");
     let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
