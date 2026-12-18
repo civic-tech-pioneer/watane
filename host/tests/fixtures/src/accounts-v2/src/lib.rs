@@ -14,13 +14,22 @@ static HELD_RESPONSE: Mutex<Option<Response>> = Mutex::new(None);
 
 struct Client;
 fn request(url: String, method: String, body: String) -> Result<Request, String> {
-    request_with_header(url, method, body, None)
+    request_with_fields(url, method, body, None, None)
 }
 fn request_with_header(
     url: String,
     method: String,
     body: String,
     header: Option<(String, String)>,
+) -> Result<Request, String> {
+    request_with_fields(url, method, body, header, None)
+}
+fn request_with_fields(
+    url: String,
+    method: String,
+    body: String,
+    header: Option<(String, String)>,
+    trailer: Option<(String, String)>,
 ) -> Result<Request, String> {
     let Some((scheme, rest)) = url.split_once("://") else {
         return Err("bad-url".into());
@@ -35,7 +44,17 @@ fn request_with_header(
             .map_err(|error| format!("{error:?}"))?;
     }
     let (trailers_writer, trailers) = wit_future::new(|| Ok(None));
-    drop(trailers_writer);
+    if let Some((name, value)) = trailer {
+        let fields = Fields::new();
+        fields
+            .append(&name, value.as_bytes())
+            .map_err(|error| format!("{error:?}"))?;
+        drop(spawn_local(async move {
+            let _ = trailers_writer.write(Ok(Some(fields))).await;
+        }));
+    } else {
+        drop(trailers_writer);
+    }
     let contents = if body.is_empty() {
         None
     } else {
@@ -83,6 +102,26 @@ async fn read_response(response: Response) -> String {
     )
 }
 impl exports::mods::accounts_v2::api::Guest for Client {
+    async fn send_with_trailer(account: String, url: String, name: String, value: String) -> String {
+        let request = match request_with_fields(
+            url,
+            "POST".into(),
+            "".into(),
+            None,
+            Some((name, value)),
+        ) {
+            Ok(request) => request,
+            Err(error) => return error,
+        };
+        let sending = match watane::host::accounts::send(&account, request) {
+            Ok(sending) => sending,
+            Err(error) => return format!("{error:?}"),
+        };
+        match sending.response.await {
+            Ok(answer) => read_response(answer).await,
+            Err(error) => format!("{error:?}"),
+        }
+    }
     async fn direct_with_header(url: String, name: String, value: String) -> String {
         let request = match request_with_header(url, "GET".into(), "".into(), Some((name, value))) {
             Ok(request) => request,

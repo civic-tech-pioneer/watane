@@ -5,6 +5,7 @@ interface api {
   direct: async func(url: string, method: string, body: string) -> string;
   direct-with-header: async func(url: string, name: string, value: string) -> string;
   send-with-header: async func(account: string, url: string, name: string, value: string) -> string;
+  send-with-trailer: async func(account: string, url: string, name: string, value: string) -> string;
   begin: async func(account: string, url: string, method: string, body: string) -> string;
   progress-count: async func() -> u32;
   progress-done: async func() -> bool;
