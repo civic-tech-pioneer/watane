@@ -147,7 +147,7 @@ including an async export, future or stream, is refused as `invalid_mod` at load
 
 The async engine below runs 0.2.0 mods. Host-free synchronous components may still use the per-call store.
 
-**0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
+**0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.2` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
 async on explicitly; epoch yields are not used (6.3). The guest target is
 `wasm32-wasip3`. `wasi:http@0.3` comes through wasmtime-wasi's `p3` feature,
@@ -556,13 +556,13 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the missing `discard_wire` leaves it in the maker until the maker's store restarts.
    A posted teardown drop during a borrow method on the same object can fail
    `resource_drop_concurrent`; its error is ignored, so that object may leak
-   until the maker store restarts. In Wasmtime 51.0.1, the queued drop task
+   until the maker store restarts. In Wasmtime 51.0.2, the queued drop task
    returns `Ok(())` even if `resource_drop_impl` returns an error, and the
    caller receives that error through a oneshot. This does not poison the
    maker's store. This is an accepted leak on holder teardown.
 7. **Cancellation** (D-AF1). The host cannot stop one guest task: dropping a caller's
    future does not stop the callee's task (`spec/design/A1.md`, cancellation row), and
-   wasmtime 51.0.1 cancels no single `call_concurrent` task; only dropping the store
+   wasmtime 51.0.2 cancels no single `call_concurrent` task; only dropping the store
    stops it, and that stops every task of the mod. So cancellation is cooperative. Where
    the host sees a caller's call end (a page connection or page handle closed; the
    caller's own task cancelled or ended, so the host's import future for a nested call or
@@ -576,7 +576,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    (b) it sets the call's cancellation signal. The signal belongs to the call's context,
    as caller and origin do, keyed by the task group (`spec/design/A1.md`, root-task row):
    `caller.cancelled()` turns `true`, and `caller.on-cancel()` resolves (19.1, 0.2.0
-   interfaces; an async host import, which a task can await on wasmtime 51.0.1, `spec/design/A1.md`). Each
+   interfaces; an async host import, which a task can await on wasmtime 51.0.2, `spec/design/A1.md`). Each
    host-owned import the task waits in returns at once with its WIT cancellation
    error (`cancelled`, or the start's `gone`, 19.8), and each later one fails the
    same way. An admitted async nested `mods:*` call stays pending and its caller
@@ -666,7 +666,7 @@ failure of the host itself (redb, I/O) is `internal`.
 
 **0.2.0 additions.** The wasmtime probe (`spec/design/A1.md`) shows that a trap poisons the instance and that a host
 import that returns `Err` traps the guest. It shows no guest-task cancel, and wasmtime
-51.0.1 has none for one `call_concurrent` task, so the host never cancels a guest task
+51.0.2 has none for one `call_concurrent` task, so the host never cancels a guest task
 itself; it ends a call for its caller and signals the task (6.6 step 7).
 A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
 
