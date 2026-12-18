@@ -383,7 +383,7 @@ mod tests {
                 parse_args(&["--preview", "h", option, "deny"]),
                 Ok(vec![(kind, Refused)])
             );
-            assert!(parse_args(&["--home", "h", option, "allow"]).is_err());
+            parse_args(&["--home", "h", option, "allow"]).unwrap_err();
         }
     }
 
