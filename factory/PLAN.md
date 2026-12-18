@@ -16,15 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S579: host upkeep: runtime and agent flakes, test cost (watane upkeep)
-Sketched 2026-12-18 (Deputy Scissors). The upkeep slot opened: three main-line slices merged since the process-cap breach (S574, S578, plus agentic-harness S575). Guards and flakes first, all in `host/`. Builder Codex, reviewer Claude. Each issue's check is its outcome; an issue already fixed on `main` is closed with the commit that fixed it; the PR lists `Fixes #<n>` per issue fixed, `Refs #<n>` for one fixed in part.
-1. The s450 precommit-trap test no longer stalls or hangs under the full runtime lib suite or CPU load (#840, #730, #645), found at its cause, not by a longer timeout.
-2. The stuck-subscriber freeze test (#844, #848 macOS) and the collect subscriber tests (#842, #843) pass 50 runs in a row on Linux and macOS CI.
-3. The agent stream owed-wake test (#854) and the s524 withdraw tests (#859, #792) pass 50 runs in a row.
-4. `host` integration tests on macOS fall under the 120 s per-binary budget again (#861), without dropping a test from the default run that guards a boundary.
-5. If cheap after 1 to 4: the S574 leftovers (#845, #847).
-- Touches: `host/src/runtime/`, `host/src/agent/streams.rs`, `host/tests/it/` (s450, s524, collect, adv_s433), CI job time only by test changes. No spec change expected; a flake that is a real race is fixed in the host and named in the PR.
-
 ### S580: the app asks before an agent stores or removes a skill (initiative skill-offers, part W)
 Sketched 2026-12-18 (Deputy Scissors). Initiative part: skill-offers / W, agreed 2026-12-18, ready (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/skill-offers.md, contract C-SK1). agentic-harness S576 builds on it. Builder Codex, reviewer Claude; the adversary runs (agent-access consent, a section 6 boundary). Spec-check skipped: the consult read host/agent TECHNICAL 19.7 and app/agents TECHNICAL 19.2 on origin/main; the first task brings the specs to C-SK1 before code.
 1. An agent's kernel asks to store a skill: Alice's app asks her in words that say "skill", never "profile", and shows the skill's local name and the kernel's summary as untrusted plain text; a summary over 4096 bytes gets the same too-large result as other questions (C-SK1).
