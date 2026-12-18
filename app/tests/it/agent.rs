@@ -1016,7 +1016,7 @@ fn s58_consent_words_of_every_agent_question_app_f_82() {
 fn s580_skill_consent_words_and_plain_summary() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
-    let app = App::start(home.path(), &[]);
+    let app = App::background(home.path(), &[]);
     let origin = json!({"local":"agent","name":"Agents","publisher":null});
     for (what, children) in [
         (
@@ -1059,6 +1059,11 @@ fn s580_skill_consent_words_and_plain_summary() {
             children
         );
         if what["summary"].as_str().is_some_and(|s| s.len() > 100) {
+            until(
+                &app,
+                "consent",
+                "document.documentElement.clientWidth > 0 && document.querySelector('main pre').clientWidth > 0",
+            );
             assert_eq!(
                 app.eval(
                     "consent",
