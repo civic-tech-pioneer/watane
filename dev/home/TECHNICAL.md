@@ -164,7 +164,11 @@ Run elsewhere (the consumer's parent, a subfolder of the provider), `.` is
 
 1. Canonicalize the folders; a missing provider or one without `mod.toml`
    is `usage.provider`. The same canonical folder as this mod is
-   `mod.self_dependency`. Traverse the proposed provider edge before
+   `mod.self_dependency`. Repair the provider folder's dev-owned
+   `wit/deps/watane-host/host.wit` as in 5.1 before resolving its WIT: a
+   copied provider package may import the host even when this provider's
+   own world does not. Symlinks at that host WIT path are refused.
+   Traverse the proposed provider edge before
    `Mod::read(provider)`: a path back to this folder is
    `mod.dependency_cycle`, even if the provider has not yet pasted its
    import lines after `add`. Otherwise a failed provider read is

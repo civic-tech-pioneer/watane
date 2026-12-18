@@ -358,6 +358,32 @@ fn mod_problems_for_slug(
         }
     }
 }
+/// Keep dev's host WIT available before parsing a mod or using it as a provider (TECHNICAL 5.1).
+pub(crate) fn ensure_host_wit(dir: &Path) -> Result<(), Vec<Problem>> {
+    for path in [
+        "wit",
+        "wit/deps",
+        "wit/deps/watane-host",
+        "wit/deps/watane-host/host.wit",
+    ] {
+        if fs::symlink_metadata(dir.join(path)).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(vec![
+                Problem::new(Code::ModSymlink, format!("{path} is a symbolic link"))
+                    .at(path, None, None)
+                    .fix("Replace it with a file"),
+            ]);
+        }
+    }
+    let host_wit = dir.join("wit/deps/watane-host/host.wit");
+    let expected_wit = crate::builder::host_wit(dir);
+    if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {
+        fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
+            .map_err(|e| vec![Problem::internal(e)])?;
+        fs::write(host_wit, expected_wit).map_err(|e| vec![Problem::internal(e)])?;
+    }
+    Ok(())
+}
+
 pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
     if fs::symlink_metadata(dir.join("mod.toml"))
         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
@@ -402,13 +428,7 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
             ]);
         }
     }
-    let host_wit = dir.join("wit/deps/watane-host/host.wit");
-    let expected_wit = crate::builder::host_wit(dir);
-    if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {
-        fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
-            .map_err(|e| vec![Problem::internal(e)])?;
-        fs::write(host_wit, expected_wit).map_err(|e| vec![Problem::internal(e)])?;
-    }
+    ensure_host_wit(dir)?;
     if read_regular(&dir.join("wit/world.wit")).is_some_and(|world| {
         world
             .as_bytes()
