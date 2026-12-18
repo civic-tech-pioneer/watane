@@ -25,6 +25,16 @@ Sketched 2026-12-18 (Deputy Scissors). The upkeep slot opened: three main-line s
 5. If cheap after 1 to 4: the S574 leftovers (#845, #847).
 - Touches: `host/src/runtime/`, `host/src/agent/streams.rs`, `host/tests/it/` (s450, s524, collect, adv_s433), CI job time only by test changes. No spec change expected; a flake that is a real race is fixed in the host and named in the PR.
 
+### S580: the app asks before an agent stores or removes a skill (initiative skill-offers, part W)
+Sketched 2026-12-18 (Deputy Scissors). Initiative part: skill-offers / W, agreed 2026-12-18, ready (ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/skill-offers.md, contract C-SK1). agentic-harness S576 builds on it. Builder Codex, reviewer Claude; the adversary runs (agent-access consent, a section 6 boundary). Spec-check skipped: the consult read host/agent TECHNICAL 19.7 and app/agents TECHNICAL 19.2 on origin/main; the first task brings the specs to C-SK1 before code.
+1. An agent's kernel asks to store a skill: Alice's app asks her in words that say "skill", never "profile", and shows the skill's local name and the kernel's summary as untrusted plain text; a summary over 4096 bytes gets the same too-large result as other questions (C-SK1).
+2. Removing a stored skill asks her the same way, with its local name.
+3. Her answer reaches the kernel as agent-access answers do; a refused skill store or remove is told apart from a refused profile store or remove.
+4. Profile store and remove questions, the open-question cap, the 800 ms gate, Deny focus and the 600 s timeout behave as before.
+5. A cloud team can answer both new questions with dev's fake access answers (C-SK1's contract tests run with them).
+6. A mod built against the current 0.2.0 host WIT that never asks about skills keeps linking and working; the first task decides how the question grows (a new WIT minor or the unreleased 0.2.0) and says why in host/agent TECHNICAL.
+- Touches: `host/wit/` (agent-access `question`), `host/src/agent/` access path (not `streams.rs`, which S579 edits), `host/agent/` FUNCTIONAL and TECHNICAL 19.7, `app/agents/` FUNCTIONAL and TECHNICAL 19.2, `app/ui/consent.js` and the app's agent request code, `dev/` fake access answers, `spec/FUNCTIONAL.md` 2.5, tests in `host/tests/it/agent_tools.rs` and `app/tests/it/agent.rs`.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -139,6 +149,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-18 (Deputy Scissors) S580 sketched without its own spec-check (the decompose consult read the owning sections); handed out beside S579, which edits only streams.rs in host/src/agent. Undo: cheap.
 - 2026-12-18 (Deputy Scissors) S578 sketched below the size rule (reason on its line) and without its own spec-check (a test of an existing behaviour). Undo: fold it into the next host slice.
 - 2026-12-17 (Deputy Paper) R: the rc after S574 is 0.2.0-rc.1, not 0.1.6-rc.1: a host that refuses every watane:host@0.1.0 mod breaks mods built for 0.1.x, a minor bump at 0.x. Undo: the next rc can be 0.1.6-rc.1; a prerelease binds no one.
 - 2026-12-17 (Deputy Scissors) security: S574 BLOCKED on AC4 (Codex approval review refused deleting 0.1.0 stream code in host/src/agent/streams.rs: pending-byte quota, ClaudeStart same-call view). Ruled: remove it, within the human's answer (Human answers 2026-12-16, "drop it as soon as everyone supports 0.2.0") and sketch outcome 4 ("the security rows that guarded 0.1.0 alone are removed, not weakened"). Security test: (1) live data: no, the code has no caller on any 0.2.0 path (clippy dead-code) and 0.1.0 mods are refused before linking; (2) boundary: no attacker gains, the guarded surface is gone; each check (quota, same-call, generation, ownership) is named with its 0.2.0 counterpart and test, a missing one stops the slice; (3) undo: a revert restores it, no release carries it. The adversary attacks it. undo: revert the removal commit.
