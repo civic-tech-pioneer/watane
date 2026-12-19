@@ -1,0 +1,2 @@
+name = "s596-link-provider"
+summary = "A linked Claude session provider that returns its session identity."

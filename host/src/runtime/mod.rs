@@ -287,6 +287,27 @@ fn linked_session_result(ty: &Type, component: &Component) -> bool {
             .err()
             .is_some_and(|error| contains_host_resource(&error, component))
 }
+/// The additive C-session handoff carries only the host session and its host-generated
+/// opaque identity. Other wrappers and all resource parameters remain forbidden.
+fn linked_identified_session_result(ty: &Type, component: &Component) -> bool {
+    let Type::Result(result) = ty else {
+        return false;
+    };
+    let Some(Type::Record(record)) = result.ok() else {
+        return false;
+    };
+    let fields: Vec<_> = record.fields().collect();
+    fields.len() == 2
+        && fields[0].name == "session"
+        && matches!(fields[0].ty, Type::Own(resource)
+            if host_resource_name(component, resource).as_deref()
+                == Some("watane:host/claude-session@0.2.0.session"))
+        && fields[1].name == "identity"
+        && matches!(fields[1].ty, Type::String)
+        && !result
+            .err()
+            .is_some_and(|error| contains_host_resource(&error, component))
+}
 
 fn linked_resource_shape_is_valid(
     expected: &ComponentFunc,
@@ -314,8 +335,10 @@ fn linked_resource_shape_is_valid(
     !has_resource
         || (expected_results.len() == 1
             && actual_results.len() == 1
-            && linked_session_result(&expected_results[0], caller)
-            && linked_session_result(&actual_results[0], provider))
+            && ((linked_session_result(&expected_results[0], caller)
+                && linked_session_result(&actual_results[0], provider))
+                || (linked_identified_session_result(&expected_results[0], caller)
+                    && linked_identified_session_result(&actual_results[0], provider))))
 }
 
 /// A relay cannot copy store-bound async handles alongside a mod object.

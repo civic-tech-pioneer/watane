@@ -1511,6 +1511,49 @@ pub(super) fn linker(
                                             }
                                         }
                                         wasmtime::component::Val::Result(Ok(Some(inner)))
+                                            if matches!(&*inner, wasmtime::component::Val::Record(fields)
+                                                if fields.first().is_some_and(|(_, value)| matches!(value, wasmtime::component::Val::Resource(_)))) =>
+                                        {
+                                            use wasmtime::component::{Resource, ResourceAny};
+                                            let wasmtime::component::Val::Record(mut fields) = *inner else { unreachable!() };
+                                            if fields.len() != 2 || fields[0].0 != "session" || fields[1].0 != "identity" {
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "invalid identified session hand-off").into());
+                                            }
+                                            let session = fields.remove(0).1;
+                                            let wasmtime::component::Val::String(session_identity) = fields.remove(0).1 else {
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "invalid session identity").into());
+                                            };
+                                            let rep = host.async_instances.take_session_rep_async(&identity, session).await?;
+                                            let Some(bridge) = host.v2_sessions.get(rep) else {
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "session ended before hand-off").into());
+                                            };
+                                            if bridge.identity.lock().expect("session identity lock").as_deref() != Some(session_identity.as_str()) {
+                                                host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "session identity does not match the host session").into());
+                                            }
+                                            let target = crate::agent::ModRef {
+                                                local: consumer_local.clone(),
+                                                identity: consumer_identity.clone(),
+                                            };
+                                            if host.v2_sessions.handoff(rep, &identity, target).is_err() {
+                                                host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+                                                host.v2_sessions.take_if_owned(rep, &identity);
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "session cannot be handed off").into());
+                                            }
+                                            accessor.with(|mut store| -> wasmtime::Result<_> {
+                                                let resource = ResourceAny::try_from_resource(
+                                                    Resource::<crate::agent::v2::SessionMarker>::new_own(rep),
+                                                    &mut store,
+                                                )?;
+                                                Ok(wasmtime::component::Val::Result(Ok(Some(Box::new(
+                                                    wasmtime::component::Val::Record(vec![
+                                                        ("session".into(), wasmtime::component::Val::Resource(resource)),
+                                                        ("identity".into(), wasmtime::component::Val::String(session_identity)),
+                                                    ]),
+                                                )))))
+                                            })?
+                                        }
+                                        wasmtime::component::Val::Result(Ok(Some(inner)))
                                             if matches!(
                                                 &*inner,
                                                 wasmtime::component::Val::Resource(_)
@@ -1866,7 +1909,15 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     |fixture| format!("mod:{}", fixture.caller)
                 )),
                 "identity" => serde_json::json!(preview_caller(cx.data()).map_or_else(
-                    || frame.identity.clone(),
+                    || {
+                        frame
+                            .invocation
+                            .chain
+                            .agent
+                            .as_ref()
+                            .and_then(|run| run.session_identity.clone())
+                            .unwrap_or_else(|| frame.identity.clone())
+                    },
                     |fixture| format!("local/{}", fixture.caller)
                 )),
                 "self-identity" => serde_json::json!(frame.invocation.identity),
@@ -2287,7 +2338,7 @@ fn link_agent_v2(
     engine: &Engine,
     component: &Component,
 ) -> wasmtime::Result<()> {
-    use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
+    use crate::agent::v2::{self, SessionMarker, SessionToolsMarker, ToolsetMarker};
     use crate::agent::v2_accounts;
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
@@ -2336,6 +2387,22 @@ fn link_agent_v2(
                 },
             )?;
         }
+        if short == "agent-tools" && instance.get_export(engine, "session-tools").is_some() {
+            interface.resource(
+                "session-tools",
+                ResourceType::host::<SessionToolsMarker>(),
+                |ctx, rep| {
+                    ctx.data()
+                        .frame()
+                        .invocation
+                        .chain
+                        .host()?
+                        .v2_toolsets
+                        .remove_session(rep);
+                    Ok(())
+                },
+            )?;
+        }
         for (function, item) in instance.exports(engine) {
             if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                 continue;
@@ -2376,14 +2443,45 @@ fn link_agent_v2(
                         },
                     )?;
                 }
-                "claude-code" | "claude-code-shell" if function == "start" => {
+                "claude-code" | "claude-code-shell"
+                    if function == "start" || function == "start-with-tools" =>
+                {
                     let shell = short == "claude-code-shell";
+                    let with_tools = function == "start-with-tools";
                     link_host_fn(
                         &mut interface,
                         function,
                         true,
                         move |mut ctx, ty, values, results| {
                             let inv = ctx.data().frame().invocation.clone();
+                            let selected_toolset = if with_tools {
+                                let Some(Val::Resource(resource)) = values.get(1) else {
+                                    return Err(CallError::internal(
+                                        "start-with-tools lacks a toolset",
+                                    )
+                                    .into());
+                                };
+                                let rep =
+                                    resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
+                                let host = inv.chain.host()?;
+                                let Some(bridge) = host.v2_toolsets.get(rep) else {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":{"refused":"not-granted"}}),
+                                    );
+                                };
+                                if bridge.owner != inv.me() || bridge.origin != inv.origin {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":{"refused":"not-granted"}}),
+                                    );
+                                }
+                                Some(bridge.id.clone())
+                            } else {
+                                None
+                            };
                             let grant = if shell {
                                 watane_pkg::Grant::ClaudeCodeShell
                             } else {
@@ -2402,7 +2500,7 @@ fn link_agent_v2(
                             } else {
                                 crate::agent::claude::launch::Kind::Code
                             };
-                            let (id, launch, shell) =
+                            let (id, mut launch, shell) =
                                 match crate::agent::claude::start_v2(&inv, kind, values)? {
                                     crate::agent::claude::PreparedStart::Refused(answer) => {
                                         return write_json_result(&ty, results, &answer);
@@ -2413,6 +2511,18 @@ fn link_agent_v2(
                                         shell,
                                     } => (id, launch, shell),
                                 };
+                            if let Some(handle) = selected_toolset {
+                                if launch.agent_handle.is_some() {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":{"bad-launch":{"field":"agent-handle","reason":"start-with-tools takes the toolset resource"}}}),
+                                    );
+                                }
+                                let mut new_launch = (*launch).clone();
+                                new_launch.agent_handle = Some(handle);
+                                launch = Arc::new(new_launch);
+                            }
                             let rep = inv.chain.host()?.v2_sessions.next();
                             let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
                                 rep,
@@ -2420,6 +2530,11 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
+                            let identity = with_tools.then(|| {
+                                format!("agent:h{}", &crate::agent::streams::random_id()[..30])
+                            });
+                            *bridge.identity.lock().expect("session identity lock") =
+                                identity.clone();
                             inv.chain.host()?.apply_claude_v2(
                                 &inv,
                                 id.clone(),
@@ -2441,16 +2556,25 @@ fn link_agent_v2(
                                 },
                             )?
                             .try_into_stream_any(&mut ctx)?;
-                            let session = FutureReader::new(
-                                &mut ctx,
-                                v2::SessionFuture {
-                                    rx: session_rx,
-                                    host: Arc::downgrade(&inv.chain.host()?),
-                                    rep,
-                                    delivered: false,
-                                },
-                            )?
-                            .try_into_future_any(&mut ctx)?;
+                            let session_future = v2::SessionFuture {
+                                rx: session_rx,
+                                host: Arc::downgrade(&inv.chain.host()?),
+                                rep,
+                                delivered: false,
+                            };
+                            let session = if let Some(identity) = identity {
+                                FutureReader::new(
+                                    &mut ctx,
+                                    v2::IdentifiedSessionFuture {
+                                        inner: session_future,
+                                        identity,
+                                    },
+                                )?
+                                .try_into_future_any(&mut ctx)?
+                            } else {
+                                FutureReader::new(&mut ctx, session_future)?
+                                    .try_into_future_any(&mut ctx)?
+                            };
                             results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
                                 ("progress".into(), Val::Stream(progress)),
                                 ("session".into(), Val::Future(session)),
@@ -2685,9 +2809,13 @@ fn link_agent_v2(
                         },
                     )?;
                 }
-                "agent-tools" if function.starts_with("[method]toolset.") => {
+                "agent-tools"
+                    if function.starts_with("[method]toolset.")
+                        || function.starts_with("[method]session-tools.") =>
+                {
                     let function = function.to_owned();
-                    if function == "[method]toolset.call" {
+                    let is_session = function.starts_with("[method]session-tools.");
+                    if function.ends_with(".call") {
                         interface.func_new_concurrent(
                             &function,
                             move |accessor, ty, values, results| {
@@ -2696,7 +2824,11 @@ fn link_agent_v2(
                                         let Some(Val::Resource(resource)) = values.first() else {
                                             return Err(CallError::internal("toolset.call lacks a resource").into());
                                         };
-                                        let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
+                                        let rep = if is_session {
+                                            resource.try_into_resource::<SessionToolsMarker>(&mut store)?.rep()
+                                        } else {
+                                            resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep()
+                                        };
                                         refuse_inactive_concurrent(
                                             store.data_mut().frame_mut(),
                                             &ty,
@@ -2713,9 +2845,16 @@ fn link_agent_v2(
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
                                         }
                                         let inv = frame.invocation.clone();
-                                        let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
+                                        let host = inv.chain.host()?;
+                                        let session = if is_session { host.v2_toolsets.get_session(rep) } else { None };
+                                        let bridge = session.as_ref().map(|s| Arc::clone(&s.toolset))
+                                            .or_else(|| if is_session { None } else { host.v2_toolsets.get(rep) });
+                                        let Some(bridge) = bridge else {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         };
+                                        if host.v2_toolsets.get(bridge.rep).is_none() {
+                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
+                                        }
                                         if bridge.owner != inv.me() || bridge.origin != inv.origin {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         }
@@ -2723,9 +2862,9 @@ fn link_agent_v2(
                                             (values.get(1), values.get(2), values.get(3)) else {
                                             return Err(CallError::internal("toolset.call arguments").into());
                                         };
-                                        Ok(Ok((inv.chain.host()?, bridge, tool.clone(), args.clone())))
+                                        Ok(Ok((host, bridge, tool.clone(), args.clone(), session.map(|s| s.identity.clone()))))
                                     })?;
-                                    let (host, bridge, tool, args) = match lookup {
+                                    let (host, bridge, tool, args, identity) = match lookup {
                                         Ok(ready) => ready,
                                         Err(answer) => return accessor.with(|_store| write_json_result(&ty, results, &answer)),
                                     };
@@ -2750,13 +2889,14 @@ fn link_agent_v2(
                                     } else {
                                         let slot = v2::ToolsetCallSlot(Arc::clone(&bridge));
                                         let work = tokio::task::spawn_blocking(move || {
-                                            let result = crate::agent::tools::direct_call(
+                                            let result = crate::agent::tools::direct_call_with_identity(
                                                 &host,
                                                 &bridge.id,
                                                 &bridge.owner,
                                                 &bridge.origin,
                                                 &tool,
                                                 &args,
+                                                identity.as_deref(),
                                             );
                                             drop(slot);
                                             result
@@ -2780,9 +2920,32 @@ fn link_agent_v2(
                                     CallError::internal("toolset method lacks a resource").into()
                                 );
                             };
-                            let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
+                            let rep = if is_session {
+                                resource
+                                    .try_into_resource::<SessionToolsMarker>(&mut ctx)?
+                                    .rep()
+                            } else {
+                                resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep()
+                            };
                             ctx.data().frame().ensure_active()?;
-                            let Some(bridge) = inv.chain.host()?.v2_toolsets.get(rep) else {
+                            let host = inv.chain.host()?;
+                            let session = if is_session {
+                                host.v2_toolsets.get_session(rep)
+                            } else {
+                                None
+                            };
+                            let bridge =
+                                session
+                                    .as_ref()
+                                    .map(|s| Arc::clone(&s.toolset))
+                                    .or_else(|| {
+                                        if is_session {
+                                            None
+                                        } else {
+                                            host.v2_toolsets.get(rep)
+                                        }
+                                    });
+                            let Some(bridge) = bridge else {
                                 return write_json_result(
                                     &ty,
                                     results,
@@ -2795,6 +2958,45 @@ fn link_agent_v2(
                                     results,
                                     &serde_json::json!({"err":"not-yours"}),
                                 );
+                            }
+                            if host.v2_toolsets.get(bridge.rep).is_none() {
+                                return write_json_result(
+                                    &ty,
+                                    results,
+                                    &serde_json::json!({"err":"not-yours"}),
+                                );
+                            }
+                            if function == "[method]session-tools.identity" {
+                                return write_json_result(
+                                    &ty,
+                                    results,
+                                    &serde_json::json!({"ok": session.expect("session resource").identity}),
+                                );
+                            }
+                            if function == "[method]toolset.open-session" {
+                                if inv.chain.agent.is_some() {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":"not-granted"}),
+                                    );
+                                }
+                                let Some(opened) = host.v2_toolsets.open_session(bridge) else {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":{"refused":"limit-handles"}}),
+                                    );
+                                };
+                                let resource = wasmtime::component::ResourceAny::try_from_resource(
+                                    wasmtime::component::Resource::<SessionToolsMarker>::new_own(
+                                        opened.rep,
+                                    ),
+                                    &mut ctx,
+                                )?;
+                                results[0] =
+                                    Val::Result(Ok(Some(Box::new(Val::Resource(resource)))));
+                                return Ok(());
                             }
                             if function == "[method]toolset.describe" {
                                 let answer = crate::agent::tools::call(

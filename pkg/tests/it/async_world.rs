@@ -973,6 +973,32 @@ world asyncmod { export api; }";
 }
 
 #[test]
+fn s596_identified_session_is_the_only_new_resource_handoff_shape() {
+    let admitted = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+record identified-session { session: session, identity: string }
+give: async func() -> result<identified-session, string>; }
+world provider { export api; }";
+    assert_eq!(read(admitted, true, None).unwrap().world().exports.len(), 1);
+    for record in [
+        "record identified-session { identity: string, session: session }",
+        "record identified-session { session: session, identity: u32 }",
+        "record identified-session { session: session, identity: string, other: string }",
+    ] {
+        let main = format!(
+            "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{record}\ngive: async func() -> result<identified-session, string>; }}\nworld provider {{ export api; }}"
+        );
+        refused(
+            &main,
+            true,
+            None,
+            Rule::Export,
+            "api.give: host resource may cross a link only as a provider result<session,E>",
+        );
+    }
+}
+
+#[test]
 fn s448_agent_imports_derive_only_the_two_claude_grants() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: async func(); }

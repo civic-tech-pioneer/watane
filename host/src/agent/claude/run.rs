@@ -788,6 +788,11 @@ impl Job {
         let outcome = self.run();
         self.sessions.remove(&id);
         if let Some(bridge) = &self.session.bridge {
+            if let Some(token) = bridge.mcp_token.lock().expect("session token lock").take()
+                && let Some(host) = self.weak.upgrade()
+            {
+                host.end_token(&token);
+            }
             bridge.finish(outcome);
         }
     }
@@ -960,6 +965,21 @@ impl Job {
             let host = self.weak.upgrade().ok_or_else(|| json!("gone"))?;
             match host.handle_readiness(id, &self.session.origin) {
                 Readiness::Ready(token) => {
+                    let token = if let Some(bridge) = &self.session.bridge
+                        && let Some(identity) = bridge
+                            .identity
+                            .lock()
+                            .expect("session identity lock")
+                            .clone()
+                    {
+                        let issued = host
+                            .session_token(id, &self.session.origin, &identity)
+                            .ok_or_else(|| json!("gone"))?;
+                        *bridge.mcp_token.lock().expect("session token lock") = Some(issued.id());
+                        issued.as_str().to_owned()
+                    } else {
+                        token
+                    };
                     break (token, host.port.load(std::sync::atomic::Ordering::Acquire));
                 }
                 Readiness::Refused(what) => return Err(json!({"consent-refused": what})),

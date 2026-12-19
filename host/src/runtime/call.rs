@@ -4309,6 +4309,7 @@ mod tests {
                 handle: "h".into(),
                 tool: "t".into(),
                 install: None,
+                session_identity: None,
             })),
             origin: "local/agent-front".into(),
             depth: 1,

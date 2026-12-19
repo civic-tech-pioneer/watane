@@ -49,6 +49,8 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 ### 2.5 Agent tools (serves V3, V5)
 
 - **HOST-F-70** The host must give a `toolset` resource only the tools named by its consent, with the annotations `@parallel` and `@idempotent` of the tool mod, and refuse management functions unless the participant named them. `toolset.call` returns its result directly and checks the owner on each call. Keyed job streams are gone. Removed in S574 (0.1.0 only). Traces: F-AGENT-1, F-AGENT-4.
+- **HOST-F-76** A session tool call must show the tool's mod an opaque identity made by the host for that session, stable across its calls and different for another session, while the toolset's original handle continues to decide authority. The starter must learn the same identity when a Claude session starts or an OpenAI session tool resource opens. The identity itself must reach no session or toolset. Traces: W38, W39, C-session.
+- **HOST-F-77** A Claude Code or shell session started with a held toolset must receive that toolset's consented tools through `/mcp/agent`. A function outside the grant stays refused and the session token must end with the session. Traces: W38, W39.
 
 ## 3. Scenarios
 
@@ -125,8 +127,7 @@ component stream and page-reader scenarios use the 0.2.0 fixtures of TECHNICAL 1
 - **HOST-S-65 Toolset grows** (HOST-F-75). Given `notes` with a granted consent
   for toolset `t` = `["tool:api"]` while `api` has `a`, and a `toolset` resource for `t`.
   When `tool` is updated so `api` also has `b`, then `describe` lists only
-  `tool_api_a` and `call(.., "tool_api_b", ..)` fails `unknown-tool` (no 0.2.0
-  `claude` gets the toolset on `/mcp/agent`, host 19.5); `installed.json` holds
+  `tool_api_a` and `call(.., "tool_api_b", ..)` fails `unknown-tool`; `installed.json` holds
   `{"kind":"toolset","toolset":"t","functions":["tool_api_a"]}`. A new
   `open(["t"])` asks with `functions` `["tool_api_a","tool_api_b"]`; after
   `Granted` both are listed.

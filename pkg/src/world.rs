@@ -438,6 +438,25 @@ fn owned_link_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     }
 }
 
+/// A session may cross with its host-generated opaque identity, in precisely this record.
+fn owned_identified_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => owned_identified_session(resolve, *inner, depth + 1),
+        TypeDefKind::Record(record) => {
+            record.fields.len() == 2
+                && record.fields[0].name == "session"
+                && owned_link_session(resolve, record.fields[0].ty, depth + 1)
+                && record.fields[1].name == "identity"
+                && record.fields[1].ty == Type::String
+        }
+        _ => false,
+    }
+}
+
 fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     if depth > 64 {
         return false;
@@ -446,14 +465,13 @@ fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     match &resolve.types[id].kind {
         TypeDefKind::Type(inner) => linked_session_result(resolve, *inner, depth + 1),
         TypeDefKind::Result(result) => {
-            result
-                .ok
-                .is_some_and(|ok| owned_link_session(resolve, ok, 0))
-                && result.err.is_none_or(|err| {
-                    let mut shape = SignatureShape::default();
-                    scan_signature(resolve, err, &mut shape, &mut Vec::new());
-                    !shape.host_resource && !shape.overdeep
-                })
+            result.ok.is_some_and(|ok| {
+                owned_link_session(resolve, ok, 0) || owned_identified_session(resolve, ok, 0)
+            }) && result.err.is_none_or(|err| {
+                let mut shape = SignatureShape::default();
+                scan_signature(resolve, err, &mut shape, &mut Vec::new());
+                !shape.host_resource && !shape.overdeep
+            })
         }
         _ => false,
     }
