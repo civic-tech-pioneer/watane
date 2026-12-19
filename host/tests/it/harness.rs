@@ -381,6 +381,54 @@ fn ac10_s11_deliver_accepts_only_subscription_functions() {
 }
 
 #[test]
+fn s588_qualified_delivery_runs_as_each_named_provider() {
+    let harness = Harness::open(&fixture("s588-dual"), Fakes::new()).unwrap();
+    assert_eq!(
+        harness
+            .deliver("mods:alpha/events@0.1.0.added", json!(null))
+            .unwrap()
+            .value,
+        json!("mod:alpha")
+    );
+    assert_eq!(
+        harness
+            .deliver("mods:beta/events@0.1.0.added", json!(null))
+            .unwrap()
+            .value,
+        json!("mod:beta")
+    );
+}
+
+#[test]
+fn s588_ambiguous_short_delivery_names_the_ambiguity() {
+    let harness = Harness::open(&fixture("s588-dual"), Fakes::new()).unwrap();
+    let error = harness.deliver("events.added", json!(null)).unwrap_err();
+    assert_eq!(error.code, watane_host::CallCode::NoFunction);
+    assert!(error.message.contains("ambiguous"), "{error}");
+}
+
+#[test]
+fn s588_unknown_provider_delivery_names_the_missing_subscription() {
+    let harness = Harness::open(&fixture("s588-dual"), Fakes::new()).unwrap();
+    let error = harness
+        .deliver("mods:unknown/events@0.1.0.added", json!(null))
+        .unwrap_err();
+    assert_eq!(error.code, watane_host::CallCode::NoFunction);
+    assert!(error.message.contains("unknown"), "{error}");
+    assert!(error.message.contains("subscription"), "{error}");
+}
+
+#[test]
+fn s588_page_export_is_not_a_subscription() {
+    let harness = Harness::open(&fixture("s588-dual"), Fakes::new()).unwrap();
+    let error = harness
+        .deliver("mods:s588-dual/api@0.1.0.ping", json!(null))
+        .unwrap_err();
+    assert_eq!(error.code, watane_host::CallCode::NoFunction);
+    assert!(error.message.contains("not a subscription"), "{error}");
+}
+
+#[test]
 fn ac10_s11_delivery_records_its_outbox_and_commits_state() {
     let harness = Harness::open(&fixture("loop-a"), Fakes::new()).unwrap();
     assert_eq!(

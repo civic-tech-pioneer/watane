@@ -1,0 +1,3 @@
+package mods:alpha@0.1.0;
+interface events { added: async func() -> string; }
+world alpha { import events; }

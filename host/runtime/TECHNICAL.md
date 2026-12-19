@@ -62,7 +62,8 @@ impl Harness {
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// A preview-only top-level call with a named local caller and optional approved scope.
     pub fn call_as(&self, function: &str, args: Value, caller: &str, scope: Option<&str>) -> Result<Outcome, CallError>;
-    /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
+    /// Invoke a subscription export as mod:<provider slug>, using an unambiguous short name
+    /// or the exact provider-qualified interface name with version.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Close and reopen the same disposable home, keeping its installed mod and fakes.
     pub fn restart(self) -> Result<Harness, HostError>;
@@ -106,9 +107,14 @@ to the page bus. A failed call returns only its `CallError`, commits no state,
 and records no events.
 
 `Harness::functions` waits for a later slice. `deliver` accepts only functions
-of `world().subscriptions`, commits on success and records emitted events
-under the same rules as `call`. A fake returns its JSON converted to the
-import's result type. A conversion mismatch is `trap` naming the function.
+of `world().subscriptions`. It accepts a short `<interface>.<function>` only
+when one provider exports it, or the exact
+`mods:<provider>/<interface>@<version>.<function>` to select that provider.
+An ambiguous short name, an unknown provider or subscription, and a
+non-subscription export return `NoFunction` with the cause named. It runs the
+selected function as `Caller::Mod` of that provider, commits on success and
+records emitted events under the same rules as `call`. A fake returns its JSON
+converted to the import's result type. A conversion mismatch is `trap` naming the function.
 A function with no fake fails with `trap`, "no fake for
 <interface>.<function>". The network import will deny every request.
 
