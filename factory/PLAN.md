@@ -16,6 +16,15 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S603: a mod on the 0.3 WASI closure gets randomness as base WASI, as a 0.2 mod does (upkeep, core; Fixes #904)
+Sketched 2026-12-19 ~20:45 UTC by Deputy Rock. Upkeep lane (watane has no main-line slice in flight; dogfood-triage W2 is the release on Tue 22, and this should ride in v0.2.0 so attitudes can return to wasi:random). The undo of attitudes S601's accepted risk A1.1 ("Accept until #904", the human, 2026-12-19). Builder Codex, reviewer Claude. No spec-check of its own (Deputy decisions).
+1. A mod that imports `wasi:random/random@0.3.0` (and `insecure`, `insecure-seed` at 0.3.0) installs and runs with no grant, exactly as its 0.2 imports do today: the pkg check and the host runtime both treat them as base WASI (pkg TECHNICAL 4.5; `pkg/src/world.rs` `base_wasi`, `host/src/runtime/mod.rs`).
+2. A p3 test mod draws random bytes through the 0.3 import on the real host built from the branch; two draws differ.
+3. A consumer whose assembled WIT uses the 0.3 closure (triage's, with attitudes as provider) resolves a provider that imports `wasi:random@0.3.0` with no version conflict (the triage#152 case), shown by a test or the dev tool's assembly on a fixture.
+4. pkg TECHNICAL 4.5 (and any host section listing base WASI) names the 0.3 random interfaces.
+- Touches: `pkg/` (world check), `host/` (runtime linker), test mods under the p3 fixtures, `dev/` only if its WIT assembly lists base WASI, the pkg/host TECHNICAL documents. Interfaces: none changed for existing mods (additive: more base WASI accepted).
+- Constraints: no new grant or consent word; base WASI stays the minimal list plus these three; nothing else from WASI 0.3 is added. Merge before the v0.2.0 release (Tue 2026-12-22).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -130,6 +139,7 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-19 (Deputy Rock) S603 sketched without its own spec-check: a small upkeep fix whose issue (#904) names the sections (pkg TECHNICAL 4.5, host runtime); outcome 4 is the spec edit. Undo: cheap.
 - 2026-12-19 (Deputy Paper) S592: #879 (a trapped nested provider leaves its caller's import pending) stays open for the next nested-call interface version; an upkeep slice changes no public interface. Recorded as a host/runtime TECHNICAL Not protected line. Undo: an interface slice that adds an error-bearing nested import.
 - 2026-12-19 (Deputy Rock) S596 sketched without its own spec-check: the decompose consults (agentic-harness r1, watane r2) read the owning sections (host/agent 19.5, host/claude "The run, MCP", spec 6 W38/W39); its outcome 4 is the spec edit. Undo: run spec-check on host/agent and spec 6 before round 1.
 - 2026-12-19 S588 (Deputy Rock): BLOCKED on #813 answered in scope: a narrow `host::Harness::deliver` change accepting a provider-qualified subscription name (exactly one export of the named provider, else NoFunction; runs as that provider). Harness is the contract-test runner (host TECHNICAL 2.6), not the real host call path; the sketch had allowed only a shared test helper. PR #890 comment 7857317330.
