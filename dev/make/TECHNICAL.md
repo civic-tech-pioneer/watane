@@ -689,7 +689,7 @@ Each is one JSON object. Unknown fields are errors.
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `caller`, `scope` | Optional on a `call` step. `caller` is a mod slug. With it, Harness invokes the export as that named caller for this test call. Optional `scope` is the approved request scope; omitted means no scope. A `scope` without `caller` is invalid. |
-| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. In 0.2.0 the subscription may be async and await a fake nested provider call. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. If the matched provider slug exceeds the host's 24-byte local-name limit, the step reports `bad_request` and names the slug and rename action instead of an internal error. Step 9: for a collect, its `returns` checks the mod's own answer. |
+| `deliver` | Instead of `call`: a subscription export, called as the host calls it for an event. An unambiguous `<iface>.<fn>` or a provider-qualified `mods:<provider>/<iface>@<version>.<fn>` selects it. Use the function names in the provider's WIT. In 0.2.0 the subscription may be async and await a fake nested provider call. A missing or ambiguous function reports `no_function` and lists usable subscription names exported by `logic.wasm`: short names when unique, qualified names when providers share a short name. If the matched provider slug exceeds the host's 24-byte local-name limit, the step reports `bad_request` and names the slug and rename action instead of an internal error. Step 9: for a collect, its `returns` checks the mod's own answer. |
 | `args` | Optional, default `{}`: an object by parameter name or an array in order. |
 | `returns` | The call must succeed with this value. |
 | `fails` | `true`: the call must fail. A string: the call must fail, and `"<code>: <message>"` of the error must contain it (`"not_granted"`, `"trap"`, a word of a panic). |
@@ -823,15 +823,15 @@ no host and no runtime.
 
 Call imports are answered by the file's fakes; a missing fake fails the
 step with `trap` and `no fake`. Delivery invokes only subscription exports;
-a different export or missing function fails with `no_function`. `emits`
+a different export, missing function, or ambiguous short name fails with `no_function`. `emits`
 compares the events of either kind of step.
 
 Fake function names are checked against the interfaces imported by the built
 `logic.wasm`, including functions that the component imports but never calls.
 An interface named in `wit/world.wit` but omitted from the compiled imports
 cannot be checked this way; reading that WIT for diagnostics needs a parser
-change and is left to a later slice. A misspelled `deliver` name includes
-the actual subscription functions from the component in its failure.
+change and is left to a later slice. A misspelled or ambiguous `deliver` name includes
+usable subscription function names from the component in its failure.
 
 An open failure is one file-level
 `test.contract` Problem; no step failure is recorded since no step ran.
