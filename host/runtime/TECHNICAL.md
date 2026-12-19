@@ -702,7 +702,12 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
-Known limit: a trapped nested provider can leave the middle import pending; Wasmtime 51 has no per-task guest cancellation. Issues #645, #730, #840 and #879 track the resulting S450 stall without weakening rule 3.
+Not protected (#879): a trapped nested provider can leave its caller's import
+pending until the caller's task ends, because Wasmtime 51 cannot cancel one
+pending guest task and a bare-value nested import has no in-band error. The
+sandbox promise still holds: the trap ends only the provider's instance. A
+deadline imposed by the caller still bounds its own wait; the host adds no
+call deadline (6.3).
 Known limit: an abandoned in-flight call can keep the last `Host` alive and its home locked in-process after outside handles close; process exit releases the home.
 
 Before a nested call can run, the link check refuses a host resource outside
