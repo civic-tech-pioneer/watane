@@ -1,5 +1,5 @@
 //! S592 user-sim regressions: page reloads with calls in flight must not exhaust a callee's inbound allowance (#810).
-#[allow(clippy::unwrap_used, reason = "tests may panic")]
+#![allow(clippy::unwrap_used, reason = "tests may panic")]
 use crate::streams::{Channel, Env, Served};
 use reqwest::Client;
 use serde_json::json;
