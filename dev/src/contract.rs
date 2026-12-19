@@ -440,9 +440,9 @@ fn imported_functions(dir: &Path) -> std::collections::BTreeMap<String, Vec<Stri
     found
 }
 
-/// The `<interface>.<function>` names a `deliver` step may use: the functions of the interfaces
-/// the built component exports from another mod's package (the subscriptions). Empty when there is
-/// no readable logic.wasm.
+/// Usable names for subscription functions exported by the built component. A short name is
+/// listed only when it selects one provider; duplicates use their full provider-qualified names.
+/// Empty when there is no readable logic.wasm.
 fn subscription_names(dir: &Path, slug: &str) -> Vec<String> {
     use wasmtime::component::Component;
     use wasmtime::component::types::ComponentItem;
@@ -451,21 +451,38 @@ fn subscription_names(dir: &Path, slug: &str) -> Vec<String> {
         return Vec::new();
     };
     let own = format!("mods:{slug}/");
-    let mut names = Vec::new();
+    let mut exports = Vec::new();
     for (interface, item) in component.component_type().exports(&engine) {
-        let interface = interface.split('@').next().unwrap_or(interface);
+        let unversioned = interface.split('@').next().unwrap_or(interface);
         if let ComponentItem::ComponentInstance(instance) = item.ty
-            && !interface.starts_with(&own)
+            && !unversioned.starts_with(&own)
         {
-            let short = interface.rsplit('/').next().unwrap_or(interface);
+            let short = unversioned.rsplit('/').next().unwrap_or(unversioned);
             for (function, item) in instance.exports(&engine) {
                 if matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                    names.push(format!("{short}.{function}"));
+                    exports.push((
+                        format!("{short}.{function}"),
+                        format!("{interface}.{function}"),
+                    ));
                 }
             }
         }
     }
-    names
+    exports
+        .iter()
+        .map(|(short, qualified)| {
+            if exports
+                .iter()
+                .filter(|(candidate, _)| candidate == short)
+                .count()
+                == 1
+            {
+                short.clone()
+            } else {
+                qualified.clone()
+            }
+        })
+        .collect()
 }
 
 /// A subscription provider is installed under its slug, which has the host's 24-byte local-name

@@ -511,6 +511,66 @@ fn ac2_s11_deliver_rejects_non_subscription() {
 }
 
 #[test]
+#[ignore = "slow: builds a two-provider component through watane-dev test"]
+fn regress_s588_qualified_deliver_selects_each_provider_in_cli() {
+    let f = Fixture::new();
+    for provider in ["alpha", "beta"] {
+        let dep = f.dir.join(format!("wit/deps/{provider}"));
+        fs::create_dir_all(&dep).unwrap();
+        fs::write(
+            dep.join("world.wit"),
+            format!(
+                "package mods:{provider}@0.1.0;\ninterface events {{ added: func() -> string; }}\nworld {provider} {{ import events; }}\n"
+            ),
+        )
+        .unwrap();
+    }
+    fs::write(
+        f.dir.join("deps.json"),
+        r#"{"mods:alpha":null,"mods:beta":null}"#,
+    )
+    .unwrap();
+    let world = f.dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  export mods:alpha/events@0.1.0;\n  export mods:beta/events@0.1.0;\n  export api;",
+        ),
+    )
+    .unwrap();
+    let logic = f.dir.join("logic/src/lib.rs");
+    fs::write(
+        &logic,
+        fs::read_to_string(&logic).unwrap().replace(
+            "export!(Mod);",
+            "impl exports::mods::alpha::events::Guest for Mod {\n    fn added() -> String { \"from alpha\".into() }\n}\nimpl exports::mods::beta::events::Guest for Mod {\n    fn added() -> String { \"from beta\".into() }\n}\nexport!(Mod);",
+        ),
+    )
+    .unwrap();
+
+    f.steps(json!([
+        {"deliver":"mods:alpha/events@0.1.0.added","returns":"from alpha"},
+        {"deliver":"mods:beta/events@0.1.0.added","returns":"from beta"}
+    ]));
+    let (code, result) = f.run("test");
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"]["contract"]["passed"], 2, "{result}");
+
+    f.steps(json!([{"deliver":"events.added"}]));
+    let (code, result) = f.run("test");
+    assert_eq!(code, 1, "{result}");
+    let message = result["errors"][0]["message"].as_str().unwrap();
+    assert!(message.contains("no_function"), "{result}");
+    assert!(message.contains("ambiguous"), "{result}");
+    assert!(
+        message.contains("mods:alpha/events@0.1.0.added"),
+        "{result}"
+    );
+    assert!(message.contains("mods:beta/events@0.1.0.added"), "{result}");
+}
+
+#[test]
 fn regress_s588_deliver_long_provider_slug_names_error_in_cli() {
     let temp = tempfile::tempdir().unwrap();
     let slug = "household-shopping-list-offers";
