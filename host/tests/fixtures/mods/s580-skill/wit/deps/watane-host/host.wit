@@ -174,15 +174,23 @@ interface claude-session {
 interface claude-code {
   use claude-types.{start-error, progress};
   use claude-session.{session};
+  use agent-tools.{toolset};
   record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  record identified-session { session: session, identity: string }
+  record identified-starting { progress: stream<progress>, session: future<result<identified-session, start-error>> }
   start: func(launch: string) -> result<starting, start-error>;
+  start-with-tools: func(launch: string, tools: borrow<toolset>) -> result<identified-starting, start-error>;
 }
 
 interface claude-code-shell {
   use claude-types.{start-error, progress};
   use claude-session.{session};
+  use agent-tools.{toolset};
+  use claude-code.{identified-session};
   record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  record identified-starting { progress: stream<progress>, session: future<result<identified-session, start-error>> }
   start: func(launch: string) -> result<starting, start-error>;
+  start-with-tools: func(launch: string, tools: borrow<toolset>) -> result<identified-starting, start-error>;
 }
 
 interface agent-tools {
@@ -192,6 +200,11 @@ interface agent-tools {
   variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
   resource toolset {
     describe: func() -> result<list<tool>, tools-error>;
+    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
+    open-session: func() -> result<session-tools, tools-error>;
+  }
+  resource session-tools {
+    identity: func() -> result<string, tools-error>;
     call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
   }
   record opening { progress: stream<progress>, toolset: future<result<toolset, tools-error>> }
