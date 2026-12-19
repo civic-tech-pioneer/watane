@@ -1066,21 +1066,31 @@ impl Host {
         // An already enabled mod owns the token used by its running calls. Replacing
         // it would let a call started during remove escape that removal's interrupt.
         let mut identity = None;
+        let mut was_enabled = false;
         self.change_mod(local, |m| {
+            identity = Some(m.identity.clone());
             if m.enabled {
+                was_enabled = true;
                 return Ok(());
             }
             m.enabled = true;
-            identity = Some(m.identity.clone());
             Ok(())
         })?;
         let Some(identity) = identity else {
             return Ok(());
         };
-        self.call_interrupts
+        let mut tokens = self
+            .call_interrupts
             .lock()
-            .expect("call interrupt lock poisoned")
-            .insert(identity, Arc::new(CallInterrupt::new()));
+            .expect("call interrupt lock poisoned");
+        if was_enabled {
+            if tokens.get(&identity).is_some_and(|token| token.load()) {
+                tokens.insert(identity, Arc::new(CallInterrupt::new()));
+            }
+            return Ok(());
+        }
+        tokens.insert(identity, Arc::new(CallInterrupt::new()));
+        drop(tokens);
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
         // A disabled mod's timers waited (19.6).
@@ -1541,6 +1551,23 @@ mod tests {
             reloads.try_recv().is_err(),
             "enable restarted an active mod"
         );
+    }
+
+    #[test]
+    fn s592_enable_repairs_an_enabled_mods_stopped_token() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("counter")], 0).unwrap();
+        let local = LocalName::parse("counter").unwrap();
+        let identity = host.get(&local).unwrap().identity;
+        let stopped = host.call_token(&identity);
+        stopped.stop();
+
+        host.enable(&local).unwrap();
+
+        let repaired = host.call_token(&identity);
+        assert!(!Arc::ptr_eq(&stopped, &repaired));
+        assert!(!repaired.load());
     }
 
     // stop_all cancels each actor's pending calls. A timer worker can otherwise
