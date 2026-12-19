@@ -702,12 +702,16 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
-Not protected (#879): a trapped nested provider can leave its caller's import
-pending until the caller's task ends, because Wasmtime 51 cannot cancel one
-pending guest task and a bare-value nested import has no in-band error. The
-sandbox promise still holds: the trap ends only the provider's instance. A
-deadline imposed by the caller still bounds its own wait; the host adds no
-call deadline (6.3).
+Not protected (#879; related #645, #730, #840): a trapped nested provider can
+leave its caller's import pending until the caller's task ends. Wasmtime 51
+cannot cancel one pending guest task, and a bare-value nested import has no
+in-band error. The parked frame keeps the caller's inbound reservation. After
+100 such traps, that mod's calls into the caller can be refused with
+`limit`/`inbound`; after 1,000, every mod caller of the caller can be refused
+for as long as the caller instance lives. Only the provider's instance ends
+on its trap, but other mods can lose access to the caller. A caller-imposed
+deadline bounds its wait and releases none of the parked reservations; the
+host adds no call deadline (6.3).
 Known limit: an abandoned in-flight call can keep the last `Host` alive and its home locked in-process after outside handles close; process exit releases the home.
 
 Before a nested call can run, the link check refuses a host resource outside

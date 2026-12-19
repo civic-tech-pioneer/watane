@@ -447,6 +447,10 @@ Not protected:
 - An object a mod passes as a parameter into another mod's call has no grant origin, so
   withdrawing a grant does not fence it; only disabling, updating or removing the maker does
   (section 4, objects; the human chose this; no fence is built).
+- An `enable` that changes a disabled mod to enabled, or a disable followed by
+  enable, during that mod's remove can install a fresh call token that remove
+  does not stop (#795 review R1). The call can outlive remove. Re-enabling a
+  mod that is already enabled keeps its token (host 6.6).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
@@ -454,12 +458,19 @@ Not protected:
   into one host value per byte before that import checks its size. This can
   amplify host memory while one call runs. `reader-stream.write` uses a
   typed `Vec<u8>` lift.
-- `accounts.send` buffers up to 2 MiB of request body per concurrent send in
-  host memory outside the sending instance's 64 MiB limit. The request body
-  cannot exceed 2 MiB, and the instance handle budget bounds the number of
-  concurrent sends, but their aggregate host memory is not charged to the
-  instance. Wasmtime's instance memory limiter does not count host-owned HTTP
-  body buffers; this remains a V5 device-use limit.
+- `accounts.send` buffers up to 2 MiB of request body in host memory before
+  account consent, outside the sending instance's 64 MiB limit. An account
+  origin `[http]` grant is enough to reach this path. Up to about 10,000
+  concurrent sends can hold about 20 GiB for up to 600 s; the instance handle
+  budget bounds their count, but Wasmtime's memory limiter does not charge
+  host-owned HTTP buffers. This is accepted under VISION's trade-off "V3
+  beats V5 for protections against how much of the device a mod uses" (#880).
+- A trapped nested provider can leave its caller's import pending and keep
+  that caller's inbound reservation (#879, host 6.7). After 100 such traps,
+  calls from one mod into the caller can fail `limit`/`inbound`; after 1,000,
+  every mod caller can be refused while the caller instance lives. A caller's
+  deadline releases none of those reservations. Only the provider's instance
+  ends on its trap, but the held allowance affects other mods.
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
   and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
   step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51
