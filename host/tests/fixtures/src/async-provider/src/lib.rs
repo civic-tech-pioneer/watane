@@ -12,6 +12,9 @@ static PROBE_RETURNED: AtomicU32 = AtomicU32::new(0);
 struct Provider;
 
 impl exports::mods::async_provider::api::Guest for Provider {
+    async fn random_bytes() -> Vec<u8> {
+        wasi::random::random::get_random_bytes(32)
+    }
     async fn words() -> StreamReader<u8> {
         let (mut writer, reader) = wit_stream::new();
         drop(spawn_local(async move {

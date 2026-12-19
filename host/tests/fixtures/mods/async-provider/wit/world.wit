@@ -10,10 +10,12 @@ interface api {
   probe-return-refusal: async func() -> u32;
   probe-recover: async func() -> u32;
   probe-flags: async func() -> u32;
+  random-bytes: async func() -> list<u8>;
 }
 
 world async-provider {
   import watane:host/caller@0.2.0;
   import watane:host/state@0.2.0;
+  import wasi:random/random@0.3.0;
   export api;
 }

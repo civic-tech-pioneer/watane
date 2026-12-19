@@ -513,6 +513,22 @@ fn ac3_grants_base_wasi_and_caller() {
 }
 
 #[test]
+fn s603_random_p3_imports_need_no_grant() {
+    let dir = temporary("reading-list");
+    put(
+        dir.path(),
+        "wit/deps/random-p3/random.wit",
+        "package wasi:random@0.3.0; interface random {} interface insecure {} interface insecure-seed {}",
+    );
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:reading-list@0.1.0; interface api {} world reading-list { import wasi:random/random@0.3.0; import wasi:random/insecure@0.3.0; import wasi:random/insecure-seed@0.3.0; export api; }",
+    );
+    assert!(Mod::read(dir.path()).unwrap().grants().is_empty());
+}
+
+#[test]
 fn ac3_rules_all_world_list_limits() {
     for (own, import) in [(true, true), (true, false), (false, true), (false, false)] {
         for count in [32, 33] {

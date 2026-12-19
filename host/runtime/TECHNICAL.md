@@ -333,6 +333,10 @@ The host then runs `reject_legacy_host_names` as a second check over compiled
 imports and exports, refusing every `watane:host/*@0.1.0` name. The grant checks, the catalog reads at
 every call and the rule that authority is read from the current catalog at each call do not change. The list of interfaces is the 0.2.0 package table above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
+The host accepts the exact base WASI 0.3 interfaces in pkg 4.5, including
+`wasi:random/{random,insecure,insecure-seed}@0.3.0`, without a grant. The
+`wasmtime-wasi` p3 linker supplies their implementations.
+
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
 awaiting that status still holds its own instance until the answer arrives.

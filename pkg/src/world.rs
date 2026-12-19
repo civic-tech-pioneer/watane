@@ -149,7 +149,7 @@ fn typed_outlet_result(resolve: &Resolve, ty: Type) -> Option<bool> {
 }
 
 /// Base WASI that a 0.2 or `wasm32-wasip3` guest may import without a grant.
-/// The 0.3 list is the actual decoded import set of S443's p3 test mods.
+/// The 0.3 list includes the decoded S443 imports and the random closure.
 pub(crate) fn base_wasi(text: &str) -> bool {
     let Ok(name) = text.parse::<InterfaceName>() else {
         return false;
@@ -178,6 +178,7 @@ pub(crate) fn base_wasi(text: &str) -> bool {
                     | "terminal-stdout"
                     | "types",
             ) | ("clocks", "monotonic-clock" | "system-clock" | "types")
+                | ("random", "random" | "insecure" | "insecure-seed")
         ),
         _ => false,
     }
