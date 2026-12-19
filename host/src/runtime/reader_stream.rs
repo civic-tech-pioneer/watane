@@ -418,8 +418,7 @@ mod tests {
     // survives every later disable, including the documented disable-then-enable cure.
     #[test]
     fn adv_s592_disable_enable_race_leaves_call_no_disable_stops() {
-        use crate::LocalName;
-        use crate::{Caller, Host, Limits, Mode};
+        use crate::{Caller, Host, Limits, LocalName, Mode};
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixture =
