@@ -118,6 +118,8 @@ fn regress_s446_f2_1_test_runs_lowered_async_provider_import() {
     assert_eq!(result["result"]["unit"]["failed"], json!(0), "{result}");
 }
 
+// DEV-F-25 (part): checks that `serve` installs a 0.2.0 mod beside a local
+// 0.1.0 provider and reports both page addresses; not the toolset or token.
 #[test]
 #[cfg(unix)]
 #[ignore = "slow: builds and serves an async 0.2 mod beside a 0.1 provider"]

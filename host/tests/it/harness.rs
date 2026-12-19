@@ -414,18 +414,27 @@ fn s588_unknown_provider_delivery_names_the_missing_subscription() {
         .deliver("mods:unknown/events@0.1.0.added", json!(null))
         .unwrap_err();
     assert_eq!(error.code, watane_host::CallCode::NoFunction);
-    assert!(error.message.contains("unknown"), "{error}");
-    assert!(error.message.contains("subscription"), "{error}");
+    assert!(
+        error
+            .message
+            .starts_with("unknown provider or subscription export"),
+        "{error}"
+    );
 }
 
 #[test]
 fn s588_page_export_is_not_a_subscription() {
     let harness = Harness::open(&fixture("s588-dual"), Fakes::new()).unwrap();
-    let error = harness
-        .deliver("mods:s588-dual/api@0.1.0.ping", json!(null))
-        .unwrap_err();
-    assert_eq!(error.code, watane_host::CallCode::NoFunction);
-    assert!(error.message.contains("not a subscription"), "{error}");
+    for name in ["mods:s588-dual/api@0.1.0.ping", "api.ping"] {
+        let error = harness.deliver(name, json!(null)).unwrap_err();
+        assert_eq!(error.code, watane_host::CallCode::NoFunction);
+        assert!(
+            error
+                .message
+                .starts_with(&format!("{name} is not a subscription export")),
+            "{error}"
+        );
+    }
 }
 
 #[test]
