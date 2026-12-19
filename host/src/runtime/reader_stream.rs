@@ -413,6 +413,64 @@ impl StreamProducer<super::Ctx> for ReaderSource {
 mod tests {
     use super::*;
 
+    // #795 / S592 R2: a disable whose interrupt runs after a racing enable stops the
+    // enable's fresh token, not the token of the call already running. That call then
+    // survives every later disable, including the documented disable-then-enable cure.
+    #[test]
+    fn adv_s592_disable_enable_race_leaves_call_no_disable_stops() {
+        use crate::LocalName;
+        use crate::{Caller, Host, Limits, Mode};
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/hog");
+        host.install_folders(&[fixture], 0).unwrap();
+        let hog = LocalName::parse("hog").unwrap();
+        let identity = host.get(&hog).unwrap().identity;
+        let lock = Arc::new(crate::CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert(identity.clone(), Arc::clone(&lock));
+        let (spin_tx, spin_rx) = std::sync::mpsc::channel();
+        let (h, n) = (Arc::clone(&host), hog.clone());
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let _ =
+                    spin_tx.send(h.call(&Caller::Page, &n, "api.spin", serde_json::Value::Null));
+            })
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while Arc::strong_count(&lock) < 3 {
+            assert!(std::time::Instant::now() < deadline, "spin did not start");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // Pause the first disable between its catalog commit and its interrupt.
+        let paused = host.reader_streams.0.channels.lock().unwrap();
+        let (h, n) = (Arc::clone(&host), hog.clone());
+        let disabling = std::thread::spawn(move || h.disable(&n));
+        while host.get(&hog).unwrap().enabled {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // The person (or a manager) enables it again in that window.
+        host.enable(&hog).unwrap();
+        drop(paused);
+        disabling.join().unwrap().unwrap();
+        // The documented cure, and then a plain disable: both return.
+        host.enable(&hog).unwrap();
+        host.disable(&hog).unwrap();
+        host.enable(&hog).unwrap();
+        host.disable(&hog).unwrap();
+        assert!(!host.get(&hog).unwrap().enabled);
+        let ended = spin_rx.recv_timeout(std::time::Duration::from_secs(5));
+        assert!(
+            ended.is_ok(),
+            "a spinning call outlived two disables that returned"
+        );
+    }
+
     // Sandbox (F2.1, host 19.1): a zero-length read on each kept attach `body` moves the
     // queued item into Wasmtime's stream buffer, out of the ReaderQueue replacement drains.
     #[tokio::test]

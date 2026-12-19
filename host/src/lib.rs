@@ -1100,6 +1100,9 @@ impl Host {
             let identity = m.identity.clone();
             next.save(self.home())?;
             *catalog = next;
+            // Stop the token of the call being disabled while its catalog row is
+            // stable. A concurrent enable may install a new token after this lock.
+            self.call_token(&identity).stop();
             let drain = self
                 .async_instances
                 .relay()
@@ -1109,7 +1112,7 @@ impl Host {
             (Some(identity), drain)
         };
         if let Some(identity) = identity {
-            self.interrupt_calls(&identity);
+            self.interrupt_calls_without_token(&identity);
             self.hub.end_mod(&identity);
         }
         drain.wait();
@@ -1127,8 +1130,11 @@ impl Host {
         )
     }
     fn interrupt_calls(&self, identity: &str) {
-        self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
+        self.interrupt_calls_without_token(identity);
+    }
+    fn interrupt_calls_without_token(&self, identity: &str) {
+        self.reader_streams.close_owner(identity);
         // An already-enabled mod can have a newer host token than its live actor.
         self.async_instances.interrupt(identity);
         // Wake a spinning guest before the actor join waits for it to exit.
