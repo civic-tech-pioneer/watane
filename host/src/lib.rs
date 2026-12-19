@@ -1065,32 +1065,22 @@ impl Host {
     pub fn enable(&self, local: &LocalName) -> Result<(), HostError> {
         // An already enabled mod owns the token used by its running calls. Replacing
         // it would let a call started during remove escape that removal's interrupt.
-        let mut identity = None;
         let mut was_enabled = false;
         self.change_mod(local, |m| {
-            identity = Some(m.identity.clone());
             if m.enabled {
                 was_enabled = true;
                 return Ok(());
             }
             m.enabled = true;
+            self.call_interrupts
+                .lock()
+                .expect("call interrupt lock poisoned")
+                .insert(m.identity.clone(), Arc::new(CallInterrupt::new()));
             Ok(())
         })?;
-        let Some(identity) = identity else {
-            return Ok(());
-        };
-        let mut tokens = self
-            .call_interrupts
-            .lock()
-            .expect("call interrupt lock poisoned");
         if was_enabled {
-            if tokens.get(&identity).is_some_and(|token| token.load()) {
-                tokens.insert(identity, Arc::new(CallInterrupt::new()));
-            }
             return Ok(());
         }
-        tokens.insert(identity, Arc::new(CallInterrupt::new()));
-        drop(tokens);
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
         // A disabled mod's timers waited (19.6).
@@ -1110,6 +1100,7 @@ impl Host {
             let identity = m.identity.clone();
             next.save(self.home())?;
             *catalog = next;
+            self.call_token(&identity).stop();
             let drain = self
                 .async_instances
                 .relay()
@@ -1535,6 +1526,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn s592_enable_during_remove_keeps_removes_interrupt() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("counter")], 0).unwrap();
+        let local = LocalName::parse("counter").unwrap();
+        let identity = host.get(&local).unwrap().identity;
+        // remove()'s first step: the mod is still enabled and its token is stopped.
+        host.interrupt_calls(&identity);
+
+        host.enable(&local).unwrap();
+
+        assert!(
+            host.call_token(&identity).load(),
+            "enable gave a call started during remove a token remove does not stop"
+        );
+    }
+
+    // #795: enable on an already enabled mod during its remove must not give a
+    // call a token that the remove never stops.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn adv_s592_enable_during_remove_lets_call_outlive_remove() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("adv-nap")], 0).unwrap();
+        let nap = LocalName::parse("adv-nap").unwrap();
+        let identity = host.get(&nap).unwrap().identity;
+        // Stand in for any holder of the mod's call gate: remove waits here after
+        // its interrupt, with the mod still enabled in the catalog.
+        let gate = Arc::clone(
+            host.call_locks
+                .lock()
+                .unwrap()
+                .entry(identity.clone())
+                .or_default(),
+        );
+        let held = gate.hold();
+        let (h, n) = (Arc::clone(&host), nap.clone());
+        let removing = std::thread::spawn(move || h.remove(&n, false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !host.call_token(&identity).load() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "remove never interrupted"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // A second enable (the person, or a manager) of the mod that is being removed.
+        host.enable(&nap).unwrap();
+        let (h, n) = (Arc::clone(&host), nap.clone());
+        let pending = tokio::spawn(async move {
+            h.call_async(Caller::Page, n, "api.nap".into(), serde_json::Value::Null)
+                .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        drop(held);
+        tokio::task::spawn_blocking(move || removing.join().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(host.get(&nap).is_none(), "remove did not complete");
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), pending).await;
+        assert!(
+            ended.is_ok(),
+            "a call started during remove outlived the remove"
+        );
+    }
+
+    #[test]
     fn s592_enabling_enabled_mod_keeps_running_calls_token_and_skips_reload() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
@@ -1551,23 +1610,6 @@ mod tests {
             reloads.try_recv().is_err(),
             "enable restarted an active mod"
         );
-    }
-
-    #[test]
-    fn s592_enable_repairs_an_enabled_mods_stopped_token() {
-        let home = tempfile::tempdir().unwrap();
-        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-        host.install_folders(&[fixture("counter")], 0).unwrap();
-        let local = LocalName::parse("counter").unwrap();
-        let identity = host.get(&local).unwrap().identity;
-        let stopped = host.call_token(&identity);
-        stopped.stop();
-
-        host.enable(&local).unwrap();
-
-        let repaired = host.call_token(&identity);
-        assert!(!Arc::ptr_eq(&stopped, &repaired));
-        assert!(!repaired.load());
     }
 
     // stop_all cancels each actor's pending calls. A timer worker can otherwise
