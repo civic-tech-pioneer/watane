@@ -693,10 +693,16 @@ impl Host {
     pub(crate) fn stop_v2_session(&self, id: &str, outcome: Value) {
         if let Some(session) = self.sessions.get(id) {
             if let Some(bridge) = &session.bridge {
+                if let Some(token) = bridge.mcp_token.lock().expect("session token lock").take() {
+                    self.end_token(&token);
+                }
                 bridge.finish(outcome);
             }
             session.stop();
         } else if let Some(bridge) = self.v2_sessions.by_id(id) {
+            if let Some(token) = bridge.mcp_token.lock().expect("session token lock").take() {
+                self.end_token(&token);
+            }
             bridge.finish(outcome);
         }
     }

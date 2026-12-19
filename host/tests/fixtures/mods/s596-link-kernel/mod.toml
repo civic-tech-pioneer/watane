@@ -1,0 +1,2 @@
+name = "s596-link-kernel"
+summary = "A kernel that receives a linked Claude session and its identity."

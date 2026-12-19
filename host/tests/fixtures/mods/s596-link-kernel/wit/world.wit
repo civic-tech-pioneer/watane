@@ -1,0 +1,10 @@
+package mods:s596-link-kernel@0.1.0;
+interface api {
+  begin: async func(launch: string) -> string;
+  begin-wrong: async func(launch: string) -> string;
+}
+world s596-link-kernel {
+  import mods:s596-link-provider/api@0.1.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

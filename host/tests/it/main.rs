@@ -56,6 +56,10 @@ mod s524_r2_drop;
 mod s524_r2_spin;
 mod s524_review_fence;
 mod s524_review_lifetime;
+#[cfg(unix)]
+mod s596_direct;
+#[cfg(unix)]
+mod s596_link;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

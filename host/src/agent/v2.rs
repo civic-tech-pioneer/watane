@@ -13,6 +13,7 @@ use wasmtime::component::{Destination, FutureProducer, Resource, StreamProducer,
 
 pub(crate) struct SessionMarker;
 pub(crate) struct ToolsetMarker;
+pub(crate) struct SessionToolsMarker;
 
 #[derive(
     Clone,
@@ -206,8 +207,51 @@ impl Drop for ToolsetCallSlot {
 pub(crate) struct Toolsets {
     next: AtomicU32,
     live: Mutex<HashMap<u32, Arc<ToolsetBridge>>>,
+    sessions: Mutex<HashMap<u32, Arc<SessionToolsBridge>>>,
+}
+#[derive(Debug)]
+pub(crate) struct SessionToolsBridge {
+    pub(crate) rep: u32,
+    pub(crate) toolset: Arc<ToolsetBridge>,
+    pub(crate) identity: String,
 }
 impl Toolsets {
+    pub(crate) fn open_session(
+        &self,
+        toolset: Arc<ToolsetBridge>,
+    ) -> Option<Arc<SessionToolsBridge>> {
+        let mut sessions = self.sessions.lock().expect("session tools lock");
+        if sessions
+            .values()
+            .filter(|s| s.toolset.rep == toolset.rep)
+            .count()
+            >= 32
+        {
+            return None;
+        }
+        let rep = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let identity = format!("agent:h{}", &super::streams::random_id()[..30]);
+        let bridge = Arc::new(SessionToolsBridge {
+            rep,
+            toolset,
+            identity,
+        });
+        sessions.insert(rep, Arc::clone(&bridge));
+        Some(bridge)
+    }
+    pub(crate) fn get_session(&self, rep: u32) -> Option<Arc<SessionToolsBridge>> {
+        self.sessions
+            .lock()
+            .expect("session tools lock")
+            .get(&rep)
+            .cloned()
+    }
+    pub(crate) fn remove_session(&self, rep: u32) {
+        self.sessions
+            .lock()
+            .expect("session tools lock")
+            .remove(&rep);
+    }
     pub(crate) fn insert(&self, id: String, owner: ModRef, origin: String) -> Arc<ToolsetBridge> {
         let rep = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let bridge = Arc::new(ToolsetBridge {
@@ -231,7 +275,14 @@ impl Toolsets {
             .cloned()
     }
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
-        self.live.lock().expect("v2 toolsets lock").remove(&rep)
+        let removed = self.live.lock().expect("v2 toolsets lock").remove(&rep);
+        if removed.is_some() {
+            self.sessions
+                .lock()
+                .expect("session tools lock")
+                .retain(|_, session| session.toolset.rep != rep);
+        }
+        removed
     }
     pub(crate) fn owned_by(&self, identity: &str) -> Vec<u32> {
         self.live
@@ -435,6 +486,9 @@ pub(crate) struct SessionBridge {
     pub(crate) id: String,
     pub(crate) owner: Mutex<ModRef>,
     pub(crate) origin: String,
+    /// Session identity is only returned to the starter and exposed as caller data.
+    pub(crate) identity: Mutex<Option<String>>,
+    pub(crate) mcp_token: Mutex<Option<crate::TokenId>>,
     pub(crate) handed_off: AtomicBool,
     pub(crate) events_taken: AtomicBool,
     progress: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Progress>>>,
@@ -474,6 +528,8 @@ impl SessionBridge {
                 id,
                 owner: Mutex::new(owner),
                 origin,
+                identity: Mutex::new(None),
+                mcp_token: Mutex::new(None),
                 handed_off: AtomicBool::new(false),
                 events_taken: AtomicBool::new(false),
                 progress: Mutex::new(Some(progress)),
@@ -755,6 +811,38 @@ pub(crate) struct SessionFuture {
     pub(crate) rep: u32,
     pub(crate) delivered: bool,
 }
+#[derive(
+    wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower,
+)]
+#[component(record)]
+pub(crate) struct IdentifiedSession {
+    pub(crate) session: Resource<SessionMarker>,
+    pub(crate) identity: String,
+}
+pub(crate) struct IdentifiedSessionFuture {
+    pub(crate) inner: SessionFuture,
+    pub(crate) identity: String,
+}
+impl FutureProducer<crate::runtime::Ctx> for IdentifiedSessionFuture {
+    type Item = Result<IdentifiedSession, StartError>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        store: StoreContextMut<'_, crate::runtime::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        match Pin::new(&mut self.inner).poll_produce(cx, store, finish) {
+            Poll::Ready(Ok(Some(Ok(session)))) => Poll::Ready(Ok(Some(Ok(IdentifiedSession {
+                session,
+                identity: self.identity.clone(),
+            })))),
+            Poll::Ready(Ok(Some(Err(error)))) => Poll::Ready(Ok(Some(Err(error)))),
+            Poll::Ready(Ok(None)) => Poll::Ready(Ok(None)),
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
 impl Drop for SessionFuture {
     fn drop(&mut self) {
         if !self.delivered
@@ -812,6 +900,47 @@ impl FutureProducer<crate::runtime::Ctx> for EndFuture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // HOST-F-76 (part): host-generated OpenAI session identities are distinct while
+    // each resource retains the same authority bridge; WIT delivery is checked separately.
+    #[test]
+    fn s596_two_session_tools_have_distinct_opaque_identities() {
+        let owner = ModRef {
+            local: crate::LocalName::parse("kernel").unwrap(),
+            identity: "local/kernel".into(),
+        };
+        let toolsets = Toolsets::default();
+        let parent = toolsets.insert("authority-handle".into(), owner, "origin".into());
+        let one = toolsets.open_session(Arc::clone(&parent)).unwrap();
+        let two = toolsets.open_session(Arc::clone(&parent)).unwrap();
+        assert_ne!(one.identity, two.identity);
+        assert_eq!(one.identity.len(), 37);
+        assert!(one.identity.starts_with("agent:h"));
+        assert_eq!(one.toolset.id, parent.id);
+        assert_eq!(two.toolset.id, parent.id);
+        toolsets.remove_session(one.rep);
+        assert!(toolsets.get_session(one.rep).is_none());
+        assert!(toolsets.get_session(two.rep).is_some());
+    }
+
+    // HOST-F-76 (part): opening session resources is bounded per parent toolset.
+    #[test]
+    fn s596_session_tools_refuse_thirty_third_live_resource() {
+        let owner = ModRef {
+            local: crate::LocalName::parse("kernel").unwrap(),
+            identity: "local/kernel".into(),
+        };
+        let toolsets = Toolsets::default();
+        let parent = toolsets.insert("authority-handle".into(), owner, "origin".into());
+        let opened: Vec<_> = (0..32)
+            .map(|_| toolsets.open_session(Arc::clone(&parent)).unwrap())
+            .collect();
+        assert!(toolsets.open_session(Arc::clone(&parent)).is_none());
+        toolsets.remove_session(opened[0].rep);
+        assert!(toolsets.open_session(Arc::clone(&parent)).is_some());
+        toolsets.remove(parent.rep);
+        assert!(toolsets.get_session(opened[1].rep).is_none());
+    }
     use crate::LocalName;
 
     #[test]
