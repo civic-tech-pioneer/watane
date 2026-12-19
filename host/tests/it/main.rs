@@ -41,6 +41,7 @@ mod regress_s450;
 mod regress_s464;
 mod regress_s466;
 mod regress_s568;
+mod regress_s592;
 mod requests;
 mod runtime;
 mod s443_bad_refusal_admission;

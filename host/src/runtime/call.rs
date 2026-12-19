@@ -356,7 +356,9 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
     let has_manages = !manages.is_empty();
-    queued.manages.extend(manages);
+    if !(queued.root_drained && chain.fakes.is_some()) {
+        queued.manages.extend(manages);
+    }
     let start_manage_worker = has_manages
         && queued.root_drained
         && chain.fakes.is_none()
@@ -378,22 +380,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         let worker_host = Arc::clone(&host);
         if let Err(error) = std::thread::Builder::new()
             .name("watane-detached-manage".into())
-            .spawn(move || {
-                loop {
-                    let effects = {
-                        let mut queued = worker_chain
-                            .effects
-                            .lock()
-                            .expect("chain effects lock poisoned");
-                        if queued.manages.is_empty() {
-                            queued.manage_worker_running = false;
-                            break;
-                        }
-                        std::mem::take(&mut queued.manages)
-                    };
-                    worker_host.apply_manage(effects);
-                }
-            })
+            .spawn(move || drain_late_manages(&worker_host, &worker_chain))
         {
             eprintln!("watane: could not start detached manage delivery: {error}");
             chain
@@ -439,6 +426,20 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         }
     }
     Ok(changed)
+}
+
+fn drain_late_manages(host: &Host, chain: &Chain) {
+    loop {
+        let effects = {
+            let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
+            if queued.manages.is_empty() {
+                queued.manage_worker_running = false;
+                return;
+            }
+            std::mem::take(&mut queued.manages)
+        };
+        host.apply_manage(effects);
+    }
 }
 
 /// A refused host import cannot leave its task's staged writes or effects
@@ -1113,6 +1114,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
             .expect("lock poisoned: another thread panicked while holding it");
         let effects = std::mem::take(&mut *queued);
         queued.root_drained = true;
+        queued.manage_worker_running = chain.fakes.is_none();
         effects
     };
     let log = take_and_apply(host, &chain, chain.fakes.is_none() && result.is_ok());
@@ -1137,6 +1139,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         manages.iter().map(|e| e.record.clone()).collect()
     } else {
         host.apply_manage(manages);
+        drain_late_manages(host, &chain);
         Vec::new()
     };
     if publish {
@@ -2454,14 +2457,18 @@ fn process(delivery: &Delivery) {
             );
             take_and_apply(&host, &subscriber, result.is_ok());
             // The effects of a delivery apply after its invoke (6.10).
-            let manages = std::mem::take(
-                &mut subscriber
+            let manages = {
+                let mut queued = subscriber
                     .effects
                     .lock()
-                    .expect("lock poisoned: another thread panicked while holding it")
-                    .manages,
-            );
+                    .expect("chain effects lock poisoned");
+                let manages = std::mem::take(&mut queued.manages);
+                queued.root_drained = true;
+                queued.manage_worker_running = true;
+                manages
+            };
             host.apply_manage(manages);
+            drain_late_manages(&host, &subscriber);
             // Nested calls have also released their locks before these events run.
             host.events.ready(&subscriber);
             if let Err(error) = result {

@@ -453,6 +453,68 @@ fn s592_detached_commit_applies_its_manage_effect() {
 }
 
 #[test]
+fn adv_s592_detached_manage_overtakes_root_manage_order() {
+    let w = World::new(&["adv-s592-order", "counter", "shelf"], vec![]);
+    for spins in (0..40).chain((0..40).map(|_| 1)).chain((0..40).map(|_| 3)) {
+        w.host.enable(&local("counter")).unwrap();
+        w.app.reduced.lock().unwrap().clear();
+        w.call("adv-s592-order", "api.kick", json!([spins]))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let reduced = loop {
+            let reduced = w.app.reduced.lock().unwrap().clone();
+            if reduced.len() == 3 {
+                break reduced;
+            }
+            assert!(Instant::now() < deadline, "spins {spins}: {reduced:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let order: Vec<_> = reduced.into_iter().map(|(_, r)| r).collect();
+        assert_eq!(
+            order,
+            vec![
+                Reduction::Disable(local("counter")),
+                Reduction::OpenPage(local("shelf")),
+                Reduction::ClosePage(local("shelf")),
+            ],
+            "spins {spins}: effects applied out of commit order"
+        );
+    }
+}
+
+#[test]
+fn s592_subscriber_detached_commit_applies_its_manage_effect() {
+    let w = World::new(
+        &["s466-source", "s592-detached-subscriber", "shelf"],
+        vec![],
+    );
+    w.call("s466-source", "api.emit", json!({"value": 1}))
+        .unwrap();
+    assert!(w.app.reduced.lock().unwrap().is_empty());
+    w.call("s592-detached-subscri", "api.release", json!(null))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let reduced = w.app.reduced.lock().unwrap().clone();
+        if !reduced.is_empty() {
+            assert_eq!(
+                reduced,
+                vec![(
+                    local("s592-detached-subscri"),
+                    Reduction::OpenPage(local("shelf"))
+                )]
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "subscriber's detached manage was lost"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
 #[ignore = "slow: S457 full host install and management lifecycle"]
 fn ac4_s82_harness_fakes_and_records_open_page() {
     let h = harness_fakes();
