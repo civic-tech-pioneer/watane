@@ -1100,7 +1100,6 @@ impl Host {
             let identity = m.identity.clone();
             next.save(self.home())?;
             *catalog = next;
-            self.call_token(&identity).stop();
             let drain = self
                 .async_instances
                 .relay()
