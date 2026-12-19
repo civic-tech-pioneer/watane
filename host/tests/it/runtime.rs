@@ -842,23 +842,8 @@ fn ac5_s82_fixture_host_wit_copies_match_host_wit() {
                 let new_question = "store(tuple<string, string>), remove(string),\n                     skill-store(tuple<string, string>), skill-remove(string) }";
                 let legacy = expected.replace(new_question, old_question);
                 assert_ne!(legacy, expected);
-                // S596 adds session-specific tools to the same 0.2.0 world. The older
-                // fixture components keep their exact pre-S596 WIT to prove they still link.
-                let previous = expected
-                    .replace("  use agent-tools.{toolset};\n", "")
-                    .replace("  use claude-code.{identified-session};\n", "")
-                    .replace("  record identified-session { session: session, identity: string }\n", "")
-                    .replace("  record identified-starting { progress: stream<progress>, session: future<result<identified-session, start-error>> }\n", "")
-                    .replace("  start-with-tools: func(launch: string, tools: borrow<toolset>) -> result<identified-starting, start-error>;\n", "")
-                    .replace("    open-session: func() -> result<session-tools, tools-error>;\n", "")
-                    .replace("  resource session-tools {\n    identity: func() -> result<string, tools-error>;\n    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;\n  }\n", "");
-                assert_ne!(previous, expected);
-                let previous_legacy = previous.replace(new_question, old_question);
                 assert!(
-                    contents == expected
-                        || contents == legacy
-                        || contents == previous
-                        || contents == previous_legacy,
+                    contents == expected || contents == legacy,
                     "{} has a noncanonical host WIT",
                     path.display()
                 );
