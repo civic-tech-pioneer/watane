@@ -16,15 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S592: upkeep: host call-allowance and commit cores, and the https_stream flakes (#879, #810, #795, #762, #880, #889, #804)
-Sketched 2026-12-19 (Deputy Paper). Upkeep (the watane main line still has no ready item: collective-stack ST5 and ST7b wait on the human's demos). Host core guards first, then the two https_stream flakes. Builder Codex, reviewer Claude; the adversary runs on each fix that touches a check of spec/TECHNICAL.md 6 (the inbound allowance, the call token).
-1. A provider that traps gives its caller's inbound allowance back and leaves no import pending (#879); many page reloads with calls in flight never leave the allowance exhausted (#810); enabling an already-enabled mod keeps no stale call token (#795). Each with a regression test that fails before the fix.
-2. A detached commit's manages reach chain.effects so they are applied (#762), with a test; accounts.send host buffers count against the mod's memory limit, or the limit is recorded under spec/TECHNICAL.md 6 "Not protected" with why (#880).
-3. The https_stream flakes #889 and #804 pass 200 runs in a row under load after a fix at their root cause, named on the issue; one whose cause lies outside watane gets its evidence on the issue and stays open (Refs).
-- Touches: `host/` (runtime call path, enable, commit chain, accounts, https_stream tests), `host/runtime/TECHNICAL.md`, spec/TECHNICAL.md 6 lines only where a limit is recorded.
-- Leaves out: the other host flakes (#840, #767, #730, #727, #721, #645) and the pin issues (#850 to #852). No test is marked ignored or retried to make it pass.
-- Fixes each issue it finishes; Refs the rest, with the reason on the issue.
-
 ### S596: a Claude session the kernel starts reaches its mod's tools, and the tool's mod sees which session calls (Initiative part: context-editor / W3 + W2)
 Sketched 2026-12-19 ~10:18 UTC by Deputy Rock. Main line (the watane main line had no ready item; this is the first part of context-editor CE7, the human's "b: decompose first" of 2026-12-19). One slice for both parts: W3 alone is the path W2's Claude half is keyed on. Hand out when S592 merges (both may touch the host's runtime call path). Builder Codex, reviewer Claude. The adversary runs: it widens what a tool's mod sees (spec/TECHNICAL.md 6, W38/W39) and touches the session-privacy and borrowed-authority fences (host 19.5). No spec-check of its own (Deputy decisions).
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/context-editor.md (ccd6b94). Parts W3 and W2, verbatim:
