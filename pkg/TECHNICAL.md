@@ -508,6 +508,9 @@ defining `claude-session` type. The host checks a forwarded identity against
 the session it names. Any host resource in a parameter, an Err arm, or another wrapper such
 as `option`, `list`, tuple or record is refused at `Mod::read` under rule `import` or `export`,
 with `<interface>.<function>: host resource may cross a link only as a provider result<session,E>`.
+This refusal text keeps the pre-S596 shorthand for the admitted top-level
+session result. It also covers the exact identified-session record above;
+the text is retained so existing maker diagnostics stay stable.
 `toolset` refusals above still apply first. The host uses the same
 shape at its link check and excludes functions whose arguments or result hold a resource from
 page and tool callable lists (host 6.9). At run time it checks the session owner and hand-off

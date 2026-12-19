@@ -1529,6 +1529,7 @@ pub(super) fn linker(
                                             };
                                             if bridge.identity.lock().expect("session identity lock").as_deref() != Some(session_identity.as_str()) {
                                                 host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+                                                host.v2_sessions.take_if_owned(rep, &identity);
                                                 return Err(CallError::new(crate::CallCode::NotGranted, "session identity does not match the host session").into());
                                             }
                                             let target = crate::agent::ModRef {
@@ -1910,11 +1911,9 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 )),
                 "identity" => serde_json::json!(preview_caller(cx.data()).map_or_else(
                     || {
-                        frame
-                            .invocation
-                            .chain
-                            .agent
-                            .as_ref()
+                        matches!(frame.who, super::call::Who::Caller(crate::Caller::Agent(_)))
+                            .then(|| frame.invocation.chain.agent.as_ref())
+                            .flatten()
                             .and_then(|run| run.session_identity.clone())
                             .unwrap_or_else(|| frame.identity.clone())
                     },
@@ -2530,9 +2529,7 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            let identity = with_tools.then(|| {
-                                format!("agent:h{}", &crate::agent::streams::random_id()[..30])
-                            });
+                            let identity = with_tools.then(v2::session_identity);
                             *bridge.identity.lock().expect("session identity lock") =
                                 identity.clone();
                             inv.chain.host()?.apply_claude_v2(
@@ -2850,10 +2847,10 @@ fn link_agent_v2(
                                         let bridge = session.as_ref().map(|s| Arc::clone(&s.toolset))
                                             .or_else(|| if is_session { None } else { host.v2_toolsets.get(rep) });
                                         let Some(bridge) = bridge else {
-                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
+                                            return Ok(Err(serde_json::json!({"err": if is_session { "cancelled" } else { "not-yours" }})));
                                         };
                                         if host.v2_toolsets.get(bridge.rep).is_none() {
-                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
+                                            return Ok(Err(serde_json::json!({"err": if is_session { "cancelled" } else { "not-yours" }})));
                                         }
                                         if bridge.owner != inv.me() || bridge.origin != inv.origin {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
@@ -2949,7 +2946,7 @@ fn link_agent_v2(
                                 return write_json_result(
                                     &ty,
                                     results,
-                                    &serde_json::json!({"err":"not-yours"}),
+                                    &serde_json::json!({"err": if is_session { "cancelled" } else { "not-yours" }}),
                                 );
                             };
                             if bridge.owner != inv.me() || bridge.origin != inv.origin {
@@ -2963,7 +2960,7 @@ fn link_agent_v2(
                                 return write_json_result(
                                     &ty,
                                     results,
-                                    &serde_json::json!({"err":"not-yours"}),
+                                    &serde_json::json!({"err": if is_session { "cancelled" } else { "not-yours" }}),
                                 );
                             }
                             if function == "[method]session-tools.identity" {

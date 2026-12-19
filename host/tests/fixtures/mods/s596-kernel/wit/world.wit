@@ -1,6 +1,9 @@
 package mods:s596-kernel@0.1.0;
 interface api {
   openai-sessions: async func() -> string;
+  openai-nested: async func() -> string;
+  session-tools-after-drop: async func() -> string;
+  start-with-handle-refused: async func() -> string;
   claude-start: async func(launch: string) -> string;
   claude-shell-start: async func(launch: string) -> string;
   claude-close: func();

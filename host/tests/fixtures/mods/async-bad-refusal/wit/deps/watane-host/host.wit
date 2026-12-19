@@ -24,7 +24,10 @@ interface caller {
   use refusal.{code};
   who: func() -> result<string, code>;
   /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
-  /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
+  /// "page", "host", or "agent:<handle-name>" for a plain toolset call.
+  /// A session-bound tool call shows its opaque "agent:h<30 hex>" identity only
+  /// to the directly called tool mod; nested callees see the calling mod.
+  /// A pure read, no grant.
   identity: func() -> result<string, code>;
   connection: func() -> result<option<string>, code>;
   /// Scope approved for this caller's current Call, if any.
