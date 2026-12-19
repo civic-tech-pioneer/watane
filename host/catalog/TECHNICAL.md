@@ -625,6 +625,9 @@ started the chain returns (a top-level call, a tool call, or one delivery of
 before the chain's events are delivered, the host applies the chain's
 manage effects in order. Before each one it checks again that the manager
 holds `Manage` and is enabled, and drops the effect if not.
+A detached task that commits after its root invoke has returned applies its
+manage effects after that commit, in commit order, on a host worker so a
+reduction can safely disable the committing mod.
 An effect whose host function fails then (its mod was removed meanwhile)
 is dropped and logged; a dropped request ends `denied`.
 A read inside the call sees the catalog as it is at that moment, not the

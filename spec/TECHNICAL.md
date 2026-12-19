@@ -447,8 +447,6 @@ Not protected:
 - An object a mod passes as a parameter into another mod's call has no grant origin, so
   withdrawing a grant does not fence it; only disabling, updating or removing the maker does
   (section 4, objects; the human chose this; no fence is built).
-- A spinning call started during `remove`, after an `enable` on the still-enabled mod, can
-  outlive the remove and keep its caller waiting (watane#795).
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
@@ -456,6 +454,12 @@ Not protected:
   into one host value per byte before that import checks its size. This can
   amplify host memory while one call runs. `reader-stream.write` uses a
   typed `Vec<u8>` lift.
+- `accounts.send` buffers up to 2 MiB of request body per concurrent send in
+  host memory outside the sending instance's 64 MiB limit. The request body
+  cannot exceed 2 MiB, and the instance handle budget bounds the number of
+  concurrent sends, but their aggregate host memory is not charged to the
+  instance. Wasmtime's instance memory limiter does not count host-owned HTTP
+  body buffers; this remains a V5 device-use limit.
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
   and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
   step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51
