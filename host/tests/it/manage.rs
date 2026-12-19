@@ -424,6 +424,34 @@ fn ac3_s82_open_page_requires_manage_and_discards_a_failed_call() {
     assert!(w.app.reduced.lock().unwrap().is_empty());
 }
 
+// TECHNICAL 6.10: a detached commit can land after the root already applied
+// its effects, and must still deliver its manage reduction.
+#[test]
+fn s592_detached_commit_applies_its_manage_effect() {
+    let w = World::new(&["s592-detached-manager", "shelf"], vec![]);
+    w.call("s592-detached-manager", "api.kick", json!(null))
+        .unwrap();
+    assert!(w.app.reduced.lock().unwrap().is_empty());
+    w.call("s592-detached-manager", "api.release", json!(null))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let reduced = w.app.reduced.lock().unwrap().clone();
+        if !reduced.is_empty() {
+            assert_eq!(
+                reduced,
+                vec![(
+                    local("s592-detached-manager"),
+                    Reduction::OpenPage(local("shelf"))
+                )]
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "detached manage was not applied");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 #[ignore = "slow: S457 full host install and management lifecycle"]
 fn ac4_s82_harness_fakes_and_records_open_page() {

@@ -1,0 +1,10 @@
+package mods:s592-detached-manager@0.1.0;
+interface api {
+  kick: async func();
+  release: async func();
+}
+world manager {
+  import watane:host/manage@0.2.0;
+  import watane:host/state@0.2.0;
+  export api;
+}

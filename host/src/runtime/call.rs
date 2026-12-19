@@ -49,6 +49,8 @@ mod harness_value;
 struct Effects {
     events: Vec<(LocalName, EventRecord, u8)>,
     manages: Vec<crate::manage::Effect>,
+    root_drained: bool,
+    manage_worker_running: bool,
 }
 pub(crate) struct Chain {
     pub(crate) host: Weak<Host>,
@@ -353,7 +355,15 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
         host.timers.reload(&host);
     }
     let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
+    let has_manages = !manages.is_empty();
     queued.manages.extend(manages);
+    let start_manage_worker = has_manages
+        && queued.root_drained
+        && chain.fakes.is_none()
+        && !queued.manage_worker_running;
+    if start_manage_worker {
+        queued.manage_worker_running = true;
+    }
     let start_drainer = chain.publish && host.events.enqueue(inv, &events, changed);
     queued.events.extend(
         events
@@ -361,6 +371,38 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
     drop(queued);
+    // Applying a reduction may disable the committing mod, so it must run off
+    // its actor thread. One worker per chain drains later manage commits in order.
+    if start_manage_worker {
+        let worker_chain = Arc::clone(chain);
+        let worker_host = Arc::clone(&host);
+        if let Err(error) = std::thread::Builder::new()
+            .name("watane-detached-manage".into())
+            .spawn(move || {
+                loop {
+                    let effects = {
+                        let mut queued = worker_chain
+                            .effects
+                            .lock()
+                            .expect("chain effects lock poisoned");
+                        if queued.manages.is_empty() {
+                            queued.manage_worker_running = false;
+                            break;
+                        }
+                        std::mem::take(&mut queued.manages)
+                    };
+                    worker_host.apply_manage(effects);
+                }
+            })
+        {
+            eprintln!("watane: could not start detached manage delivery: {error}");
+            chain
+                .effects
+                .lock()
+                .expect("chain effects lock poisoned")
+                .manage_worker_running = false;
+        }
+    }
     // The root call may already have drained this job. One background worker
     // per emitter handles its later commits, away from the guest actor thread.
     if start_drainer {
@@ -1064,12 +1106,15 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
     };
     let result =
         invocation.invoke_with_cancel(&who, &function, args, subscription, internal, cancel);
-    let effects = std::mem::take(
-        &mut *chain
+    let effects = {
+        let mut queued = chain
             .effects
             .lock()
-            .expect("lock poisoned: another thread panicked while holding it"),
-    );
+            .expect("lock poisoned: another thread panicked while holding it");
+        let effects = std::mem::take(&mut *queued);
+        queued.root_drained = true;
+        effects
+    };
     let log = take_and_apply(host, &chain, chain.fakes.is_none() && result.is_ok());
     let deferred = chain.deferred.load(Ordering::Acquire);
     let events = effects

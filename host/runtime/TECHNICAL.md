@@ -549,9 +549,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    drop waits for the maker's destructor; disabling the holder during that wait
    also waits until the maker ends. Disable, update and
    removal interrupt the maker and advance its Wasmtime epoch before joining
-   its actor, so a spinning guest can end. Not yet for a call started during
-   `remove`, after an `enable` on the still-enabled mod put in a fresh interrupt: it can
-   outlive the remove (watane#795 makes such an `enable` keep its token). A refused method returns `gone` only
+   its actor, so a spinning guest can end. Enabling an already-enabled mod keeps
+   its call interrupt token and does not reload its actor. A refused method returns `gone` only
    for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
    `gone` case. Otherwise it traps the holder's store; its next call starts a
    new store. A maker's own `not_granted` is an ordinary call error, not an

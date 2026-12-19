@@ -1063,17 +1063,24 @@ impl Host {
         })
     }
     pub fn enable(&self, local: &LocalName) -> Result<(), HostError> {
-        let identity = self.get(local).map(|m| m.identity);
+        // An already enabled mod owns the token used by its running calls. Replacing
+        // it would let a call started during remove escape that removal's interrupt.
+        let mut identity = None;
         self.change_mod(local, |m| {
+            if m.enabled {
+                return Ok(());
+            }
             m.enabled = true;
+            identity = Some(m.identity.clone());
             Ok(())
         })?;
-        if let Some(identity) = identity {
-            self.call_interrupts
-                .lock()
-                .expect("call interrupt lock poisoned")
-                .insert(identity, Arc::new(CallInterrupt::new()));
-        }
+        let Some(identity) = identity else {
+            return Ok(());
+        };
+        self.call_interrupts
+            .lock()
+            .expect("call interrupt lock poisoned")
+            .insert(identity, Arc::new(CallInterrupt::new()));
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
         // A disabled mod's timers waited (19.6).
@@ -1516,6 +1523,25 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s592_enabling_enabled_mod_keeps_running_calls_token_and_skips_reload() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("counter")], 0).unwrap();
+        let local = LocalName::parse("counter").unwrap();
+        let identity = host.get(&local).unwrap().identity;
+        let token = host.call_token(&identity);
+        let mut reloads = host.bus.publication().subscribe();
+
+        host.enable(&local).unwrap();
+
+        assert!(Arc::ptr_eq(&token, &host.call_token(&identity)));
+        assert!(
+            reloads.try_recv().is_err(),
+            "enable restarted an active mod"
+        );
+    }
 
     // stop_all cancels each actor's pending calls. A timer worker can otherwise
     // keep the old Host (and its home lock) alive during a restart.
