@@ -221,12 +221,6 @@ impl Harness {
 
     /// Runs only a subscription export, as its provider slug.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError> {
-        if function.contains(':') || function.contains('/') {
-            return Err(CallError::new(
-                crate::CallCode::NoFunction,
-                format!("no subscription function {function}"),
-            ));
-        }
         let provider = {
             let catalog = self
                 .host
@@ -236,7 +230,33 @@ impl Harness {
             let compiled = catalog.components.get(&self.local).ok_or_else(|| {
                 CallError::new(crate::CallCode::NoFunction, "mod has no logic part")
             })?;
-            compiled.subscription_provider(function)?
+            compiled.subscription_provider(function).map_err(|error| {
+                if error.code != crate::CallCode::NoFunction
+                    || error.message.starts_with("ambiguous subscription function")
+                {
+                    return error;
+                }
+                if compiled.functions().iter().any(|candidate| {
+                    format!("{}.{}", candidate.interface, candidate.name) == function
+                        || format!("{}.{}", candidate.interface.interface(), candidate.name)
+                            == function
+                }) {
+                    CallError::new(
+                        crate::CallCode::NoFunction,
+                        format!("{function} is not a subscription export"),
+                    )
+                } else if function.contains(':') || function.contains('/') {
+                    CallError::new(
+                        crate::CallCode::NoFunction,
+                        format!("unknown provider or subscription export {function}"),
+                    )
+                } else {
+                    CallError::new(
+                        crate::CallCode::NoFunction,
+                        format!("no subscription function {function}"),
+                    )
+                }
+            })?
         };
         std::thread::scope(|scope| {
             std::thread::Builder::new()

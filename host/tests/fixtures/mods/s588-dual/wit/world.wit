@@ -1,0 +1,8 @@
+package mods:s588-dual@0.1.0;
+interface api { ping: async func() -> string; }
+world s588-dual {
+  import watane:host/caller@0.2.0;
+  export mods:alpha/events@0.1.0;
+  export mods:beta/events@0.1.0;
+  export api;
+}
