@@ -323,6 +323,7 @@ impl Host {
         )
     }
     /// A Claude session's token is bound to the existing toolset handle for authority.
+    #[cfg(unix)]
     pub(crate) fn issue_agent_session_token(
         &self,
         name: &str,
