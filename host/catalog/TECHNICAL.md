@@ -627,7 +627,12 @@ manage effects in order. Before each one it checks again that the manager
 holds `Manage` and is enabled, and drops the effect if not.
 A detached task that commits after its root invoke has returned applies its
 manage effects after that commit, in commit order, on a host worker so a
-reduction can safely disable the committing mod.
+reduction can safely disable the committing mod. For that detached commit,
+the host applies its manages before delivering its events; an earlier root's
+manages finish before either. Manage effects are keyed by the manager's local
+name: if it is removed and a new manager with `Manage` takes that name between
+commit and apply, the old effect can run as the new manager. This short race
+predates detached delivery and is not protected.
 An effect whose host function fails then (its mod was removed meanwhile)
 is dropped and logged; a dropped request ends `denied`.
 A read inside the call sees the catalog as it is at that moment, not the
