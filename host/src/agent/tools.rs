@@ -577,6 +577,7 @@ impl Host {
     }
     /// Mint a token for one live session after the handle's consent is ready.
     /// The handle name remains the route's authority; the identity is only caller data.
+    #[cfg(unix)]
     pub(crate) fn session_token(
         &self,
         id: &str,
