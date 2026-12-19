@@ -753,7 +753,8 @@ mod participant {
         assert_eq!(p.entries()[1].providers, [local("shelf")]);
         let value = serde_json::to_value(&p).unwrap();
         // All plan fields are checked against a literal; package bytes have an
-        // independent Python canonical framing and BLAKE3 oracle.
+        // independent Python canonical framing and BLAKE3 oracle. The package
+        // includes vendored host.wit, so S596's additive WIT changes these IDs.
         assert_eq!(value, expected_plan());
         drop(p);
         assert_eq!(
@@ -763,8 +764,8 @@ mod participant {
     }
     fn expected_plan() -> Value {
         json!({"entries":[
-            {"local":"shelf","identity":"local/shelf","slug":"shelf","name":"shelf","summary":"S11 shelf fixture.","version":"0.1.0","publisher":null,"package":"a735d3358253901f23e7ec84d1c34fe28e6b8e3a199c7a692c9ba3bb45c021b7","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"}],"new_grants":[{"kind":"storage"}],"providers":[],"edges":[],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs","shelf"]},"kept_state":false},
-            {"local":"recs","identity":"local/recs","slug":"recs","name":"recs","summary":"S11 recs fixture.","version":"0.1.0","publisher":null,"package":"14de7de3f581cd43929fc6972789c9e0dd7762f25840ffe5a8613adf949eaaa9","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"new_grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"providers":["shelf"],"edges":[{"consumer":"recs","interface":"mods:shelf/items@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"},{"consumer":"recs","interface":"mods:shelf/events@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"}],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs"],"call mods:shelf/items":["recs"],"subscribe mods:shelf/events":["recs"]},"kept_state":false}],"missing":[]})
+            {"local":"shelf","identity":"local/shelf","slug":"shelf","name":"shelf","summary":"S11 shelf fixture.","version":"0.1.0","publisher":null,"package":"4d4640bba60d92bd8f5fc4aa85ea2ebd4cedc88462760d5405b53ab65bd13adc","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"}],"new_grants":[{"kind":"storage"}],"providers":[],"edges":[],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs","shelf"]},"kept_state":false},
+            {"local":"recs","identity":"local/recs","slug":"recs","name":"recs","summary":"S11 recs fixture.","version":"0.1.0","publisher":null,"package":"ed9d5230a4b8f883e7f2275dd8fe191ec9144db13a3031f6b696eb6e2a7d10f0","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"new_grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"providers":["shelf"],"edges":[{"consumer":"recs","interface":"mods:shelf/items@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"},{"consumer":"recs","interface":"mods:shelf/events@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"}],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs"],"call mods:shelf/items":["recs"],"subscribe mods:shelf/events":["recs"]},"kept_state":false}],"missing":[]})
     }
     #[tokio::test]
     // HOST-F-22 (part): checks the missing provider with its version and consumer; not the entries, which a sibling checks.
