@@ -259,9 +259,15 @@ not keep a credential from a mod on their own. Three rules do:
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process.
 - MCP: `start-with-tools(launch, borrow<toolset>)` takes the caller's held toolset
-  resource. The host gives this run a distinct `/mcp/agent` token bound to the
+  resource, whose entries are `mod:interface`. Claude sessions are refused on
+  non-Unix builds. The host gives this run a distinct `/mcp/agent` token bound to the
   toolset's authority and to its opaque session identity (agent 19.5). Its MCP
-  config reaches `claude` on fd 3, and the token ends with the run. The
+  config reaches `claude` on fd 3. Only the directly called tool mod sees the
+  identity; nested callees see the calling mod. The token ends with the run.
+  Dropping the toolset or withdrawing its consent leaves the token row until
+  the session ends, but every request rechecks the handle and gets 401.
+  Tools under a handed-off session still use the starting provider's toolset
+  consent, which was given for this use (agent 19.5). The
   `identified-starting.session` answer gives the starter the same identity. The
   existing `start` and its launch document keep their 0.2.0 behavior; the
   document cannot supply an identity or a toolset resource.

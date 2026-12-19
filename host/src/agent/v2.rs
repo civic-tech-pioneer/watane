@@ -15,6 +15,11 @@ pub(crate) struct SessionMarker;
 pub(crate) struct ToolsetMarker;
 pub(crate) struct SessionToolsMarker;
 
+/// A session identity is opaque caller data, never a resource or authority key.
+pub(crate) fn session_identity() -> String {
+    format!("agent:h{}", &super::streams::random_id()[..30])
+}
+
 #[derive(
     Clone,
     Copy,
@@ -230,7 +235,7 @@ impl Toolsets {
             return None;
         }
         let rep = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let identity = format!("agent:h{}", &super::streams::random_id()[..30]);
+        let identity = session_identity();
         let bridge = Arc::new(SessionToolsBridge {
             rep,
             toolset,

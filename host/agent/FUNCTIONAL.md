@@ -33,7 +33,7 @@ Ids keep their `HOST-F-<n>` form, unchanged by the split; requirements that span
 
 ### 2.3 Callers and consents (serves V5)
 
-- **HOST-F-65** The host must tell a mod the identity of its caller (`<publisher>/<slug>`, `local/<slug>`, `page`, `agent:<handle-name>`, or `host`), taken from the transport and never from a request field. Traces: F-AGENT-7.
+- **HOST-F-65** The host must tell a mod the identity of its caller (`<publisher>/<slug>`, `local/<slug>`, `page`, `agent:<handle-name>`, or `host`), taken from the transport and never from a request field. A session-bound tool call shows its host-minted `agent:h<30 hex>` identity only to the directly called tool mod; every nested callee sees the calling mod. A plain `toolset.call` shows `agent:<handle-name>`. Traces: F-AGENT-7.
 - **HOST-F-68** The host must keep the consents of workspace, account `openai` and toolset per origin client with the grants, must tell the requester `consent-pending {what}` once while one waits, and must end the dependent streams and close the dependent handles when one is withdrawn. Traces: F-AGENT-9, F-INST-5.
   > For a 0.2.0 mod: `consent-pending {what}` is sent once on the `progress` stream of a start, `accounts.send` or `agent-tools.open`, and a withdrawn consent ends the dependent work and closes the dependent resources (`session`, `toolset`) through the fences.
 - **HOST-F-75** A toolset consent must cover only the functions its words named; a function the toolset gains later, a function of a mod that has since gained `Manage`, and a function of a different mod installed under a removed mod's local name must reach no agent until the participant consents again. Traces: F-AGENT-1, F-AGENT-4, F-AGENT-7.
@@ -104,7 +104,7 @@ component stream and page-reader scenarios use the 0.2.0 fixtures of TECHNICAL 1
   `"https://judge.example"`, and with `/v1` or `?q` it fails `bad_request`. In
   a preview with `--fake-claude`, a `claude-code` start runs that program; with
   none it ends `no-binary`; `account: "openai"` ends `no-account`.
-- **HOST-S-60 Tools** (HOST-F-70). `agent-tools.open` returns a `toolset` resource after consent. `describe` lists `parallel: true` for a tool whose WIT doc comment holds `@parallel`; `toolset.call` is async and returns the result directly. The tool's mod sees `caller.identity()` `agent:h<30 hex>`, and a toolset names a `manage` function only when the consent named it. Keyed job streams are gone. Removed in S574 (0.1.0 only).
+- **HOST-S-60 Tools** (HOST-F-70). `agent-tools.open` returns a `toolset` resource after consent. `describe` lists `parallel: true` for a tool whose WIT doc comment holds `@parallel`; `toolset.call` is async and returns the result directly. A plain call shows the handle through `caller.identity()`; `session-tools.call` shows the session identity only to the tool's own frame. A toolset names a `manage` function only when the consent named it. Keyed job streams are gone. Removed in S574 (0.1.0 only).
 - **HOST-S-61 Subscriber is its own origin** (HOST-F-73). Given `notes` holding a
   workspace consent for folder `F` and the account consent `openai`, and a
   mod `z` with `claude-code` granted, `Http` `api.openai.com` granted, and a

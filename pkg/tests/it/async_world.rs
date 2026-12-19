@@ -8,10 +8,10 @@ interface refusal { enum code { bad-request, no-mod, no-function, disabled, not-
 interface state { use refusal.{code}; type label = string; get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, code>; }
 interface caller { cancelled: func() -> bool; on-cancel: async func(); }
 interface timer-sink { fired: async func(id: string); }
-interface agent-tools { resource toolset; }
+interface agent-tools { resource toolset; resource session-tools; }
 interface claude-session { resource session; }
 interface claude-types { type id = u32; }
-interface claude-code { use claude-session.{session}; start: async func() -> u32; }
+interface claude-code { use claude-session.{session}; record identified-session { session: session, identity: string } start: async func() -> u32; }
 interface claude-code-shell { start: async func() -> u32; }
 interface identity-sign { own-public-key: func() -> string; }
 interface agent-access { ask: async func() -> stream<list<u8>>; }
@@ -996,6 +996,107 @@ world provider { export api; }";
             "api.give: host resource may cross a link only as a provider result<session,E>",
         );
     }
+}
+
+#[test]
+fn s596_identified_session_aliases_consumer_and_depth() {
+    let provider = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-code@0.2.0.{identified-session};
+type answer = identified-session;
+give: async func() -> result<answer, string>; }
+world provider { export api; }";
+    assert_eq!(read(provider, true, None).unwrap().world().exports.len(), 1);
+    let consumer = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    assert_eq!(
+        read(consumer, true, Some(provider))
+            .unwrap()
+            .world()
+            .calls
+            .len(),
+        1
+    );
+
+    let mut aliases = String::new();
+    aliases.push_str("type a0 = identified-session;\n");
+    for i in 1..=80 {
+        aliases.push_str(&format!("type a{i} = a{};\n", i - 1));
+    }
+    let deep = format!(
+        "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-code@0.2.0.{{identified-session}};\n{aliases} give: async func() -> result<a80, string>; }}\nworld provider {{ export api; }}"
+    );
+    refused(
+        &deep,
+        true,
+        None,
+        Rule::Export,
+        "api.give: type aliases exceed the 64-level signature scan limit",
+    );
+    refused(
+        consumer,
+        true,
+        Some(&deep),
+        Rule::Import,
+        "api.give: type aliases exceed the 64-level signature scan limit",
+    );
+}
+
+#[test]
+fn s596_identified_session_wrappers_and_session_tools_refused() {
+    for (definition, label) in [
+        ("take: async func(value: identified-session);", "api.take"),
+        (
+            "wrong: async func() -> result<string, identified-session>;",
+            "api.wrong",
+        ),
+        (
+            "wrapped: async func() -> option<identified-session>;",
+            "api.wrapped",
+        ),
+        ("bare: async func() -> identified-session;", "api.bare"),
+    ] {
+        let provider = format!(
+            "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-code@0.2.0.{{identified-session}}; {definition} }}\nworld provider {{ export api; }}"
+        );
+        refused(
+            &provider,
+            true,
+            None,
+            Rule::Export,
+            &format!(
+                "{label}: host resource may cross a link only as a provider result<session,E>"
+            ),
+        );
+        let consumer = "package mods:asyncmod@0.1.0; interface local { run: async func(); } world asyncmod { import mods:provider/api@0.1.0; export local; }";
+        refused(
+            consumer,
+            true,
+            Some(&provider),
+            Rule::Import,
+            &format!(
+                "{label}: host resource may cross a link only as a provider result<session,E>"
+            ),
+        );
+    }
+    let provider = "package mods:provider@0.1.0;
+interface api { use watane:host/agent-tools@0.2.0.{session-tools}; give: async func() -> result<session-tools, string>; }
+world provider { export api; }";
+    refused(
+        provider,
+        true,
+        None,
+        Rule::Export,
+        "api.give: host resource may cross a link only as a provider result<session,E>",
+    );
+    let consumer = "package mods:asyncmod@0.1.0; interface local { run: async func(); } world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    refused(
+        consumer,
+        true,
+        Some(provider),
+        Rule::Import,
+        "api.give: host resource may cross a link only as a provider result<session,E>",
+    );
 }
 
 #[test]
