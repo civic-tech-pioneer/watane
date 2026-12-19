@@ -369,15 +369,17 @@ params],"additionalProperties":false}`.
 
 `issue_token(toolset, handle)`: 32 bytes from `getrandom::fill`, encoded
 base64url without padding, with the prefix `wt_` (46 chars). The host
-keeps only `blake3(token)` in memory, mapped to (toolset, handle).
+keeps only `blake3(token)` in memory, mapped to (toolset, handle, optional
+session identity). The handle decides authority; the identity is caller data.
 `TokenId` is the hex of the first 8 bytes of that hash. A token lives until
 `end_token` or until the host stops; tokens are never written to disk. In a
 participant home, only the app issues toolset tokens, in its process (W6);
 the host also issues a token for each handle that `agent-tools.open` opens,
 when it opens; `/mcp/agent` answers it 401 until the toolset consents are held (19.5, 19.7;
-W6 as changed in spec §7). Only a launch's `agent-handle` hands that token to `claude`, on
-fd 3, and no 0.2.0 launch carries one (19.3, The run, MCP), so today a handle token
-reaches no 0.2.0 `claude`. `issue_token` for the name `agent` fails `no_toolset`, also when
+W6 as changed in spec §7). A `start-with-tools` call gives its Claude session a
+distinct token for the held toolset, on fd 3 (19.3, The run, MCP). The token
+ends when that session ends; calls already admitted may finish. `issue_token`
+for the name `agent` fails `no_toolset`, also when
 a legacy toolset of that name is held (10.1): the only tokens bound to `agent` are handle tokens. In a
 preview, the program `watane` issues one token for `preview` with handle
 `preview` at start.

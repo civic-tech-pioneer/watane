@@ -70,6 +70,8 @@ pub(crate) struct AgentRun {
     pub(crate) handle: String,
     pub(crate) tool: String,
     pub(crate) install: Option<u64>,
+    /// Opaque caller data, never used to look up a handle or decide authority.
+    pub(crate) session_identity: Option<String>,
 }
 /// The end of an agent's call of a tool: the host did not start it, or it ran and failed.
 pub(crate) enum AgentFailure {
@@ -371,6 +373,7 @@ fn usable(host: &Host, id: &str, owner: &ModRef, origin: &str) -> Result<Vec<Str
 /// A 0.2.0 call awaits its tool instead of opening a legacy job stream. The
 /// run still enters through `run_agent`, which rechecks the handle, consent,
 /// origin and tool install immediately before execution.
+#[cfg(test)]
 pub(crate) fn direct_call(
     host: &Arc<Host>,
     id: &str,
@@ -378,6 +381,19 @@ pub(crate) fn direct_call(
     origin: &str,
     tool: &str,
     args: &str,
+) -> Value {
+    direct_call_with_identity(host, id, owner, origin, tool, args, None)
+}
+
+/// A session identity changes caller data only. The handle still selects all authority checks.
+pub(crate) fn direct_call_with_identity(
+    host: &Arc<Host>,
+    id: &str,
+    owner: &ModRef,
+    origin: &str,
+    tool: &str,
+    args: &str,
+    session_identity: Option<&str>,
 ) -> Value {
     let toolsets = match usable(host, id, owner, origin) {
         Ok(toolsets) => toolsets,
@@ -401,6 +417,7 @@ pub(crate) fn direct_call(
         handle: name,
         tool: tool.to_owned(),
         install: found.install,
+        session_identity: session_identity.map(str::to_owned),
     };
     match crate::runtime::call::run_agent(host, &run, handle, &found.local, &found.function, input)
     {
@@ -557,6 +574,21 @@ impl Host {
             },
             _ => Readiness::Gone,
         }
+    }
+    /// Mint a token for one live session after the handle's consent is ready.
+    /// The handle name remains the route's authority; the identity is only caller data.
+    pub(crate) fn session_token(
+        &self,
+        id: &str,
+        origin: &str,
+        identity: &str,
+    ) -> Option<crate::Token> {
+        let name = {
+            let live = self.handles.lock();
+            let entry = live.get(id)?;
+            (entry.origin == origin && entry.wait == Wait::Ready).then(|| entry.name.clone())?
+        };
+        self.issue_agent_session_token(&name, identity).ok()
     }
 
     /// A page watcher reads both the current state and every pending transition

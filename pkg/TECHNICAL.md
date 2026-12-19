@@ -500,9 +500,12 @@ or `response` may cross a mod link in a parameter or result, including a wrapper
 HTTP resource is refused under rule `import` or `export` with
 `<interface>.<function>: a borrowed HTTP resource cannot cross a link`.
 Other host resources may cross a mod link only as the owned `session`
-in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
+in the Ok arm of a provider export's top-level `result<session,E>`, or in the
+exact Ok record `{session: session, identity: string}` of a top-level result,
+and the matching consumer
 import. Type aliases of that session, including a re-export through `claude-code`, keep the
-defining `claude-session` type. Any host resource in a parameter, an Err arm, or a wrapper such
+defining `claude-session` type. The host checks a forwarded identity against
+the session it names. Any host resource in a parameter, an Err arm, or another wrapper such
 as `option`, `list`, tuple or record is refused at `Mod::read` under rule `import` or `export`,
 with `<interface>.<function>: host resource may cross a link only as a provider result<session,E>`.
 `toolset` refusals above still apply first. The host uses the same

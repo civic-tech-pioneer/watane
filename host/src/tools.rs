@@ -83,6 +83,8 @@ fn token_id(hash: &blake3::Hash) -> TokenId {
 struct Binding {
     toolset: ToolsetName,
     handle: Handle,
+    /// Opaque caller data. The handle above is always the authority key.
+    session_identity: Option<String>,
     in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
 /// A tool call keeps its token slot until the response is ready, including
@@ -320,6 +322,26 @@ impl Host {
             &Handle::parse(name)?,
         )
     }
+    /// A Claude session's token is bound to the existing toolset handle for authority.
+    pub(crate) fn issue_agent_session_token(
+        &self,
+        name: &str,
+        identity: &str,
+    ) -> Result<Token, HostError> {
+        let mut tools = self.tools.lock().expect("tools lock");
+        let token = mint(
+            &mut tools,
+            &ToolsetName::parse("agent")?,
+            &Handle::parse(name)?,
+        )?;
+        if let Some(binding) = tools
+            .tokens
+            .get_mut(blake3::hash(token.as_str().as_bytes()).as_bytes())
+        {
+            binding.session_identity = Some(identity.to_owned());
+        }
+        Ok(token)
+    }
     pub fn end_token(&self, id: &TokenId) -> bool {
         let mut tools = self
             .tools
@@ -473,6 +495,7 @@ fn mint(tools: &mut Tools, toolset: &ToolsetName, handle: &Handle) -> Result<Tok
         Binding {
             toolset: toolset.clone(),
             handle: handle.clone(),
+            session_identity: None,
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         },
     );
@@ -645,6 +668,7 @@ pub(crate) async fn respond(host: &Arc<Host>, request: Request<Body>) -> Respons
                     handle: binding.handle.to_string(),
                     tool: name.to_owned(),
                     install: tool.install,
+                    session_identity: binding.session_identity.clone(),
                 };
                 host.call_agent_async(
                     run,
@@ -693,6 +717,7 @@ mod tests {
         let binding = Binding {
             toolset: ToolsetName::parse("example").unwrap(),
             handle: Handle::parse("agent").unwrap(),
+            session_identity: None,
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         };
         let mut slots: Vec<_> = (0..32)
@@ -713,6 +738,7 @@ mod tests {
             Binding {
                 toolset: ToolsetName::parse("t").unwrap(),
                 handle: Handle::parse("agent").unwrap(),
+                session_identity: None,
                 in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(32)),
             },
         );

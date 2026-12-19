@@ -1,0 +1,14 @@
+package mods:s596-kernel@0.1.0;
+interface api {
+  openai-sessions: async func() -> string;
+  claude-start: async func(launch: string) -> string;
+  claude-shell-start: async func(launch: string) -> string;
+  claude-close: func();
+}
+world s596-kernel {
+  import watane:host/agent-tools@0.2.0;
+  import watane:host/claude-code@0.2.0;
+  import watane:host/claude-code-shell@0.2.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

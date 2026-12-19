@@ -35,7 +35,7 @@ argument.
 | `mode` | `manual`, `accept-edits`, `plan`, `dont-ask` | `--permission-mode=` with Claude's names: `default`, `acceptEdits`, `plan`, `dontAsk`; `system/init` has `permissionMode` in the same names (an absent `mode` reads `default`) |
 | `ask` | bool; `true` refused under the shell grant | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
 | `pre-tool-check` | `{timeout-s: 5..120}` | the host's PreToolUse callback in `initialize` |
-| `agent-handle` | 32 lowercase hex characters, the internal id of a live toolset that the origin client holds. A 0.2.0 mod never sees such an id (a `toolset` is an owned resource, 19.5), so no 0.2.0 launch carries one (The run, MCP) | fd 3 (The run, MCP) |
+| `agent-handle` | 32 lowercase hex characters, the internal id of a live toolset that the origin client holds. A 0.2.0 mod never sees such an id (a `toolset` is an owned resource, 19.5), so no 0.2.0 launch document can name one. `start-with-tools` supplies the resource separately (The run, MCP) | fd 3 (The run, MCP) |
 | `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9: subagents stay `--agents=` flags) | `--agents=` |
 | `subagent-depth` | 0..3, default 1; 0 also removes `Task` | env `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` |
 | `skills` | `{name [a-z0-9-]{1,64}, files}`; paths under the skill folder, no `..`, 1 MiB in all; a `SKILL.md` that starts with `---` has strict frontmatter, below | the run folder's plugin, `--plugin-dir=` |
@@ -258,12 +258,13 @@ not keep a credential from a mod on their own. Three rules do:
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process.
-- MCP: a launch that names an `agent-handle` gets that toolset's MCP config, with its
-  memory-only token (19.5), on a pipe that `claude` inherits as fd 3; the launch parser
-  and this pipe are still in the host. Today no 0.2.0 launch carries a toolset to
-  `claude`: a `toolset` is an owned resource whose id a mod never sees, and a launch
-  document is text. So a 0.2.0 Claude Code session does not get its mod's agent tools,
-  and no `/mcp/agent` token reaches a 0.2.0 `claude` (a current limit; HOST-S-65).
+- MCP: `start-with-tools(launch, borrow<toolset>)` takes the caller's held toolset
+  resource. The host gives this run a distinct `/mcp/agent` token bound to the
+  toolset's authority and to its opaque session identity (agent 19.5). Its MCP
+  config reaches `claude` on fd 3, and the token ends with the run. The
+  `identified-starting.session` answer gives the starter the same identity. The
+  existing `start` and its launch document keep their 0.2.0 behavior; the
+  document cannot supply an identity or a toolset resource.
 
 **The control protocol.**
 

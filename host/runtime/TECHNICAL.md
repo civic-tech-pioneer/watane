@@ -506,9 +506,12 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    new request with its own options; sending the moved request unchanged uses
    default transport timeouts. Its network grant is checked at `send`.
    Other host resources are admitted only as the owned Ok of a provider export's
-   top-level `result<session,E>` (with no host resource in E). The host and pkg
-   refuse every other host resource shape at link admission; the allowed hand-off
-   still gets its move and ownership checks.
+   top-level `result<session,E>` or `result<identified-session,E>` where the
+   latter's Ok record is exactly `{session: session, identity: string}`. E holds
+   no host resource. The host checks the forwarded identity against the session
+   bridge before handing it to the caller. The host and pkg refuse every other
+   host resource shape at link admission; the allowed hand-off still gets its
+   move and ownership checks.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
@@ -524,7 +527,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    A pipe carries no host resource except the body inside a moved HTTP request
    or response: pkg and the host refuse other such linked signatures at
    admission (19.1). A `session` can move once only as
-   a provider's top-level `result<session,E>` Ok. A `toolset` never crosses a
+   a provider's top-level `result<session,E>` or identified-session Ok. A `toolset` never crosses a
    link. A linked function that carries a mod-defined object cannot also carry
    a future, stream or error context: pkg and the host refuse it at admission.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
@@ -715,7 +718,8 @@ host adds no call deadline (6.3).
 Known limit: an abandoned in-flight call can keep the last `Host` alive and its home locked in-process after outside handles close; process exit releases the home.
 
 Before a nested call can run, the link check refuses a host resource outside
-the owned Ok of a provider export's top-level `result<session,E>`, including
+the owned Ok of a provider export's top-level `result<session,E>` or the
+exact identified-session record described in 6.6 step 4, including
 resource parameters and wrapped results (6.6 step 4, 19.1).
 
 A trap is classified as above, then 6.6 step 8 ends the store; the other tasks of the

@@ -177,9 +177,12 @@ interface claude-session {                     // no grant; the owner is the cal
   }
 }
 interface claude-code {                        // grant: ClaudeCode
-  use claude-types.{start-error, progress};  use claude-session.{session};
+  use claude-types.{start-error, progress};  use claude-session.{session}; use agent-tools.{toolset};
   record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  record identified-session { session: session, identity: string }
+  record identified-starting { progress: stream<progress>, session: future<result<identified-session, start-error>> }
   start: func(launch: string) -> result<starting, start-error>;
+  start-with-tools: func(launch: string, tools: borrow<toolset>) -> result<identified-starting, start-error>;
 }
 interface claude-code-shell { /* the same, grant: ClaudeCodeShell */ }
 interface accounts {                           // one Http grant per [http] host (pkg 4.5); the account's own rules (19.4) apply too
@@ -197,6 +200,11 @@ interface agent-tools {                        // no grant; a toolset needs cons
   variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
   resource toolset {
     describe: func() -> result<list<tool>, tools-error>;
+    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
+    open-session: func() -> result<session-tools, tools-error>;
+  }
+  resource session-tools {
+    identity: func() -> result<string, tools-error>;
     call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
   }
   record opening { progress: stream<progress>, toolset: future<result<toolset, tools-error>> }
@@ -259,8 +267,11 @@ while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
 forbidden header) are the immediate `result` of the start, as today.
 The host and pkg refuse a linked function with a host resource at any shape
 other than a provider's top-level `result<session,E>` with an owned `session`
-in Ok and no host resource in E. They refuse wrapped results and all resource
-parameters before the function runs. A dropped pending `session` future or
+in Ok, or `result<identified-session,E>` where `identified-session` has exactly
+`{session: session, identity: string}` in that order. Neither E may hold a host
+resource. At the second hand-off the host checks the identity against the
+session bridge before transferring the resource. They refuse every other
+wrapped result and all resource parameters before the function runs. A dropped pending `session` future or
 starting progress stream closes its session and Claude process.
 
 ### 19.2 Page connection transport
@@ -333,7 +344,9 @@ handles and stored-state quota; 6.3 sets no guest fuel or wall-time limit.
 
 **Known limit** (accepted by the product owner). A normal update of the tool's mod that lands after a `toolset.call` looked the tool up and before the call resolves the export can make that call fail with a generic refusal (`refused(no-mod)`, `refused(no-function)`, or `refused(bad-request)` for arguments that no longer decode) before the host's authority check at the call decides (above): the tool still does not run, but the caller gets that refusal instead of `unknown-tool`.
 
-**Claude Code.** No 0.2.0 launch carries a toolset to `claude`: a `toolset` is an owned resource whose id a mod never sees, so a launch document cannot name it (19.3, The run, MCP). A 0.2.0 Claude Code session therefore does not get its mod's agent tools, and the memory-only `/mcp/agent` tokens (10.2) reach no 0.2.0 `claude`. This is a current limit.
+**Session tools.** `toolset.open-session()` returns an owned `session-tools` resource with a fresh opaque identity. At most 32 may be live per parent toolset; another open refuses `limit-handles`. `session-tools.identity()` returns `agent:h<30 lowercase hex>`. Its async `call(key, tool, args)` has the same checks and 32-call bound as `toolset.call`; the host supplies the identity to the tool mod through `caller.identity()`. Two resources never reuse an identity. The value is data only: no route, resource method or host function accepts it to name or reach a session or toolset. The authority is still the opening toolset's handle, origin, consented functions and grants. `caller.who()` remains `agent:<authority handle>`. Neither read changes a grant or a consent. Dropping the parent toolset makes its session tools unusable. A borrowed-authority call cannot open one.
+
+**Claude Code.** `claude-code.start-with-tools(launch, borrow<toolset>)` and its shell twin accept a toolset the calling mod holds. Their `identified-starting.session` future returns `identified-session {session, identity}` after the same checks as `start`. The host creates the identity for that start, makes a distinct memory-only `/mcp/agent` token for that session and passes its config to `claude` on fd 3. The token uses the held toolset handle for every authority check and supplies the identity only as caller data. The host revokes it when the session stops or fails. A request admitted before revocation may finish; a request admitted afterward gets 401. The launch text cannot name a toolset or assert an identity. The existing `start` and `toolset.call` retain their signatures and behavior for existing 0.2.0 mods. The OpenAI kernel path uses `toolset.open-session`, then its `session-tools` calls; the kernel keeps the identity returned at session creation.
 
 ### 19.6 Requests and timers
 
