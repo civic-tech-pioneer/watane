@@ -634,6 +634,10 @@ are keyed by the manager's local
 name: if it is removed and a new manager with `Manage` takes that name between
 commit and apply, the old effect can run as the new manager. This short race
 predates detached delivery and is not protected.
+If the host cannot spawn the detached manage worker, the chain's queued
+manages remain unapplied until another detached commit starts a worker; this
+requires an OS thread-spawn failure and is an accepted availability limit
+(S592 R2.2).
 An effect whose host function fails then (its mod was removed meanwhile)
 is dropped and logged; a dropped request ends `denied`.
 A read inside the call sees the catalog as it is at that moment, not the
