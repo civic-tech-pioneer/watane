@@ -339,4 +339,8 @@ These come later (`VISION.md`, Later):
 - finding mods through the search of a code host, such as a GitHub topic;
 - secrets for the programs that an agent runs in a Claude Code shell session
   (`gh`, `aws`): the agent could read any value in that session's
-  environment, so none goes there until a story needs it.
+  environment, so none goes there until a story needs it;
+- a host capability over the operating system's secure storage, so that a
+  vault mod keeps its values encrypted (the human, 2026-12-07); it changes
+  F-VAULT-1, so it is designed when picked up. Until then a vault keeps
+  its values in its own state.
