@@ -550,8 +550,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    also waits until the maker ends. Disable, update and
    removal interrupt the maker and advance its Wasmtime epoch before joining
    its actor, so a spinning guest can end. Enabling an already-enabled mod keeps
-   its live call interrupt token and does not reload its actor; if a race left
-   that token stopped, enable replaces it. A refused method returns `gone` only
+   its call interrupt token and does not reload its actor, even if that token
+   is stopped. A disable racing an enable can leave an enabled mod with a
+   stopped token; its calls are refused until it is disabled and enabled
+   again. This is a fail-safe liveness limit (S592 R2). A refused method returns `gone` only
    for a top-level `result<_, E>` whose enum or variant `E` has a payload-free
    `gone` case. Otherwise it traps the holder's store; its next call starts a
    new store. A maker's own `not_granted` is an ordinary call error, not an
