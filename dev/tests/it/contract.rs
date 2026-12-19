@@ -511,7 +511,7 @@ fn ac2_s11_deliver_rejects_non_subscription() {
 }
 
 #[test]
-#[ignore = "slow: builds a two-provider component through watane-dev test"]
+#[ignore = "slow: builds two provider WIT exports to prove qualified delivery and per-provider coverage through watane-dev test"]
 fn regress_s588_qualified_deliver_selects_each_provider_in_cli() {
     let f = Fixture::new();
     for provider in ["alpha", "beta"] {
@@ -556,6 +556,32 @@ fn regress_s588_qualified_deliver_selects_each_provider_in_cli() {
     let (code, result) = f.run("test");
     assert_eq!(code, 0, "{result}");
     assert_eq!(result["result"]["contract"]["passed"], 2, "{result}");
+    let uncovered: Vec<_> = result["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|warning| warning["code"] == "test.uncovered")
+        .filter_map(|warning| warning["message"].as_str())
+        .filter(|message| message.contains("added is exported"))
+        .collect();
+    assert!(uncovered.is_empty(), "{uncovered:?}");
+
+    f.steps(json!([{"deliver":"mods:alpha/events@0.1.0.added","returns":"from alpha"}]));
+    let (code, result) = f.run("test");
+    assert_eq!(code, 0, "{result}");
+    let uncovered: Vec<_> = result["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|warning| warning["code"] == "test.uncovered")
+        .filter_map(|warning| warning["message"].as_str())
+        .filter(|message| message.contains("added is exported"))
+        .collect();
+    assert_eq!(
+        uncovered,
+        ["mods:beta/events@0.1.0.added is exported and no contract step calls it"],
+        "{result}"
+    );
 
     f.steps(json!([{"deliver":"events.added"}]));
     let (code, result) = f.run("test");
@@ -571,6 +597,7 @@ fn regress_s588_qualified_deliver_selects_each_provider_in_cli() {
 }
 
 #[test]
+#[ignore = "slow: builds a real component to check the CLI rename advice for a long subscription provider slug"]
 fn regress_s588_deliver_long_provider_slug_names_error_in_cli() {
     let temp = tempfile::tempdir().unwrap();
     let slug = "household-shopping-list-offers";

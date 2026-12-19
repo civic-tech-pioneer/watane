@@ -527,12 +527,13 @@ fn deliver_provider_name_error_in(
         let iface = short.rsplit('/').next().unwrap_or(short);
         if instance.exports(engine).any(|(function, item)| {
             matches!(item.ty, ComponentItem::ComponentFunc(_))
-                && format!("{iface}.{function}") == requested
+                && (format!("{iface}.{function}") == requested
+                    || format!("{interface}.{function}") == requested)
         }) {
             matching.push(slug);
         }
     }
-    if matching.len() == 1 && matching[0].len() > 24 {
+    if matching.len() == 1 && watane_host::LocalName::parse(matching[0]).is_err() {
         let slug = matching[0];
         Some(watane_host::CallError {
             code: watane_host::CallCode::BadRequest,
@@ -545,26 +546,51 @@ fn deliver_provider_name_error_in(
     }
 }
 
-/// The `<interface>.<function>` names of every function of every interface instance the built
-/// component exports. None when logic.wasm cannot be read.
-fn exported_names(dir: &Path) -> Option<Vec<String>> {
+/// Each built export's usable contract name and full alias. Shared subscription short names use
+/// their provider-qualified form; unique and own exports use the short form. None without logic.wasm.
+fn exported_names(dir: &Path, slug: &str) -> Option<Vec<(String, String)>> {
     use wasmtime::component::Component;
     use wasmtime::component::types::ComponentItem;
     let engine = wasmtime::Engine::default();
     let component = Component::from_file(&engine, dir.join("logic.wasm")).ok()?;
-    let mut names = Vec::new();
+    let mut exports = Vec::new();
+    let own = format!("mods:{slug}/");
     for (interface, item) in component.component_type().exports(&engine) {
-        let interface = interface.split('@').next().unwrap_or(interface);
+        let unversioned = interface.split('@').next().unwrap_or(interface);
         if let ComponentItem::ComponentInstance(instance) = item.ty {
-            let short = interface.rsplit('/').next().unwrap_or(interface);
+            let short = unversioned.rsplit('/').next().unwrap_or(unversioned);
             for (function, item) in instance.exports(&engine) {
                 if matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                    names.push(format!("{short}.{function}"));
+                    exports.push((
+                        format!("{short}.{function}"),
+                        format!("{interface}.{function}"),
+                        unversioned.starts_with(&own),
+                    ));
                 }
             }
         }
     }
-    Some(names)
+    Some(
+        exports
+            .iter()
+            .map(|(short, qualified, is_own)| {
+                let duplicate_subscription = !is_own
+                    && exports
+                        .iter()
+                        .filter(|(candidate, _, own)| !own && candidate == short)
+                        .count()
+                        > 1;
+                (
+                    if duplicate_subscription {
+                        qualified.clone()
+                    } else {
+                        short.clone()
+                    },
+                    qualified.clone(),
+                )
+            })
+            .collect(),
+    )
 }
 
 /// The first fake of a function that its (imported) interface does not have.
@@ -793,8 +819,11 @@ pub fn contract_tests(
             report.failures.push(failure);
         }
     }
-    if known && let Some(exported) = exported_names(dir) {
-        for name in exported.into_iter().filter(|name| !named.contains(name)) {
+    if known && let Some(exported) = exported_names(dir, slug.as_str()) {
+        for (name, _qualified) in exported
+            .into_iter()
+            .filter(|(name, qualified)| !named.contains(name) && !named.contains(qualified))
+        {
             errors.push(
                 Problem::new(
                     Code::TestUncovered,
@@ -848,6 +877,56 @@ mod tests {
         assert_eq!(error.code, watane_host::CallCode::BadRequest);
         assert!(error.message.contains("provider-with-a-very-long-slug"));
         assert!(error.message.contains("24-byte"));
+    }
+
+    #[test]
+    fn regress_s588_qualified_long_provider_has_named_error() {
+        let engine = wasmtime::Engine::default();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+            (core module $m (func (export "added")))
+            (core instance $c (instantiate $m))
+            (alias core export $c "added" (core func $added))
+            (type $f (func))
+            (func $lifted (type $f) (canon lift (core func $added)))
+            (instance $i (export "added" (func $lifted)))
+            (export "mods:provider-with-a-very-long-slug/events@0.1.0" (instance $i)))"#,
+        )
+        .unwrap();
+        let error = deliver_provider_name_error_in(
+            &component,
+            &engine,
+            "consumer",
+            "mods:provider-with-a-very-long-slug/events@0.1.0.added",
+        )
+        .expect("the qualified form names the same too-long provider slug");
+        assert_eq!(error.code, watane_host::CallCode::BadRequest);
+        assert!(error.message.contains("provider-with-a-very-long-slug"));
+    }
+
+    #[test]
+    fn regress_s588_24_byte_provider_name_is_valid() {
+        let slug = "abcdefghijklmnopqrstuvwx";
+        let engine = wasmtime::Engine::default();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            format!(
+                r#"(component
+            (core module $m (func (export "added")))
+            (core instance $c (instantiate $m))
+            (alias core export $c "added" (core func $added))
+            (type $f (func))
+            (func $lifted (type $f) (canon lift (core func $added)))
+            (instance $i (export "added" (func $lifted)))
+            (export "mods:{slug}/events@0.1.0" (instance $i)))"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            deliver_provider_name_error_in(&component, &engine, "consumer", "events.added")
+                .is_none()
+        );
     }
     use serde_json::json;
     use watane_host::{CallError, EventRecord, Outcome};
