@@ -777,7 +777,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     && n.version().minor == 2
             });
         // The wasm32-wasip3 fixture built with wit-bindgen/async-spawn imports
-        // these fourteen base interfaces. Keep this explicit at the host's
+        // these base interfaces. Keep this explicit at the host's
         // independent security boundary (pkg TECHNICAL 4.5).
         let p3_base = matches!(
             name,
@@ -795,6 +795,9 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 | "wasi:clocks/monotonic-clock@0.3.0"
                 | "wasi:clocks/system-clock@0.3.0"
                 | "wasi:clocks/types@0.3.0"
+                | "wasi:random/random@0.3.0"
+                | "wasi:random/insecure@0.3.0"
+                | "wasi:random/insecure-seed@0.3.0"
         );
         let p3_http =
             matches!(name, "wasi:http/client@0.3.0" | "wasi:http/types@0.3.0") && m.world().http;

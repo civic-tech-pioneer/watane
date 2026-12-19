@@ -210,6 +210,24 @@ async fn s443_host_f_6_host_f_7_real_p3_instance_and_legacy_load() {
     );
 }
 #[tokio::test]
+async fn s603_p3_random_is_linked_and_draws_fresh_bytes() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["async-provider", "async-page"],
+    );
+    let first = call(&host, "async-provider", "api.random-bytes", json!(null))
+        .await
+        .unwrap();
+    let second = call(&host, "async-provider", "api.random-bytes", json!(null))
+        .await
+        .unwrap();
+    assert_eq!(first.as_array().unwrap().len(), 32);
+    assert_eq!(second.as_array().unwrap().len(), 32);
+    assert_ne!(first, second);
+}
+#[tokio::test]
 // HOST-F-8 (part): checks that a successful call commits and a trapped call leaves the state as it was; not that each mod keeps private state, which a sibling checks.
 async fn ac3_success_commits_and_trap_rolls_back_host_f_8() {
     let home = tempfile::tempdir().unwrap();

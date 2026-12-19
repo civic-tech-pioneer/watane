@@ -334,6 +334,7 @@ fn s443_exact_base_wasip3_imports_pass() {
             ][..],
         ),
         ("clocks", &["monotonic-clock", "system-clock", "types"][..]),
+        ("random", &["random", "insecure", "insecure-seed"][..]),
     ] {
         for interface in interfaces {
             let dep =
@@ -351,7 +352,8 @@ fn ac4_other_wasi_versions_and_packages_are_refused() {
     let m = Mod::read(dir.path()).unwrap();
     for name in [
         "wasi:random/random@1.0.0",
-        "wasi:random/random@0.3.0",
+        "wasi:random/other@0.3.0",
+        "wasi:random/random@0.3.1",
         "wasi:cli/unlisted@0.3.0",
         "wasi:cli/stdin@0.3.7",
         "wasi:cli/run@1.2.0",
