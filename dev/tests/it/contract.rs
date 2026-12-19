@@ -511,6 +511,82 @@ fn ac2_s11_deliver_rejects_non_subscription() {
 }
 
 #[test]
+fn regress_s588_deliver_long_provider_slug_names_error_in_cli() {
+    let temp = tempfile::tempdir().unwrap();
+    let slug = "household-shopping-list-offers";
+    let provider = temp.path().join(slug);
+    watane_dev::template::new_mod(&provider, slug).unwrap();
+    let provider_world = provider.join("wit/world.wit");
+    let world = fs::read_to_string(&provider_world).unwrap();
+    fs::write(
+        &provider_world,
+        world.replace(
+            &format!("world {slug} {{"),
+            &format!(
+                "interface offers {{ use watane:host/refusal@0.2.0.{{code}}; proposed: func(id: string) -> result<_, code>; }}\nworld {slug} {{\n  import offers;"
+            ),
+        ),
+    )
+    .unwrap();
+
+    let dir = temp.path().join("sub");
+    watane_dev::template::new_mod(&dir, "sub").unwrap();
+    let (code, added) = in_process::dev(&dir, &["add", provider.to_str().unwrap(), "--json"], &[]);
+    assert_eq!(code, 0, "{added}");
+    let world = dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            &format!("  export api;\n  export mods:{slug}/offers@0.1.0;"),
+        ),
+    )
+    .unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    fs::write(
+        &logic,
+        fs::read_to_string(&logic).unwrap().replace(
+            "export!(Mod);",
+            "impl exports::mods::household_shopping_list_offers::offers::Guest for Mod {\n    fn proposed(_id: String) -> Result<(), watane::host::refusal::Code> { Ok(()) }\n}\n\nexport!(Mod);",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("tests/counter.json"),
+        json!({"steps":[{"deliver":"offers.proposed","args":{"id":"x"}}]}).to_string(),
+    )
+    .unwrap();
+    let cache = support::cache();
+    let (code, result) = in_process::dev(
+        &dir,
+        &["test", "--json"],
+        &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))],
+    );
+    assert_eq!(code, 1, "{result}");
+    let error = &result["errors"][0];
+    assert_eq!(error["code"], "test.contract", "{result}");
+    assert!(
+        error["message"].as_str().unwrap().contains("bad_request"),
+        "{result}"
+    );
+    assert!(
+        error["message"].as_str().unwrap().contains(slug),
+        "{result}"
+    );
+    assert!(
+        error["fix"]
+            .as_str()
+            .unwrap()
+            .contains("Rename the provider slug to at most 24 bytes"),
+        "{result}"
+    );
+    assert!(
+        !error["message"].as_str().unwrap().contains("internal"),
+        "{result}"
+    );
+}
+
+#[test]
 fn ac5_s47_test_accepts_prebuilt_wasm_without_manifest() {
     let f = prebuilt_recommendations();
     assert!(!f.dir.join("logic/Cargo.toml").exists());
