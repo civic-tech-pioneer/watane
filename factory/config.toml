@@ -18,7 +18,7 @@ worktree_prep = "mkdir -p target/debug && cp -c -R \"$P\"/target/debug/build tar
 
 cloud_env = "env_01KZVAm2cjSpN4wbfAFeQNPD"
 # Codex Cloud environment for codex-relay.sh (legacy API, openai/codex#50182; setup script and internet on)
-codex_env = "6b018908bd688191b3544f866f2e82c7"
+codex_env = "watane"
 foreman_model = "claude-opus-5-5"
 
 # app/ needs the Mac (window tests); so do sandbox-exec outcomes, which a sketch names itself.
