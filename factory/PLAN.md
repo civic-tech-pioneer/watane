@@ -16,15 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S603: a mod on the 0.3 WASI closure gets randomness as base WASI, as a 0.2 mod does (upkeep, core; Fixes #904)
-Sketched 2026-12-19 ~20:45 UTC by Deputy Rock. Upkeep lane (watane has no main-line slice in flight; dogfood-triage W2 is the release on Tue 22, and this should ride in v0.2.0 so attitudes can return to wasi:random). The undo of attitudes S601's accepted risk A1.1 ("Accept until #904", the human, 2026-12-19). Builder Codex, reviewer Claude. No spec-check of its own (Deputy decisions).
-1. A mod that imports `wasi:random/random@0.3.0` (and `insecure`, `insecure-seed` at 0.3.0) installs and runs with no grant, exactly as its 0.2 imports do today: the pkg check and the host runtime both treat them as base WASI (pkg TECHNICAL 4.5; `pkg/src/world.rs` `base_wasi`, `host/src/runtime/mod.rs`).
-2. A p3 test mod draws random bytes through the 0.3 import on the real host built from the branch; two draws differ.
-3. A consumer whose assembled WIT uses the 0.3 closure (triage's, with attitudes as provider) resolves a provider that imports `wasi:random@0.3.0` with no version conflict (the triage#152 case), shown by a test or the dev tool's assembly on a fixture.
-4. pkg TECHNICAL 4.5 (and any host section listing base WASI) names the 0.3 random interfaces.
-- Touches: `pkg/` (world check), `host/` (runtime linker), test mods under the p3 fixtures, `dev/` only if its WIT assembly lists base WASI, the pkg/host TECHNICAL documents. Interfaces: none changed for existing mods (additive: more base WASI accepted).
-- Constraints: no new grant or consent word; base WASI stays the minimal list plus these three; nothing else from WASI 0.3 is added. Merge before the v0.2.0 release (Tue 2026-12-22).
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
