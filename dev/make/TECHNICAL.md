@@ -616,7 +616,8 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      `WATANE_DEV_UNIT_SECONDS × 10` ticks, with `epoch_deadline_trap()`.
    - `Store` limiter: `StoreLimitsBuilder::new().memory_size(512 << 20)`
      with `trap_on_grow_failure(true)`; shared Wasm memories are disabled.
-   - `Linker`: `wasmtime_wasi::p2::add_to_linker_async`, then register
+   - `Linker`: `wasmtime_wasi::p2::add_to_linker_async` and
+     `wasmtime_wasi::p3::add_to_linker` (including real `wasi:random` 0.3 draws), then register
      trapping functions for non-WASI imports, so a call to `watane:host`
      or to a provider traps instead of failing to link. In 48.0.11,
      `define_unknown_imports_as_traps(&component)` also stubs resource

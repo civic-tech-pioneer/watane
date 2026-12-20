@@ -51,7 +51,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 http = { version = "1" }
 httparse = { version = "1" }
 hyper = { version = "1", features = ["full"] }
-hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
+hyper-util = { version = "0.1", features = ["http1", "server", "service"] }
 icu_properties = { version = "2" }
 indexmap = { version = "2", features = ["serde"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
@@ -100,7 +100,7 @@ url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 wasm-encoder = { version = "0.263", features = ["wasmparser"] }
 wasmparser = { version = "0.263", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
-wasmtime-environ = { version = "51", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-environ = { version = "51", default-features = false, features = ["backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
 wasmtime-internal-core = { version = "51", default-features = false, features = ["anyhow", "backtrace", "serde"] }
 winnow = { version = "1" }
 zeroize = { version = "1", features = ["derive"] }
@@ -144,7 +144,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 http = { version = "1" }
 httparse = { version = "1" }
 hyper = { version = "1", features = ["full"] }
-hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
+hyper-util = { version = "0.1", features = ["http1", "server", "service"] }
 icu_properties = { version = "2" }
 indexmap = { version = "2", features = ["serde"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
@@ -195,7 +195,7 @@ url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 wasm-encoder = { version = "0.263", features = ["wasmparser"] }
 wasmparser = { version = "0.263", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
-wasmtime-environ = { version = "51", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-environ = { version = "51", default-features = false, features = ["backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
 wasmtime-internal-core = { version = "51", default-features = false, features = ["anyhow", "backtrace", "serde"] }
 winnow = { version = "1" }
 zeroize = { version = "1", features = ["derive"] }
