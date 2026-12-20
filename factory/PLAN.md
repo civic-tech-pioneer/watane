@@ -16,6 +16,14 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S611 (spike): why does a host `state.get` cost about 0.1 ms per KB?
+Spike. Sketched 2026-12-20 by Deputy Rock. Builder Codex; no review round (a spike). Throwaway code, never merged.
+Initiative part: collective-stack / P37 ([ledger](https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), line ST14). Ledger verbatim: "P37: a question, not a build: why does a host `state.get` of 30-100 KB cost about 0.1 ms per KB (S607 measured 28.5 KB at 2.3-2.8 ms, 96 KB at 9.3 ms)? A host-side profile and an answer; a fix becomes a demand only if the cost is the host's". Builds on: P34 (triage S607, triage#161, its numbers and method).
+Question: where do the 2 to 10 ms of a 30 to 100 KB `state.get` go, from the mod's call to the bytes in its memory (`host/src/state.rs` `get`, the store underneath, the copy into the component, the WIT lift)?
+Options it weighs: the store read itself; a copy or encoding step per call; the canonical ABI lift of a large `list<u8>`; something per call in the host's call path that grows with the value.
+What settles it: a host-side profile of `get` at 0.2, 28.5, 52 and 96 KB (each step's share), in a native test and through a mod; a short write-up in the PR with the recommendation: a host fix (what, and the expected rate), or "the cost is the caller's; nothing to fix in the host". A host fix becomes a slice sketch here; work outside watane goes back to the ledger as a demand.
+Touches: a spike branch only (`host/` benches or tests, a fixture mod). Nothing merges.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
