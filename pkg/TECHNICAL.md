@@ -317,6 +317,8 @@ The workflow interface has the exact methods, variants, parameter names and resu
 
 The `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}`, `wasi:clocks/{monotonic-clock,system-clock,types}`, and `wasi:random/{random,insecure,insecure-seed}`. The CLI and clocks names are the decoded import set of the 0.2.0 page and provider fixtures. The 0.2.0 host interfaces include Claude, agent-tools, agent-access and accounts. `wasi:http@0.3` is accepted under `Http` grants, and `watane:workflow@0.1.0` is accepted under a Call grant to its provider.
 
+Known limit: `base_wasi` checks the 0.3 minor and patch numbers but does not check the pre-release field. A pre-release at `0.3.0` can pass this package check; the host's exact compiled-name check rejects it, so it grants no access.
+
 > Only `watane:host@0.2.0` is accepted; `watane:workflow@0.1.0` is a separate package and remains accepted.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and

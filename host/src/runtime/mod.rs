@@ -749,6 +749,29 @@ fn reject_legacy_host_names(engine: &Engine, component: &Component) -> Result<()
     Ok(())
 }
 
+fn p3_base_wasi(name: &str) -> bool {
+    matches!(
+        name,
+        "wasi:cli/environment@0.3.0"
+            | "wasi:cli/exit@0.3.0"
+            | "wasi:cli/stderr@0.3.0"
+            | "wasi:cli/stdin@0.3.0"
+            | "wasi:cli/stdout@0.3.0"
+            | "wasi:cli/terminal-input@0.3.0"
+            | "wasi:cli/terminal-output@0.3.0"
+            | "wasi:cli/terminal-stderr@0.3.0"
+            | "wasi:cli/terminal-stdin@0.3.0"
+            | "wasi:cli/terminal-stdout@0.3.0"
+            | "wasi:cli/types@0.3.0"
+            | "wasi:clocks/monotonic-clock@0.3.0"
+            | "wasi:clocks/system-clock@0.3.0"
+            | "wasi:clocks/types@0.3.0"
+            | "wasi:random/random@0.3.0"
+            | "wasi:random/insecure@0.3.0"
+            | "wasi:random/insecure-seed@0.3.0"
+    )
+}
+
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -776,29 +799,9 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     && n.version().major == 0
                     && n.version().minor == 2
             });
-        // The wasm32-wasip3 fixture built with wit-bindgen/async-spawn imports
-        // these base interfaces. Keep this explicit at the host's
-        // independent security boundary (pkg TECHNICAL 4.5).
-        let p3_base = matches!(
-            name,
-            "wasi:cli/environment@0.3.0"
-                | "wasi:cli/exit@0.3.0"
-                | "wasi:cli/stderr@0.3.0"
-                | "wasi:cli/stdin@0.3.0"
-                | "wasi:cli/stdout@0.3.0"
-                | "wasi:cli/terminal-input@0.3.0"
-                | "wasi:cli/terminal-output@0.3.0"
-                | "wasi:cli/terminal-stderr@0.3.0"
-                | "wasi:cli/terminal-stdin@0.3.0"
-                | "wasi:cli/terminal-stdout@0.3.0"
-                | "wasi:cli/types@0.3.0"
-                | "wasi:clocks/monotonic-clock@0.3.0"
-                | "wasi:clocks/system-clock@0.3.0"
-                | "wasi:clocks/types@0.3.0"
-                | "wasi:random/random@0.3.0"
-                | "wasi:random/insecure@0.3.0"
-                | "wasi:random/insecure-seed@0.3.0"
-        );
+        // The base interfaces of pkg TECHNICAL 4.5 are checked independently
+        // at the host's security boundary.
+        let p3_base = p3_base_wasi(name);
         let p3_http =
             matches!(name, "wasi:http/client@0.3.0" | "wasi:http/types@0.3.0") && m.world().http;
         let allowed = base
@@ -1328,6 +1331,26 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s603_p3_base_wasi_random_names_are_exact() {
+        for name in [
+            "wasi:random/random@0.3.0",
+            "wasi:random/insecure@0.3.0",
+            "wasi:random/insecure-seed@0.3.0",
+        ] {
+            assert!(super::p3_base_wasi(name), "{name}");
+        }
+        for name in [
+            "wasi:random/other@0.3.0",
+            "wasi:random/random@0.3.1",
+            "wasi:random/random@1.0.0",
+            "wasi:random/insecure@0.3.1",
+            "wasi:random/insecure-seed@1.0.0",
+        ] {
+            assert!(!super::p3_base_wasi(name), "{name}");
+        }
+    }
+
     #[test]
     fn compiled_legacy_host_import_and_export_names_are_refused() {
         let engine = super::engine().unwrap();

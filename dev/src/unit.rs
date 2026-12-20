@@ -217,8 +217,9 @@ fn run(
     store.epoch_deadline_trap();
     let mut linker = Linker::new(engine);
     wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
-    // Keep p2's typed resources. The unit runner supplies trapping stubs for
-    // mod/provider imports and wasi:http 0.3, which p2 does not link.
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
+    // Keep p2 and p3's typed resources. The unit runner supplies trapping stubs
+    // for mod/provider imports and wasi:http 0.3, which neither linker provides.
     for (interface, item) in component.component_type().imports(engine) {
         let http_0_3 = interface.starts_with("wasi:http/")
             && interface
@@ -399,6 +400,64 @@ pub fn unit_tests(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<UnitRep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regress_s603_unit_links_wasi_random_0_3() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(
+            &engine,
+            r#"
+            (component
+                (import "wasi:random/random@0.3.0" (instance
+                    (export "get-random-bytes" (func (param "max-len" u64) (result (list u8))))
+                    (export "get-random-u64" (func (result u64)))))
+                (core module $m (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#,
+        )
+        .unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
+    }
+
+    #[test]
+    fn s603_unit_random_0_3_draws_real_values() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(
+            &engine,
+            r#"
+            (component
+                (import "wasi:random/random@0.3.0" (instance $random
+                    (export "get-random-u64" (func (result u64)))))
+                (import "wasi:random/insecure@0.3.0" (instance
+                    (export "get-insecure-random-u64" (func (result u64)))))
+                (import "wasi:random/insecure-seed@0.3.0" (instance
+                    (export "get-insecure-seed" (func (result (tuple u64 u64))))))
+                (core func $draw (canon lower (func $random "get-random-u64")))
+                (core module $m
+                    (import "random" "draw" (func $draw (result i64)))
+                    (func (export "run") (result i32)
+                        call $draw
+                        call $draw
+                        i64.eq))
+                (core instance $i (instantiate $m
+                    (with "random" (instance (export "draw" (func $draw))))))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#,
+        )
+        .unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
+    }
 
     #[test]
     fn regress_s449_unit_links_imported_host_resource() {
