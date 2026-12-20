@@ -1,0 +1,240 @@
+S611 state bytes=200 open_ns=22802 redb_copy_ns=6656 bookkeeping_ns=7241
+S611 guest bytes=200 guest_ns=248784
+S611 state bytes=200 open_ns=11343 redb_copy_ns=2995 bookkeeping_ns=4050
+S611 guest bytes=200 guest_ns=57056
+S611 state bytes=200 open_ns=7557 redb_copy_ns=2372 bookkeeping_ns=2598
+S611 guest bytes=200 guest_ns=42249
+S611 state bytes=200 open_ns=8436 redb_copy_ns=2335 bookkeeping_ns=3333
+S611 guest bytes=200 guest_ns=44840
+S611 state bytes=200 open_ns=7063 redb_copy_ns=1929 bookkeeping_ns=2347
+S611 guest bytes=200 guest_ns=39381
+S611 state bytes=200 open_ns=7843 redb_copy_ns=2374 bookkeeping_ns=2602
+S611 guest bytes=200 guest_ns=43422
+S611 state bytes=200 open_ns=6032 redb_copy_ns=1646 bookkeeping_ns=1859
+S611 guest bytes=200 guest_ns=34599
+S611 state bytes=200 open_ns=5306 redb_copy_ns=1454 bookkeeping_ns=1784
+S611 guest bytes=200 guest_ns=32415
+S611 state bytes=200 open_ns=5171 redb_copy_ns=1402 bookkeeping_ns=1562
+S611 guest bytes=200 guest_ns=31306
+S611 state bytes=200 open_ns=8581 redb_copy_ns=2426 bookkeeping_ns=2944
+S611 guest bytes=200 guest_ns=53885
+S611 state bytes=200 open_ns=5844 redb_copy_ns=1715 bookkeeping_ns=1921
+S611 guest bytes=200 guest_ns=33962
+S611 state bytes=200 open_ns=5495 redb_copy_ns=1627 bookkeeping_ns=1613
+S611 guest bytes=200 guest_ns=32277
+S611 state bytes=200 open_ns=5241 redb_copy_ns=1500 bookkeeping_ns=1662
+S611 guest bytes=200 guest_ns=31746
+S611 state bytes=200 open_ns=6152 redb_copy_ns=1692 bookkeeping_ns=2058
+S611 guest bytes=200 guest_ns=36293
+S611 state bytes=200 open_ns=5767 redb_copy_ns=1597 bookkeeping_ns=1956
+S611 guest bytes=200 guest_ns=34741
+S611 state bytes=200 open_ns=9246 redb_copy_ns=2533 bookkeeping_ns=3165
+S611 guest bytes=200 guest_ns=52568
+S611 state bytes=200 open_ns=6499 redb_copy_ns=1835 bookkeeping_ns=2124
+S611 guest bytes=200 guest_ns=37474
+S611 state bytes=200 open_ns=5483 redb_copy_ns=1585 bookkeeping_ns=1657
+S611 guest bytes=200 guest_ns=32849
+S611 state bytes=200 open_ns=5542 redb_copy_ns=1467 bookkeeping_ns=1625
+S611 guest bytes=200 guest_ns=36193
+S611 state bytes=200 open_ns=5245 redb_copy_ns=1337 bookkeeping_ns=1598
+S611 guest bytes=200 guest_ns=31594
+S611 state bytes=200 open_ns=5379 redb_copy_ns=1410 bookkeeping_ns=1684
+S611 guest bytes=200 guest_ns=32399
+S611 state bytes=200 open_ns=8358 redb_copy_ns=2173 bookkeeping_ns=2816
+S611 guest bytes=200 guest_ns=51675
+S611 state bytes=200 open_ns=5853 redb_copy_ns=1528 bookkeeping_ns=1902
+S611 guest bytes=200 guest_ns=33138
+S611 state bytes=200 open_ns=5422 redb_copy_ns=1446 bookkeeping_ns=1828
+S611 guest bytes=200 guest_ns=32925
+S611 state bytes=200 open_ns=5035 redb_copy_ns=1365 bookkeeping_ns=1606
+S611 guest bytes=200 guest_ns=30857
+S611 state bytes=200 open_ns=5056 redb_copy_ns=1240 bookkeeping_ns=1542
+S611 guest bytes=200 guest_ns=29994
+S611 state bytes=200 open_ns=5033 redb_copy_ns=1331 bookkeeping_ns=1602
+S611 guest bytes=200 guest_ns=30168
+S611 state bytes=200 open_ns=5334 redb_copy_ns=1398 bookkeeping_ns=1656
+S611 guest bytes=200 guest_ns=32838
+S611 state bytes=200 open_ns=7213 redb_copy_ns=1980 bookkeeping_ns=2448
+S611 guest bytes=200 guest_ns=40876
+S611 state bytes=200 open_ns=8786 redb_copy_ns=2308 bookkeeping_ns=3040
+S611 guest bytes=200 guest_ns=57598
+S611 state bytes=28500 open_ns=14083 redb_copy_ns=25870 bookkeeping_ns=16597
+S611 guest bytes=28500 guest_ns=325141
+S611 state bytes=28500 open_ns=9278 redb_copy_ns=4411 bookkeeping_ns=3980
+S611 guest bytes=28500 guest_ns=257414
+S611 state bytes=28500 open_ns=8226 redb_copy_ns=4365 bookkeeping_ns=3958
+S611 guest bytes=28500 guest_ns=256074
+S611 state bytes=28500 open_ns=6878 redb_copy_ns=3673 bookkeeping_ns=3369
+S611 guest bytes=28500 guest_ns=281432
+S611 state bytes=28500 open_ns=10288 redb_copy_ns=5559 bookkeeping_ns=4611
+S611 guest bytes=28500 guest_ns=595485
+S611 state bytes=28500 open_ns=11363 redb_copy_ns=5851 bookkeeping_ns=4967
+S611 guest bytes=28500 guest_ns=408738
+S611 state bytes=28500 open_ns=8979 redb_copy_ns=4286 bookkeeping_ns=4115
+S611 guest bytes=28500 guest_ns=566960
+S611 state bytes=28500 open_ns=10051 redb_copy_ns=5181 bookkeeping_ns=4599
+S611 guest bytes=28500 guest_ns=271689
+S611 state bytes=28500 open_ns=6304 redb_copy_ns=3017 bookkeeping_ns=3012
+S611 guest bytes=28500 guest_ns=422842
+S611 state bytes=28500 open_ns=9288 redb_copy_ns=4607 bookkeeping_ns=4334
+S611 guest bytes=28500 guest_ns=269678
+S611 state bytes=28500 open_ns=8572 redb_copy_ns=4121 bookkeeping_ns=3890
+S611 guest bytes=28500 guest_ns=266470
+S611 state bytes=28500 open_ns=6852 redb_copy_ns=3246 bookkeeping_ns=3070
+S611 guest bytes=28500 guest_ns=266994
+S611 state bytes=28500 open_ns=8026 redb_copy_ns=3840 bookkeeping_ns=3430
+S611 guest bytes=28500 guest_ns=262760
+S611 state bytes=28500 open_ns=150141 redb_copy_ns=8099 bookkeeping_ns=6776
+S611 guest bytes=28500 guest_ns=450528
+S611 state bytes=28500 open_ns=8872 redb_copy_ns=3999 bookkeeping_ns=3887
+S611 guest bytes=28500 guest_ns=284193
+S611 state bytes=28500 open_ns=9137 redb_copy_ns=4474 bookkeeping_ns=4138
+S611 guest bytes=28500 guest_ns=273330
+S611 state bytes=28500 open_ns=6483 redb_copy_ns=3510 bookkeeping_ns=3268
+S611 guest bytes=28500 guest_ns=303981
+S611 state bytes=28500 open_ns=7682 redb_copy_ns=4065 bookkeeping_ns=3591
+S611 guest bytes=28500 guest_ns=293706
+S611 state bytes=28500 open_ns=7061 redb_copy_ns=3494 bookkeeping_ns=3132
+S611 guest bytes=28500 guest_ns=259883
+S611 state bytes=28500 open_ns=6036 redb_copy_ns=3010 bookkeeping_ns=2611
+S611 guest bytes=28500 guest_ns=254167
+S611 state bytes=28500 open_ns=7827 redb_copy_ns=3809 bookkeeping_ns=3356
+S611 guest bytes=28500 guest_ns=264498
+S611 state bytes=28500 open_ns=6039 redb_copy_ns=3074 bookkeeping_ns=2606
+S611 guest bytes=28500 guest_ns=276891
+S611 state bytes=28500 open_ns=8331 redb_copy_ns=4176 bookkeeping_ns=3574
+S611 guest bytes=28500 guest_ns=325957
+S611 state bytes=28500 open_ns=6873 redb_copy_ns=3499 bookkeeping_ns=3353
+S611 guest bytes=28500 guest_ns=389797
+S611 state bytes=28500 open_ns=7748 redb_copy_ns=3688 bookkeeping_ns=3525
+S611 guest bytes=28500 guest_ns=301537
+S611 state bytes=28500 open_ns=6221 redb_copy_ns=2941 bookkeeping_ns=2854
+S611 guest bytes=28500 guest_ns=356215
+S611 state bytes=28500 open_ns=7299 redb_copy_ns=3573 bookkeeping_ns=3305
+S611 guest bytes=28500 guest_ns=260574
+S611 state bytes=28500 open_ns=7773 redb_copy_ns=3850 bookkeeping_ns=3554
+S611 guest bytes=28500 guest_ns=333063
+S611 state bytes=28500 open_ns=6877 redb_copy_ns=3390 bookkeeping_ns=3303
+S611 guest bytes=28500 guest_ns=258458
+S611 state bytes=28500 open_ns=5846 redb_copy_ns=2820 bookkeeping_ns=2780
+S611 guest bytes=28500 guest_ns=499145
+S611 state bytes=52000 open_ns=15668 redb_copy_ns=33594 bookkeeping_ns=25552
+S611 guest bytes=52000 guest_ns=2576624
+S611 state bytes=52000 open_ns=13565 redb_copy_ns=35959 bookkeeping_ns=7372
+S611 guest bytes=52000 guest_ns=531394
+S611 state bytes=52000 open_ns=9831 redb_copy_ns=5147 bookkeeping_ns=4999
+S611 guest bytes=52000 guest_ns=435006
+S611 state bytes=52000 open_ns=7505 redb_copy_ns=4113 bookkeeping_ns=3916
+S611 guest bytes=52000 guest_ns=441530
+S611 state bytes=52000 open_ns=8306 redb_copy_ns=5080 bookkeeping_ns=4595
+S611 guest bytes=52000 guest_ns=576569
+S611 state bytes=52000 open_ns=10674 redb_copy_ns=6176 bookkeeping_ns=5435
+S611 guest bytes=52000 guest_ns=574387
+S611 state bytes=52000 open_ns=9076 redb_copy_ns=5378 bookkeeping_ns=5074
+S611 guest bytes=52000 guest_ns=532285
+S611 state bytes=52000 open_ns=8532 redb_copy_ns=5004 bookkeeping_ns=4449
+S611 guest bytes=52000 guest_ns=468513
+S611 state bytes=52000 open_ns=8556 redb_copy_ns=4796 bookkeeping_ns=4352
+S611 guest bytes=52000 guest_ns=453371
+S611 state bytes=52000 open_ns=6812 redb_copy_ns=4149 bookkeeping_ns=3644
+S611 guest bytes=52000 guest_ns=623121
+S611 state bytes=52000 open_ns=9381 redb_copy_ns=5767 bookkeeping_ns=4901
+S611 guest bytes=52000 guest_ns=530372
+S611 state bytes=52000 open_ns=9713 redb_copy_ns=5875 bookkeeping_ns=5043
+S611 guest bytes=52000 guest_ns=824731
+S611 state bytes=52000 open_ns=11103 redb_copy_ns=6373 bookkeeping_ns=5773
+S611 guest bytes=52000 guest_ns=523518
+S611 state bytes=52000 open_ns=8861 redb_copy_ns=5292 bookkeeping_ns=4908
+S611 guest bytes=52000 guest_ns=464405
+S611 state bytes=52000 open_ns=9480 redb_copy_ns=5687 bookkeeping_ns=4834
+S611 guest bytes=52000 guest_ns=597406
+S611 state bytes=52000 open_ns=10518 redb_copy_ns=6363 bookkeeping_ns=5537
+S611 guest bytes=52000 guest_ns=531343
+S611 state bytes=52000 open_ns=7329 redb_copy_ns=4525 bookkeeping_ns=3955
+S611 guest bytes=52000 guest_ns=441024
+S611 state bytes=52000 open_ns=6175 redb_copy_ns=3755 bookkeeping_ns=3272
+S611 guest bytes=52000 guest_ns=463543
+S611 state bytes=52000 open_ns=5905 redb_copy_ns=3471 bookkeeping_ns=3335
+S611 guest bytes=52000 guest_ns=464449
+S611 state bytes=52000 open_ns=6049 redb_copy_ns=3698 bookkeeping_ns=3460
+S611 guest bytes=52000 guest_ns=523278
+S611 state bytes=52000 open_ns=8329 redb_copy_ns=5086 bookkeeping_ns=4447
+S611 guest bytes=52000 guest_ns=446620
+S611 state bytes=52000 open_ns=6794 redb_copy_ns=4080 bookkeeping_ns=3621
+S611 guest bytes=52000 guest_ns=814937
+S611 state bytes=52000 open_ns=12186 redb_copy_ns=7058 bookkeeping_ns=5883
+S611 guest bytes=52000 guest_ns=799457
+S611 state bytes=52000 open_ns=11140 redb_copy_ns=6706 bookkeeping_ns=44638
+S611 guest bytes=52000 guest_ns=486479
+S611 state bytes=52000 open_ns=10476 redb_copy_ns=5951 bookkeeping_ns=5163
+S611 guest bytes=52000 guest_ns=449231
+S611 state bytes=52000 open_ns=7644 redb_copy_ns=4758 bookkeeping_ns=4221
+S611 guest bytes=52000 guest_ns=473404
+S611 state bytes=52000 open_ns=6366 redb_copy_ns=4050 bookkeeping_ns=3858
+S611 guest bytes=52000 guest_ns=538035
+S611 state bytes=52000 open_ns=8088 redb_copy_ns=4874 bookkeeping_ns=4405
+S611 guest bytes=52000 guest_ns=544336
+S611 state bytes=52000 open_ns=9116 redb_copy_ns=5413 bookkeeping_ns=4943
+S611 guest bytes=52000 guest_ns=504741
+S611 state bytes=52000 open_ns=8118 redb_copy_ns=5062 bookkeeping_ns=4545
+S611 guest bytes=52000 guest_ns=474070
+S611 state bytes=96000 open_ns=18573 redb_copy_ns=13655 bookkeeping_ns=124741
+S611 guest bytes=96000 guest_ns=1056173
+S611 state bytes=96000 open_ns=12903 redb_copy_ns=9094 bookkeeping_ns=8527
+S611 guest bytes=96000 guest_ns=887809
+S611 state bytes=96000 open_ns=10679 redb_copy_ns=8108 bookkeeping_ns=7496
+S611 guest bytes=96000 guest_ns=834167
+S611 state bytes=96000 open_ns=13043 redb_copy_ns=8539 bookkeeping_ns=7263
+S611 guest bytes=96000 guest_ns=966579
+S611 state bytes=96000 open_ns=48160 redb_copy_ns=7739 bookkeeping_ns=7072
+S611 guest bytes=96000 guest_ns=984414
+S611 state bytes=96000 open_ns=10079 redb_copy_ns=7598 bookkeeping_ns=7161
+S611 guest bytes=96000 guest_ns=970821
+S611 state bytes=96000 open_ns=10539 redb_copy_ns=8114 bookkeeping_ns=7090
+S611 guest bytes=96000 guest_ns=833903
+S611 state bytes=96000 open_ns=9583 redb_copy_ns=6994 bookkeeping_ns=6463
+S611 guest bytes=96000 guest_ns=880693
+S611 state bytes=96000 open_ns=10564 redb_copy_ns=7915 bookkeeping_ns=7078
+S611 guest bytes=96000 guest_ns=828055
+S611 state bytes=96000 open_ns=7515 redb_copy_ns=5750 bookkeeping_ns=5399
+S611 guest bytes=96000 guest_ns=805872
+S611 state bytes=96000 open_ns=6633 redb_copy_ns=5251 bookkeeping_ns=5098
+S611 guest bytes=96000 guest_ns=902211
+S611 state bytes=96000 open_ns=9529 redb_copy_ns=7842 bookkeeping_ns=6560
+S611 guest bytes=96000 guest_ns=827343
+S611 state bytes=96000 open_ns=8047 redb_copy_ns=6107 bookkeeping_ns=5720
+S611 guest bytes=96000 guest_ns=809120
+S611 state bytes=96000 open_ns=12502 redb_copy_ns=9730 bookkeeping_ns=8083
+S611 guest bytes=96000 guest_ns=812244
+S611 state bytes=96000 open_ns=12751 redb_copy_ns=9376 bookkeeping_ns=8143
+S611 guest bytes=96000 guest_ns=932313
+S611 state bytes=96000 open_ns=10832 redb_copy_ns=7708 bookkeeping_ns=7333
+S611 guest bytes=96000 guest_ns=839629
+S611 state bytes=96000 open_ns=8306 redb_copy_ns=6082 bookkeeping_ns=5924
+S611 guest bytes=96000 guest_ns=825787
+S611 state bytes=96000 open_ns=11750 redb_copy_ns=8954 bookkeeping_ns=7917
+S611 guest bytes=96000 guest_ns=911417
+S611 state bytes=96000 open_ns=11440 redb_copy_ns=8905 bookkeeping_ns=7856
+S611 guest bytes=96000 guest_ns=773096
+S611 state bytes=96000 open_ns=8083 redb_copy_ns=6095 bookkeeping_ns=5740
+S611 guest bytes=96000 guest_ns=752710
+S611 state bytes=96000 open_ns=6939 redb_copy_ns=5431 bookkeeping_ns=4999
+S611 guest bytes=96000 guest_ns=866093
+S611 state bytes=96000 open_ns=10260 redb_copy_ns=7856 bookkeeping_ns=6877
+S611 guest bytes=96000 guest_ns=988196
+S611 state bytes=96000 open_ns=11427 redb_copy_ns=7892 bookkeeping_ns=7213
+S611 guest bytes=96000 guest_ns=994566
+S611 state bytes=96000 open_ns=10616 redb_copy_ns=7776 bookkeeping_ns=7086
+S611 guest bytes=96000 guest_ns=1142308
+S611 state bytes=96000 open_ns=10915 redb_copy_ns=8258 bookkeeping_ns=7441
+S611 guest bytes=96000 guest_ns=853402
+S611 state bytes=96000 open_ns=9143 redb_copy_ns=6666 bookkeeping_ns=6223
+S611 guest bytes=96000 guest_ns=909192
+S611 state bytes=96000 open_ns=8744 redb_copy_ns=6470 bookkeeping_ns=6066
+S611 guest bytes=96000 guest_ns=955126
+S611 state bytes=96000 open_ns=9193 redb_copy_ns=6544 bookkeeping_ns=95440
+S611 guest bytes=96000 guest_ns=1103010
+S611 state bytes=96000 open_ns=11054 redb_copy_ns=8773 bookkeeping_ns=7444
+S611 guest bytes=96000 guest_ns=1255685
+S611 state bytes=96000 open_ns=12992 redb_copy_ns=9374 bookkeeping_ns=7970
+S611 guest bytes=96000 guest_ns=1238304

@@ -60,6 +60,7 @@ mod s524_review_lifetime;
 mod s596_direct;
 #[cfg(unix)]
 mod s596_link;
+mod s611;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

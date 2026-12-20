@@ -622,6 +622,7 @@ impl Transaction {
         }
     }
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
+        let s611_start = Instant::now();
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());
         }
@@ -642,10 +643,12 @@ impl Transaction {
             }
             Err(e) => return Err(CallError::internal(e)),
         };
+        let s611_open = s611_start.elapsed();
         let found = table
             .get(key)
             .map_err(CallError::internal)?
             .map(|v| v.value().to_vec());
+        let s611_read = s611_start.elapsed();
         self.reads
             .entry(key.to_owned())
             .or_insert_with(|| found.clone());
@@ -653,6 +656,15 @@ impl Transaction {
             (key.len() + found.as_ref().map_or(0, Vec::len)) as u64,
             Ordering::Relaxed,
         );
+        if std::env::var_os("S611_TRACE").is_some() {
+            eprintln!(
+                "S611 state bytes={} open_ns={} redb_copy_ns={} bookkeeping_ns={}",
+                found.as_ref().map_or(0, Vec::len),
+                s611_open.as_nanos(),
+                (s611_read - s611_open).as_nanos(),
+                (s611_start.elapsed() - s611_read).as_nanos()
+            );
+        }
         Ok(found)
     }
     pub fn put(&mut self, key: String, value: Vec<u8>) -> Result<(), CallError> {
@@ -1107,5 +1119,27 @@ mod tests {
         state.delete_within("o", &mut || Ok(())).unwrap().unwrap();
         assert_eq!(host(), 6);
         assert_eq!(state.stats.commits.load(Relaxed), 6);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn s611_native_state_get_profile() {
+    let home = tempfile::tempdir().unwrap();
+    let state = State::open(home.path()).unwrap();
+    let limits = Limits::default();
+    for (name, size) in [
+        ("b200", 200),
+        ("b28500", 28_500),
+        ("b52000", 52_000),
+        ("b96000", 96_000),
+    ] {
+        let mut write = state.transaction("s611", &limits).unwrap();
+        write.put(name.to_owned(), vec![73; size]).unwrap();
+        write.commit(&|| vec![], false).unwrap();
+        for _ in 0..30 {
+            let mut read = state.transaction("s611", &limits).unwrap();
+            assert_eq!(read.get(name).unwrap().unwrap().len(), size);
+        }
     }
 }

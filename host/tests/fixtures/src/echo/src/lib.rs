@@ -75,6 +75,12 @@ impl Guest for Echo {
     fn read(key: String) -> Option<Vec<u8>> {
         watane::host::state::get(&key).expect("state get")
     }
+    fn s611_timed_read(key: String) -> u64 {
+        let start = std::time::Instant::now();
+        let value = watane::host::state::get(&key).expect("state get");
+        std::hint::black_box(value);
+        start.elapsed().as_nanos() as u64
+    }
     fn delete(key: String) {
         watane::host::state::delete(&key).expect("state delete");
     }
