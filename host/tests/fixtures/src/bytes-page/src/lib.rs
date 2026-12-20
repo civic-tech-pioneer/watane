@@ -7,6 +7,13 @@ impl exports::mods::bytes_page::api::Guest for Page {
     async fn upload(n: u32) -> u32 {
         mods::bytes_prov::api::take(vec![1; n as usize]).await
     }
+    async fn timed_return(n: u32) -> u64 {
+        let start = std::time::Instant::now();
+        let bytes = mods::bytes_prov::api::return_bytes(n).await;
+        assert_eq!(bytes.len(), n as usize);
+        std::hint::black_box(bytes);
+        start.elapsed().as_nanos() as u64
+    }
 
     async fn wait() -> u32 {
         watane::host::caller::on_cancel().await;

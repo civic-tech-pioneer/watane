@@ -75,6 +75,16 @@ impl Guest for Echo {
     fn read(key: String) -> Option<Vec<u8>> {
         watane::host::state::get(&key).expect("state get")
     }
+    fn timed_read(key: String) -> u64 {
+        let start = std::time::Instant::now();
+        let value = watane::host::state::get(&key).expect("state get");
+        std::hint::black_box(value);
+        start.elapsed().as_nanos() as u64
+    }
+    fn put_then_fail() {
+        watane::host::state::put("atomic", &[7]).expect("first put");
+        watane::host::state::put("too-large", &[9; 8]).expect("second put is refused");
+    }
     fn delete(key: String) {
         watane::host::state::delete(&key).expect("state delete");
     }

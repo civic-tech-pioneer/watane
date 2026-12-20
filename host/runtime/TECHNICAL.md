@@ -337,6 +337,19 @@ The host accepts the exact base WASI 0.3 interfaces in pkg 4.5, including
 `wasi:random/{random,insecure,insecure-seed}@0.3.0`, without a grant. The
 `wasmtime-wasi` p3 linker supplies their implementations.
 
+`state.get` and `state.put` use typed `Vec<u8>` component bindings, so a value
+crosses the host boundary as one byte list. Both check that the call is active
+and that storage is granted before reading or writing the transaction. A
+refusal records the same `CallError`, aborts the call's writes and returns the
+matching `state-error::refused` code to the guest. The WIT is unchanged. Other
+host imports and nested mod calls keep their existing bindings.
+
+In a Linux release build using the S612 echo fixture, 30 warmed guest-timed
+96 KB reads had a 0.0236 ms median, about 0.00025 ms/KB; the old dynamic
+binding measured 9.87 ms at the same boundary. The ignored regression test
+allows 3 ms for this read, including debug builds and CI variation. It still
+fails on the old per-byte conversion rate.
+
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
 awaiting that status still holds its own instance until the answer arrives.
