@@ -1826,7 +1826,7 @@ impl From<crate::CallCode> for StateRefusalCode {
 }
 #[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
 #[component(variant)]
-enum StatePutError {
+enum StateError {
     #[component(name = "conflict")]
     #[allow(
         dead_code,
@@ -1849,14 +1849,24 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         write_json_result(&ty, results, &serde_json::json!({"ok": generation}))
     })?;
     let mut state = linker.instance("watane:host/state@0.2.0")?;
-    link_host_fn(&mut state, "get", true, |mut cx, ty, values, results| {
-        let [Val::String(key)] = values else {
-            return Err(wasmtime::Error::msg("state.get argument"));
-        };
-        cx.data().frame().invocation.storage()?;
-        let value = cx.data_mut().frame_mut().state.get(key)?;
-        write_json_result(&ty, results, &serde_json::json!({"ok": value}))
-    })?;
+    state.func_wrap(
+        "get",
+        |mut cx: StoreContextMut<'_, Ctx>, (key,): (String,)| {
+            let answer = (|| -> Result<Option<Vec<u8>>, CallError> {
+                cx.data().frame().ensure_active()?;
+                cx.data().frame().invocation.storage()?;
+                cx.data_mut().frame_mut().state.get(&key)
+            })();
+            Ok((match answer {
+                Ok(value) => Ok(value),
+                Err(error) => {
+                    cx.data().frame().refusal.reject(error.clone());
+                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
+                    Err(StateError::Refused(error.code.into()))
+                }
+            },))
+        },
+    )?;
     state.func_wrap(
         "put",
         |mut cx: StoreContextMut<'_, Ctx>, (key, bytes): (String, Vec<u8>)| {
@@ -1870,7 +1880,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 Err(error) => {
                     cx.data().frame().refusal.reject(error.clone());
                     super::call::abort_refused_frame(cx.data_mut().frame_mut());
-                    Err(StatePutError::Refused(error.code.into()))
+                    Err(StateError::Refused(error.code.into()))
                 }
             },))
         },

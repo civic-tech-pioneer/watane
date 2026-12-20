@@ -8,6 +8,7 @@ static CANCELLED: AtomicU32 = AtomicU32::new(0);
 static PROBE_ENTERED: AtomicU32 = AtomicU32::new(0);
 static PROBE_CANCELLED: AtomicU32 = AtomicU32::new(0);
 static PROBE_RETURNED: AtomicU32 = AtomicU32::new(0);
+static PROBE_LATE_GET_REFUSED: AtomicU32 = AtomicU32::new(0);
 
 struct Provider;
 
@@ -35,6 +36,9 @@ impl exports::mods::async_provider::api::Guest for Provider {
             watane::host::caller::on_cancel().await;
             if watane::host::caller::cancelled() {
                 PROBE_CANCELLED.fetch_add(1, Ordering::SeqCst);
+                if watane::host::state::get("ok").is_err() {
+                    PROBE_LATE_GET_REFUSED.fetch_add(1, Ordering::SeqCst);
+                }
             }
         }));
         // The export succeeds; its host-owned automatic commit must refuse.
@@ -55,6 +59,7 @@ impl exports::mods::async_provider::api::Guest for Provider {
             | (u32::from(watane::host::state::get("r").expect("state get").is_some()) << 2)
             | (u32::from(watane::host::state::get("ok").expect("state get").is_some()) << 3)
             | (u32::from(PROBE_RETURNED.load(Ordering::SeqCst) != 0) << 4)
+            | (u32::from(PROBE_LATE_GET_REFUSED.load(Ordering::SeqCst) != 0) << 5)
     }
 
     async fn bytes_two() -> StreamReader<Vec<u8>> {

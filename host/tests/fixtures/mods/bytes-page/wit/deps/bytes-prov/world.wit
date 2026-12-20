@@ -1,5 +1,6 @@
 package mods:bytes-prov@0.1.0;
 interface api {
   take: async func(data: list<u8>) -> u32;
+  return-bytes: async func(n: u32) -> list<u8>;
 }
 world bytes-prov { import watane:host/caller@0.2.0; export api; }

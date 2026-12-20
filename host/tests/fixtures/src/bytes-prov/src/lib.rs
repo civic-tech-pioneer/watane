@@ -8,6 +8,9 @@ impl exports::mods::bytes_prov::api::Guest for Provider {
     async fn take(data: Vec<u8>) -> u32 {
         data.len() as u32
     }
+    async fn return_bytes(n: u32) -> Vec<u8> {
+        vec![73; n as usize]
+    }
 }
 
 export!(Provider);
