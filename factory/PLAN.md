@@ -39,34 +39,28 @@ At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** 
 ## Waiting on the human
 - **Mac test v0.2.0-rc.1 (supersedes rc.10; Deputy Paper 2026-12-17).** It now carries the only open story of async-first too: AF3, deliberation's round resumes after the app quits between steps, on the real providers (Jev judge, Claude roles). The rc.10 text below still says what to run.
   Earlier: **After release: Mac test v0.1.5-rc.10 (non-blocking).** Published 2026-12-14 (prerelease, tagged by the deputy on 7c02128a; supersedes the rc.9 test; adds S502 detached work keeps event delivery live and dropped calls signal (#751, #755), on top of rc.9's S491 credential headers (#723), S494 picked-folder 0.2.0 (#728) and S489 durable timers). A full local Mac run with the real providers; nothing waits on it. Includes the collective-stack ST7b demo (system-one P26 outcome 5): with rc.10 installed, the deputy installs vault, gateway and the system-one Jev mod into `~/.watane` and says when the vault page is ready; the human approves the grants and pastes `jev.key` (agents never read it); then one triage top or deliberation round runs on real Jev through the gateway. The judge retirement (watane P24c) waits on it.
-- **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
-  (budget 10%, which S96 applies to the no-write run). Options: (a) keep "durable first" (19.6) and
-  accept the write run's share as N4's price (rec: a kernel batch rarely writes); (b) group commits
-  across batches (a host change, weaker per-batch durability). Undo: (a) none; (b) a host write path.
-
-- (2026-11-21, from S95) Security questions still open, each with its options in host/NOTES.md
-  (Q38 answered 2026-11-24, Q39 and Q42 on 2026-11-30: Human answers): Q40 sessions read each
-  other's scratch and run folders; Q41 symlinks past the deny rules (V29); Q43 the content shape
-  of `say` and a lookalike `/` (V30; refused fail-closed meanwhile, S448). Also Q37: requests ride
-  the call chain, but writes commit per invoke (host Q3).
-
-- (2026-11-20, from S93; not blocking) The build boundary: wit-bindgen, run by rustc during a
-  mod build, opens an absolute `generate!`/include path the mod names (e.g. a macOS autofs
-  `/net/<host>/...`) before dev's dep-info check rejects it. dev's own check no longer touches it.
-  May a mod's build reach such a path at all? Options: (a) refuse absolute or outside paths in
-  `generate!`/include by scanning the source before the build (recommended: cheap, no build
-  starts; undo: drop the scan); (b) run the build with no read access outside the mod and the
-  cache (sandbox-exec on macOS; strong, platform-specific); (c) accept it as a known limit (the
-  maker's own machine, their own mod). PO leans (a).
-
-- S16/S17: should the host mark some MCP tools read-only (`readOnlyHint`), so harnesses like Codex
-  call them without an approval setting? Options: (a) no hint; the template `AGENTS.md` documents
-  the approval line per harness; (b) a mod declares read-only functions (a new `mod.toml` or WIT
-  convention) and the host passes the hint on. Recommendation: (a). The hint is the mod's own
-  claim, so a mod could mark a write read-only to skip approval, and (b) adds a format. Cost to
-  undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- 2026-12-18 (the human, in the project thread "Walk through open human questions"; nothing to build):
+  **V8 writer busy share (S96)**: write durability is an aspect of the grant. Target design, in the
+  human's words: "We can either have no right at all. Or we can have a non-blocking write. Or we can
+  have a blocking write. And a blocking write may come with a property of being mini-batched or not
+  ... the first call is immediately written as a batch of one, and we capture all intermediate calls
+  as a new [batch] and flush the [batch] at the next opportunity. So that keeps things sequential and
+  balances latency with throughput." Reached in stages: (1) now, record the four levels as the target
+  and today's blocking write (one fsync per commit) as the default; V8 closes; (2) when a real load
+  needs it, mini-batching as the default blocking write (each caller still returns only once its batch
+  is durable: no grant, no WIT change); (3) with the trust-levels work, "no write" and "non-blocking"
+  as grant levels (non-blocking weakens durability, so it is granted). **Q37** closed: superseded by
+  S434 C3 (approved 2026-12-08) and S574. **Q40** (sessions read each other's scratch and run
+  folders): record today's behaviour as a known limit (Not protected), "Or leaving the exact behavior
+  somewhat underspecified. It is not really a priority". **Q41** (symlinks past the deny rules, V29)
+  and **Q43** (`say` lookalike `/`, V30): known limits, no probes; "we're too concerned at this level
+  at getting the claude mod exactly right ... more important things to look at now". **Build boundary
+  (S93)**: (c), a known limit of the maker's own build; no source scan. **MCP read-only hint
+  (S16/S17)**: (a) as built, no hint; a read-only claim, if it returns, is a grant with the trust
+  levels. The next host spec-change writes these limits and the V8 target; no slice of their own.
 
 - 2026-12-16 (the human, in the project thread "Assess progress toward the combined vision", answering five suggestions): (4) process caps "Sounds reasonable"; they hold in every project (watane-mods `factory/README.md`, Process caps): at most one upkeep slice (upkeep, flaky, guard, test-cost, lint or CI repair) per three main-line slices, a red `main` that blocks every slice and a security advisory excepted, each named as such in its sketch; a `PLAN.md` change rides the commit or PR of the slice it is about, never a PR of its own (a change with no slice to ride: at most one plan commit a day); no spec-structure change (templates, lint rules, id schemes, document splits) until 2026-12-30, except spec edits a slice needs, contradiction fixes and human-approved vision changes. (5) host 0.1.0: "I'm good dropping it asap, there is noone using it. So we can drop it as soon as everyone supports 0.2.0": every mod does, so R is sketched above. (1) A collection vision is proposed for the human's approval in watane-mods#57; nothing in this plan follows it until approved. (2) using the stack on the factory's own work: "not quite usable yet". (3) batching the human's steps: "a bit early now".
 
